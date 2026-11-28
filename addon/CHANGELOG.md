@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.11.3
+
+- feat(gemini): generate ai background images immediately for newly created tasks (HOME-15653)
+- fix(ui): disable autofocus in edit modal and assignee select (HOME-15651)
+
 ## 0.11.2
 
 - test: enhance full-stack integration tests with fake jira and playwright (HOME-15508)

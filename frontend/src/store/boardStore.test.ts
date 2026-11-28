@@ -1344,6 +1344,21 @@ describe('child account store state', () => {
     expect(useBoardStore.getState().geminiStats?.daily_count).toBe(9);
   });
 
+  it('dispatches task-background-updated window event on issue_background_updated websocket message', () => {
+    const dispatchSpy = vi.spyOn(window, 'dispatchEvent');
+    useBoardStore.getState().handleWsMessage({
+      event: 'issue_background_updated',
+      issue_key: 'CHORE-555',
+    });
+    expect(dispatchSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'task-background-updated',
+        detail: { issueKey: 'CHORE-555' },
+      })
+    );
+    dispatchSpy.mockRestore();
+  });
+
   it('keeps cached account types when backend is unreachable', async () => {
     useBoardStore.setState({ accountTypes: { x: 'child' } });
     global.fetch = vi.fn().mockRejectedValue(new Error('offline'));

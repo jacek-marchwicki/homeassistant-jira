@@ -669,6 +669,29 @@ This document details the architectural phases, delivered features, and evolutio
   - 45 Playwright visual screenshot regression tests passing cleanly.
   - 100% green local CI verification via `./scripts/run_ci_locally.py`.
 
+### Phase 18: Immediate Gemini AI Background Generation for New Tasks (HOME-15653)
+
+- **Overview**:
+  Eliminated the 5-minute debounce delay for newly created tasks so that Gemini illustration background images are generated eagerly upon task creation without requiring client polling or delay.
+- **Key Enhancements**:
+  - **Debounce Bypass for Fresh Tasks**:
+    - Fixed `get_issue_background` debounce settling check: debounce now only applies if an issue already has a previously generated background in storage (`has_previous_image`). Newly created tasks with no existing image bypass debounce immediately, returning a 200 `image/webp` response instead of 204 No Content.
+  - **Eager Background Generation on Creation**:
+    - Added `generate_task_background(issue_key, board_id, issue)` helper in [`backend/src/jira_dashboard/presentation/main.py`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/backend/src/jira_dashboard/presentation/main.py).
+    - In `create_issue` (`POST /api/issues`), background image generation is dispatched asynchronously via `asyncio.create_task(...)` immediately upon issue creation, ensuring Gemini generates and stores the card illustration in the background before the user even navigates or requests it.
+    - Handles rate limits and daily limits gracefully, stores images in blob storage and SQLite database, links across both temporary keys (`PROJ-TEMP-...`) and promoted Jira keys (`PROJ-105`), and broadcasts WebSocket events (`gemini_stats_updated` and `issue_background_updated`).
+  - **Real-Time Client Background Availability Invalidation**:
+    - WebSocket event `issue_background_updated` is received by the Zustand board store and dispatches a `task-background-updated` window event.
+    - The `useTaskBackground` hook invalidates cached negative availability for the issue and immediately re-probes `/api/issues/{key}/background`, displaying the background illustration without requiring a page refresh.
+- **Testing & Verification**:
+  - Unit tests in `backend/tests/test_task_backgrounds.py`:
+    - `test_newly_created_task_generates_image_immediately_without_debounce` verifies immediate 200 OK generation for new tasks inside the debounce window.
+    - `test_existing_task_with_previous_image_serves_previous_during_debounce` verifies debounce still protects existing tasks with images during rapid edits.
+    - `test_post_issue_triggers_eager_background_generation` verifies that `POST /api/issues` triggers eager background generation and saves to cache.
+  - Frontend unit tests in `frontend/src/utils/useTaskBackground.test.tsx` and `frontend/src/store/boardStore.test.ts`.
+  - 100% green local CI verification via `./scripts/run_ci_locally.py`.
+
+
 
 
 

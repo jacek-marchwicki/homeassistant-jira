@@ -2081,6 +2081,17 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
       return;
     }
 
+    if (msg.event === 'issue_background_updated' && msg.issue_key) {
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(
+          new CustomEvent('task-background-updated', {
+            detail: { issueKey: msg.issue_key },
+          })
+        );
+      }
+      return;
+    }
+
     if (msg.event === 'issue_created' && msg.issue) {
       const incomingIssue = msg.issue as JiraIssue;
       const tempKey = typeof msg.temp_key === 'string' ? msg.temp_key : null;

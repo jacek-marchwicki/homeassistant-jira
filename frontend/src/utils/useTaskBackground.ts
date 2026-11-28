@@ -29,6 +29,21 @@ export function useTaskBackground(issueKey?: string): TaskBackgroundResult {
   const url = issueKey ? getApiUrl(`/api/issues/${issueKey}/background`) : null;
 
   useEffect(() => {
+    if (typeof window === 'undefined' || !issueKey) return;
+    const handleUpdate = (e: Event) => {
+      const customEvent = e as CustomEvent<{ issueKey?: string }>;
+      if (!customEvent.detail?.issueKey || customEvent.detail.issueKey === issueKey) {
+        backgroundAvailabilityCache.delete(issueKey);
+        setTick((t) => t + 1);
+      }
+    };
+    window.addEventListener('task-background-updated', handleUpdate);
+    return () => {
+      window.removeEventListener('task-background-updated', handleUpdate);
+    };
+  }, [issueKey]);
+
+  useEffect(() => {
     if (!issueKey || !url || hideImages) {
       return;
     }

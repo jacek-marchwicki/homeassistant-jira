@@ -218,6 +218,17 @@ async def _sync_broadcast(event_data: dict[str, Any]) -> None:
                     deduped.append(item)
             _cached_board_response.issues = deduped
             _cached_board_response.issues.sort(key=issue_sort_key)
+            real_key = real_issue.key
+            temp_hash = storage.get_issue_last_background_hash(temp_key)
+            if temp_hash:
+                rec = storage.get_background_image(temp_hash)
+                if rec:
+                    storage.save_background_image(
+                        content_hash=temp_hash,
+                        file_path=rec.get("file_path", ""),
+                        byte_size=rec.get("byte_size", 0),
+                        issue_key=real_key,
+                    )
     await broadcast_mutation_event(
         event_type=event_data.get("event", "sync_delta"),
         message=event_data,
@@ -2356,6 +2367,11 @@ async def create_issue(request: IssueCreateRequest) -> JiraIssue:
     # 4. Trigger async outbox processing immediately without blocking response
     asyncio.create_task(sync_worker.process_next_pending())
 
+    # 5. Trigger eager background image generation immediately without blocking response
+    asyncio.create_task(
+        generate_task_background(created_issue.key, target_board_id, issue=created_issue)
+    )
+
     return created_issue
 
 
@@ -2411,6 +2427,164 @@ def _serve_previous_or_204(issue_key: str) -> Response:
     return Response(status_code=204)
 
 
+async def generate_task_background(
+    issue_key: str,
+    board_id: str | None = None,
+    issue: JiraIssue | None = None,
+) -> bytes | None:
+    """Eagerly generate and store background image for an issue in the background.
+
+    Checks configuration, rate limits, daily quotas, computes content hash, stores
+    in blob storage and database, and broadcasts WebSocket update events.
+    Handles all errors gracefully without raising unhandled exceptions.
+    """
+    try:
+        if gemini_client is None:
+            return None
+
+        if getattr(gemini_client, "is_rate_limited", False):
+            rem = getattr(gemini_client, "rate_limit_cooldown_remaining", 0.0)
+            logger.warning(
+                "Gemini in cooldown (%.1fs left); skipping eager generation for %s",
+                rem,
+                issue_key,
+            )
+            return None
+
+        today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        daily_count = storage.get_daily_generation_count(today_str)
+        if daily_count >= settings.gemini_daily_limit:
+            logger.warning(
+                "Daily Gemini limit reached (%d/%d); skipping eager generation for %s",
+                daily_count,
+                settings.gemini_daily_limit,
+                issue_key,
+            )
+            return None
+
+        target_issue = issue
+        if target_issue is None:
+            target_issue = storage.get_issue(issue_key)
+        if target_issue is None and _cached_board_response is not None:
+            target_issue = next(
+                (x for x in _cached_board_response.issues if x.key == issue_key), None
+            )
+        if target_issue is None:
+            try:
+                target_issue = await jira_client.get_issue(issue_key)
+            except Exception:
+                target_issue = None
+        if target_issue is None or not isinstance(target_issue, JiraIssue):
+            logger.warning("Issue %s not found for eager background generation", issue_key)
+            return None
+
+        current_hash = compute_background_content_hash(
+            model=settings.gemini_model,
+            prompt_template=settings.gemini_prompt_template,
+            summary=target_issue.summary,
+            description=target_issue.description,
+        )
+
+        bg_rec = storage.get_background_image(current_hash)
+        if bg_rec and blob_storage.exists(current_hash):
+            storage.touch_background_image(current_hash)
+            storage.save_background_image(
+                content_hash=current_hash,
+                file_path=bg_rec.get("file_path", ""),
+                byte_size=bg_rec.get("byte_size", 0),
+                issue_key=issue_key,
+            )
+            if "-TEMP-" in issue_key or issue_key.startswith("TEMP-"):
+                if _cached_board_response is not None:
+                    real_match = next(
+                        (
+                            x
+                            for x in _cached_board_response.issues
+                            if x.summary == target_issue.summary
+                            and "-TEMP-" not in x.key
+                            and not x.key.startswith("TEMP-")
+                        ),
+                        None,
+                    )
+                    if real_match:
+                        storage.save_background_image(
+                            content_hash=current_hash,
+                            file_path=bg_rec.get("file_path", ""),
+                            byte_size=bg_rec.get("byte_size", 0),
+                            issue_key=real_match.key,
+                        )
+            await broadcast_mutation_event(
+                event_type="issue_background_updated",
+                message={
+                    "event": "issue_background_updated",
+                    "issue_key": issue_key,
+                    "board_id": board_id,
+                },
+                board_id=board_id,
+            )
+            return blob_storage.get(current_hash)
+
+        prompt = settings.gemini_prompt_template.format(summary=target_issue.summary)
+        try:
+            image_bytes = await gemini_client.generate_image(prompt, aspect_ratio="16:9")
+        except Exception as exc:
+            logger.warning(
+                "Gemini eager image generation threw exception for %s: %s", issue_key, exc
+            )
+            return None
+
+        if not image_bytes:
+            return None
+
+        locator = blob_storage.save(current_hash, image_bytes)
+        storage.save_background_image(
+            content_hash=current_hash,
+            file_path=locator,
+            byte_size=len(image_bytes),
+            issue_key=issue_key,
+        )
+        if "-TEMP-" in issue_key or issue_key.startswith("TEMP-"):
+            if _cached_board_response is not None:
+                real_match = next(
+                    (
+                        x
+                        for x in _cached_board_response.issues
+                        if x.summary == target_issue.summary
+                        and "-TEMP-" not in x.key
+                        and not x.key.startswith("TEMP-")
+                    ),
+                    None,
+                )
+                if real_match:
+                    storage.save_background_image(
+                        content_hash=current_hash,
+                        file_path=locator,
+                        byte_size=len(image_bytes),
+                        issue_key=real_match.key,
+                    )
+        storage.increment_daily_generation_count(today_str)
+        await broadcast_mutation_event(
+            event_type="gemini_stats_updated",
+            message={
+                "event": "gemini_stats_updated",
+                "gemini_stats": get_gemini_stats().model_dump(),
+            },
+        )
+        await broadcast_mutation_event(
+            event_type="issue_background_updated",
+            message={
+                "event": "issue_background_updated",
+                "issue_key": issue_key,
+                "board_id": board_id,
+            },
+            board_id=board_id,
+        )
+        return image_bytes
+    except Exception as exc:
+        logger.warning("Error in generate_task_background for %s: %s", issue_key, exc)
+        return None
+
+
 @app.get("/api/issues/{key}/background")
 async def get_issue_background(key: str) -> Response:
     """Retrieve or generate kid-friendly illustration background for an issue.
@@ -2428,6 +2602,17 @@ async def get_issue_background(key: str) -> Response:
         except Exception:
             issue = None
     if issue is None or not isinstance(issue, JiraIssue):
+        # Fallback: if background image is already cached for this key, serve it
+        prev_hash = storage.get_issue_last_background_hash(key)
+        if prev_hash and blob_storage.exists(prev_hash):
+            data = blob_storage.get(prev_hash)
+            if data:
+                storage.touch_background_image(prev_hash)
+                return Response(
+                    content=data,
+                    media_type="image/webp",
+                    headers={"Cache-Control": "public, max-age=86400"},
+                )
         raise HTTPException(status_code=404, detail=f"Issue {key} not found")
 
     # 2. Compute content hash
@@ -2450,10 +2635,16 @@ async def get_issue_background(key: str) -> Response:
                 headers={"Cache-Control": "public, max-age=86400"},
             )
 
-    # 4. Debounce check: if modified < debounce_seconds ago, serve previous or 204
+    # 4. Debounce check: if modified recently AND previous image exists, serve previous image
+    prev_hash = storage.get_issue_last_background_hash(key)
+    has_previous_image = bool(prev_hash and blob_storage.exists(prev_hash))
     now = time.time()
     updated_epoch = issue.updated_at_epoch()
-    if updated_epoch > 0 and (now - updated_epoch) < settings.gemini_debounce_seconds:
+    if (
+        has_previous_image
+        and updated_epoch > 0
+        and (now - updated_epoch) < settings.gemini_debounce_seconds
+    ):
         return _serve_previous_or_204(key)
 
     # 5. Check if Gemini client is enabled
@@ -2503,6 +2694,13 @@ async def get_issue_background(key: str) -> Response:
         message={
             "event": "gemini_stats_updated",
             "gemini_stats": get_gemini_stats().model_dump(),
+        },
+    )
+    await broadcast_mutation_event(
+        event_type="issue_background_updated",
+        message={
+            "event": "issue_background_updated",
+            "issue_key": key,
         },
     )
 

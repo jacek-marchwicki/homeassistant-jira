@@ -183,4 +183,45 @@ describe('useTaskBackground hook', () => {
     const bgUrlElem = container.querySelector('[data-testid="bg-url"]');
     expect(bgUrlElem?.textContent).toContain('/api/issues/PROJ-200/background');
   });
+
+  it('invalidates cache and re-probes image when task-background-updated event fires', async () => {
+    let triggerOnload: (() => void) | null = null;
+    let triggerOnerror: (() => void) | null = null;
+    globalThis.Image = class {
+      set onload(cb: () => void) {
+        triggerOnload = cb;
+      }
+      set onerror(cb: () => void) {
+        triggerOnerror = cb;
+      }
+      set src(_val: string) {}
+    } as unknown as typeof Image;
+
+    // Initial mount fails / 204 initially
+    await act(async () => {
+      root.render(<TestComponent issueKey="PROJ-300" />);
+    });
+    expect(latestResult?.hasBackground).toBe(false);
+
+    await act(async () => {
+      triggerOnerror?.();
+    });
+    expect(latestResult?.hasBackground).toBe(false);
+
+    // Now dispatch window task-background-updated event
+    await act(async () => {
+      window.dispatchEvent(
+        new CustomEvent('task-background-updated', {
+          detail: { issueKey: 'PROJ-300' },
+        })
+      );
+    });
+
+    // Image re-probes and loads successfully
+    await act(async () => {
+      triggerOnload?.();
+    });
+    expect(latestResult?.hasBackground).toBe(true);
+    expect(latestResult?.backgroundUrl).toContain('/api/issues/PROJ-300/background');
+  });
 });

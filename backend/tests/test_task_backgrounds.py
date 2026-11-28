@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import shutil
 import tempfile
 import time
@@ -9,6 +10,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import PropertyMock, patch
 
+import httpx
 from fastapi.testclient import TestClient
 
 from jira_dashboard.adapters.gemini_client import MockGeminiImageClient
@@ -185,8 +187,8 @@ class TestTaskBackgroundsEndpoint(unittest.TestCase):
         self.assertEqual(resp_settled.status_code, 200)
         self.assertEqual(self.mock_gemini.call_count, 2)  # Now called!
 
-    def test_debounce_settling_new_task_returns_204(self) -> None:
-        """Verify newly created task inside debounce window with no prior image returns 204."""
+    def test_newly_created_task_generates_image_immediately_without_debounce(self) -> None:
+        """Verify new task inside debounce window with no prior image generates immediately."""
         now_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
         new_task = JiraIssue(
             id="1003",
@@ -195,13 +197,78 @@ class TestTaskBackgroundsEndpoint(unittest.TestCase):
             issue_type=IssueType.TASK,
             priority=Priority.LOW,
             status=JiraStatus(id="1", name="To Do", category=StatusCategory.TODO),
-            updated_at=now_iso,  # Modified right now
+            updated_at=now_iso,  # Modified right now (< debounce_seconds)
         )
         storage.save_issues([new_task])
 
         resp = self.client.get("/api/issues/CHORE-NEW/background")
-        self.assertEqual(resp.status_code, 204)
-        self.assertEqual(self.mock_gemini.call_count, 0)
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.headers.get("content-type"), "image/webp")
+        self.assertEqual(self.mock_gemini.call_count, 1)
+
+        # Image is persisted in storage and DB
+        content_hash = storage.get_issue_last_background_hash("CHORE-NEW")
+        self.assertIsNotNone(content_hash)
+        self.assertTrue(self.cache_dir.joinpath(f"{content_hash}.webp").exists())
+
+    def test_existing_task_with_previous_image_serves_previous_during_debounce(self) -> None:
+        """Verify task with existing image serves previous image during debounce window."""
+        # 1. Initial image generation
+        resp1 = self.client.get("/api/issues/CHORE-1/background")
+        self.assertEqual(resp1.status_code, 200)
+        initial_bytes = resp1.content
+        self.assertEqual(self.mock_gemini.call_count, 1)
+
+        # 2. Modify issue summary and set updated_at to now (< debounce_seconds)
+        now_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        updated = self.issue_1.model_copy(
+            update={"summary": "Clean bedroom thoroughly", "updated_at": now_iso}
+        )
+        storage.save_issues([updated])
+
+        # 3. Request background within debounce window -> serves previous image
+        resp2 = self.client.get("/api/issues/CHORE-1/background")
+        self.assertEqual(resp2.status_code, 200)
+        self.assertEqual(resp2.content, initial_bytes)
+        self.assertEqual(self.mock_gemini.call_count, 1)
+
+    def test_post_issue_triggers_eager_background_generation(self) -> None:
+        """Verify POST /api/issues triggers eager background image generation immediately."""
+
+        async def _run() -> None:
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app), base_url="http://test"
+            ) as ac:
+                resp = await ac.post(
+                    "/api/issues",
+                    json={
+                        "summary": "Rake autumn leaves",
+                        "description": "Rake and bag the fallen leaves",
+                        "issue_type": "task",
+                        "priority": "medium",
+                    },
+                )
+                self.assertEqual(resp.status_code, 201)
+                data = resp.json()
+                key = data["key"]
+
+                # Allow eager background task on event loop to run
+                await asyncio.sleep(0.05)
+
+                # Verify Gemini was invoked eagerly
+                self.assertEqual(self.mock_gemini.call_count, 1)
+
+                # Verify image is now saved in storage and linked to key
+                content_hash = storage.get_issue_last_background_hash(key)
+                self.assertIsNotNone(content_hash)
+                self.assertTrue(self.cache_dir.joinpath(f"{content_hash}.webp").exists())
+
+                # Immediate GET /api/issues/{key}/background returns cached image
+                resp_get = await ac.get(f"/api/issues/{key}/background")
+                self.assertEqual(resp_get.status_code, 200)
+                self.assertEqual(self.mock_gemini.call_count, 1)
+
+        asyncio.run(_run())
 
     def test_daily_generation_quota_cap(self) -> None:
         """Verify daily cap restricts generation and returns 204 or previous image."""

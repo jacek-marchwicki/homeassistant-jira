@@ -116,13 +116,10 @@ export function AssigneeSelect({
     );
   }, [suggestions, searchQuery]);
 
-  // Focus search input when dropdown opens
+  // Reset search query when dropdown opens
   useEffect(() => {
     if (isOpen) {
       setSearchQuery('');
-      setTimeout(() => {
-        searchInputRef.current?.focus();
-      }, 50);
     }
   }, [isOpen]);
 

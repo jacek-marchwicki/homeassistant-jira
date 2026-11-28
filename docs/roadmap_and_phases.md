@@ -669,6 +669,25 @@ This document details the architectural phases, delivered features, and evolutio
   - 45 Playwright visual screenshot regression tests passing cleanly.
   - 100% green local CI verification via `./scripts/run_ci_locally.py`.
 
+---
+
+### Phase 18: Disable Automatic Focus on Task Edit & Assignee Selection (HOME-15651)
+
+- **Overview**:
+  Disabled unwanted autofocus behavior when opening the task editing modal (`EditIssueModal`) and the assignee selector (`AssigneeSelect`). On mobile phones and tablets, opening these views previously caused the virtual on-screen keyboard to immediately pop up, obscuring modal content and disrupting the user experience.
+- **Key Enhancements**:
+  - **Edit Issue Modal Autofocus Removal**:
+    - Removed `autoFocus` prop from the `#edit-summary` input in [`EditIssueModal.tsx`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/components/EditIssueModal.tsx), preventing automatic focus acquisition on modal mount.
+  - **Assignee Select Dropdown Focus Removal**:
+    - Removed the programmatic `.focus()` timer on dropdown open in [`AssigneeSelect.tsx`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/components/AssigneeSelect.tsx) while retaining search query reset behavior.
+  - **Mobile Touch Usability**:
+    - On-screen virtual keyboards now only summon when the user explicitly taps or clicks a text input field.
+- **Verification & Testing**:
+  - Unit tests in [`EditIssueModal.test.tsx`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/components/EditIssueModal.test.tsx) asserting that `#edit-summary` does not autofocus or trigger programmatic `.focus()` on mount.
+  - Unit tests in [`AssigneeSelect.test.tsx`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/components/AssigneeSelect.test.tsx) asserting that opening the assignee dropdown does not invoke `.focus()` on the search input.
+  - 100% green local CI verification via `./scripts/run_ci_locally.py`.
+
+
 
 
 

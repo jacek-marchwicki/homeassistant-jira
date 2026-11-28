@@ -454,7 +454,6 @@ export function EditIssueModal({ issue, taskKey, isOpen, onClose }: EditIssueMod
               onChange={(e) => setSummary(e.target.value)}
               className="w-full h-10 px-3 text-sm rounded-lg bg-[var(--jira-canvas)] border border-[var(--jira-border)] text-[var(--jira-text-primary)] focus:outline-none focus:border-[var(--jira-primary)]"
               placeholder="What needs to be done?"
-              autoFocus
             />
           </div>
 

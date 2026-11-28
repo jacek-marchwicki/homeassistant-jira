@@ -259,5 +259,34 @@ describe('AssigneeSelect component', () => {
       })
     );
   });
+
+  it('does not automatically focus the search input when dropdown is opened to avoid mobile virtual keyboard popup', async () => {
+    vi.useFakeTimers();
+    try {
+      const focusSpy = vi.spyOn(HTMLInputElement.prototype, 'focus');
+      const handleChange = vi.fn();
+
+      await act(async () => {
+        root.render(<AssigneeSelect value="" onChange={handleChange} />);
+      });
+
+      const combobox = container.querySelector('[role="combobox"]') as HTMLDivElement;
+      await act(async () => {
+        combobox.click();
+      });
+
+      const searchInput = container.querySelector('input[placeholder="Search assignees..."]') as HTMLInputElement;
+      expect(searchInput).not.toBeNull();
+
+      await act(async () => {
+        vi.advanceTimersByTime(100);
+      });
+
+      expect(focusSpy).not.toHaveBeenCalled();
+      expect(document.activeElement).not.toBe(searchInput);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 

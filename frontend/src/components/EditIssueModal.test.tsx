@@ -108,6 +108,21 @@ describe('EditIssueModal component', () => {
     expect(commentsSection).not.toBeNull();
   });
 
+  it('does not have autoFocus on edit-summary input to prevent unwanted keyboard popup on mobile', async () => {
+    const focusSpy = vi.spyOn(HTMLInputElement.prototype, 'focus');
+    const handleClose = vi.fn();
+
+    await act(async () => {
+      root.render(<EditIssueModal issue={testIssue} isOpen={true} onClose={handleClose} />);
+    });
+
+    const summaryInput = container.querySelector('#edit-summary') as HTMLInputElement;
+    expect(summaryInput).not.toBeNull();
+    expect(focusSpy).not.toHaveBeenCalled();
+    expect(summaryInput.hasAttribute('autofocus')).toBe(false);
+    expect(summaryInput.autofocus).toBe(false);
+  });
+
 function setInputValue(element: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement, value: string) {
   const prototype =
     element instanceof HTMLInputElement

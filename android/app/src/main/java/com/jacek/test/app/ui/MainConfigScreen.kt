@@ -36,6 +36,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.InputChip
@@ -59,8 +60,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.jacek.test.app.R
 import com.jacek.test.app.data.KioskPreferences
 import com.jacek.test.app.data.ThemeMode
 import kotlin.math.roundToInt
@@ -77,6 +80,7 @@ fun MainConfigScreen(
     hasOverlayPermission: Boolean,
     hasNotificationPermission: Boolean,
     isServiceRunning: Boolean,
+    autoStartOnBoot: Boolean = KioskPreferences.DEFAULT_AUTO_START_ON_BOOT,
     keepScreenOn: Boolean,
     showFloatingExit: Boolean,
     onSaveUrl: (String) -> Unit,
@@ -89,6 +93,7 @@ fun MainConfigScreen(
     onRequestOverlayPermission: () -> Unit,
     onRequestNotificationPermission: () -> Unit,
     onToggleService: (Boolean) -> Unit,
+    onToggleAutoStartOnBoot: (Boolean) -> Unit = {},
     onToggleKeepScreenOn: (Boolean) -> Unit,
     onToggleShowFloatingExit: (Boolean) -> Unit,
     onOpenWebpage: () -> Unit,
@@ -225,7 +230,7 @@ fun MainConfigScreen(
                 }
             }
 
-            // Kiosk Monitoring Service Card
+            // Kiosk Monitoring Service & Auto-Start Card
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
@@ -233,29 +238,64 @@ fun MainConfigScreen(
                     containerColor = MaterialTheme.colorScheme.secondaryContainer
                 )
             ) {
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(16.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Lockscreen Kiosk Service",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = if (isServiceRunning) "Running (triggers kiosk on screen off/on)" else "Stopped",
-                            style = MaterialTheme.typography.bodySmall
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Lockscreen Kiosk Service",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = if (isServiceRunning) "Running (triggers kiosk on screen off/on)" else "Stopped",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                        Switch(
+                            checked = isServiceRunning,
+                            onCheckedChange = onToggleService,
+                            enabled = hasOverlayPermission
                         )
                     }
-                    Switch(
-                        checked = isServiceRunning,
-                        onCheckedChange = onToggleService,
-                        enabled = hasOverlayPermission
+
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.12f)
                     )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.setting_auto_start_boot_title),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = when {
+                                    !autoStartOnBoot -> stringResource(R.string.setting_auto_start_boot_desc_disabled)
+                                    hasOverlayPermission -> stringResource(R.string.setting_auto_start_boot_desc_ready)
+                                    else -> stringResource(R.string.setting_auto_start_boot_desc_no_overlay)
+                                },
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                        Switch(
+                            checked = autoStartOnBoot,
+                            onCheckedChange = onToggleAutoStartOnBoot
+                        )
+                    }
                 }
             }
 

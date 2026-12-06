@@ -710,7 +710,27 @@ This document details the architectural phases, delivered features, and evolutio
     - `test_post_issue_triggers_eager_background_generation` verifies that `POST /api/issues` triggers eager background generation and saves to cache.
   - Frontend unit tests in `frontend/src/utils/useTaskBackground.test.tsx` and `frontend/src/store/boardStore.test.ts`.
   - 100% green local CI verification via `./scripts/run_ci_locally.py`.
-  - 100% green local CI verification via `./scripts/run_ci_locally.py`.
+
+---
+
+### Phase 20: Android Kiosk Auto-Start After Device Reboot (HOME-15721)
+
+- **Overview**:
+  Added automatic post-reboot startup to the Android Kiosk Companion (`android/`) so wallboard tablets and kiosk devices automatically restore the Home Tasks Manager kiosk and lockscreen monitoring service after device restarts or app updates across Android 8.0–16 (API 26–36).
+- **Key Enhancements**:
+  - **Boot Broadcast Receiver & Direct Boot Safety**:
+    - Declared `android.permission.RECEIVE_BOOT_COMPLETED` and registered `BootReceiver` (`android:directBootAware="true"`) handling `ACTION_BOOT_COMPLETED`, `ACTION_LOCKED_BOOT_COMPLETED`, OEM `QUICKBOOT_POWERON`, and `ACTION_MY_PACKAGE_REPLACED`.
+    - Mirrored boot-relevant settings (`auto_start_on_boot`, `service_enabled`, `kiosk_url`) to device-protected storage in `KioskPreferences` so Direct Boot events safely defer launch until user unlock (`ACTION_BOOT_COMPLETED`) without crashing on credential-encrypted storage or premature WebView initialization.
+  - **Android 10–16 Background Activity Launch (BAL) Handling & Fallback**:
+    - Pure decision engine (`BootLaunchPolicy`) evaluates configured URL / service state, user preference, lock state, API level, and `SYSTEM_ALERT_WINDOW` permission.
+    - When overlay permission is granted (or on pre-API 29 devices), automatically restores `ScreenStateService` (if enabled) and launches `KioskActivity`.
+    - When overlay permission is absent on Android 10–16 (or if activity launch fails), gracefully posts an actionable localized (EN/PL) launch notification (`PendingIntent.getActivity`) to open `KioskActivity` in one tap.
+  - **Configuration Toggle**:
+    - Exposed an **Auto-Start After Reboot** switch (defaulted `true` for configured kiosks) in `MainConfigScreen` with English and Polish translations and live permission-aware status descriptions.
+- **Testing & Verification**:
+  - Added 26 new unit tests in `BootLaunchPolicyTest.kt` and `KioskPreferencesTest.kt` (46 Android unit tests passing).
+  - Verified `./gradlew test`, `./gradlew assembleDebug`, and `./scripts/run_ci_locally.py --android`.
+
 
 
 

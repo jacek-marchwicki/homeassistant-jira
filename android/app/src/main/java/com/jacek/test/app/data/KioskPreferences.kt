@@ -4,23 +4,67 @@ import android.content.Context
 import android.content.SharedPreferences
 import java.net.URI
 
-class KioskPreferences(context: Context) {
+data class BootPreferencesSnapshot(
+    val autoStartOnBoot: Boolean,
+    val isServiceEnabled: Boolean,
+    val hasConfiguredUrl: Boolean,
+    val kioskUrl: String
+)
 
-    private val prefs: SharedPreferences =
-        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+class KioskPreferences internal constructor(
+    private val prefs: SharedPreferences,
+    private val deviceProtectedPrefs: SharedPreferences? = null
+) {
+
+    constructor(context: Context) : this(
+        prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE),
+        deviceProtectedPrefs = openDeviceProtectedPrefs(context)
+    )
+
+    init {
+        syncDeviceProtectedPreferences()
+    }
+
+    val hasConfiguredUrl: Boolean
+        get() = !prefs.getString(KEY_KIOSK_URL, null).isNullOrBlank()
 
     var kioskUrl: String
         get() = prefs.getString(KEY_KIOSK_URL, DEFAULT_URL) ?: DEFAULT_URL
         set(value) {
             val normalized = normalizeUrl(value)
             prefs.edit().putString(KEY_KIOSK_URL, normalized).apply()
+            syncDeviceProtectedPreferences()
         }
 
     var isServiceEnabled: Boolean
         get() = prefs.getBoolean(KEY_SERVICE_ENABLED, false)
         set(value) {
             prefs.edit().putBoolean(KEY_SERVICE_ENABLED, value).apply()
+            syncDeviceProtectedPreferences()
         }
+
+    var autoStartOnBoot: Boolean
+        get() = prefs.getBoolean(KEY_AUTO_START_ON_BOOT, DEFAULT_AUTO_START_ON_BOOT)
+        set(value) {
+            prefs.edit().putBoolean(KEY_AUTO_START_ON_BOOT, value).apply()
+            syncDeviceProtectedPreferences()
+        }
+
+    fun toBootSnapshot(): BootPreferencesSnapshot = readBootSnapshot(prefs)
+
+    private fun syncDeviceProtectedPreferences() {
+        val de = deviceProtectedPrefs ?: return
+        val editor = de.edit()
+            .putBoolean(KEY_AUTO_START_ON_BOOT, autoStartOnBoot)
+            .putBoolean(KEY_SERVICE_ENABLED, isServiceEnabled)
+        val rawUrl = prefs.getString(KEY_KIOSK_URL, null)
+        if (!rawUrl.isNullOrBlank()) {
+            editor.putString(KEY_KIOSK_URL, rawUrl)
+        } else {
+            editor.remove(KEY_KIOSK_URL)
+        }
+        editor.apply()
+    }
 
     var keepScreenOn: Boolean
         get() = prefs.getBoolean(KEY_KEEP_SCREEN_ON, true)
@@ -76,8 +120,10 @@ class KioskPreferences(context: Context) {
 
     companion object {
         const val PREFS_NAME = "kiosk_preferences"
+        const val DEVICE_PROTECTED_PREFS_NAME = "kiosk_boot_preferences"
         const val KEY_KIOSK_URL = "kiosk_url"
         const val KEY_SERVICE_ENABLED = "service_enabled"
+        const val KEY_AUTO_START_ON_BOOT = "auto_start_on_boot"
         const val KEY_KEEP_SCREEN_ON = "keep_screen_on"
         const val KEY_SHOW_FLOATING_EXIT = "show_floating_exit"
         const val KEY_PAGE_ZOOM = "page_zoom"
@@ -87,9 +133,49 @@ class KioskPreferences(context: Context) {
         const val KEY_THEME_MODE = "theme_mode"
 
         const val DEFAULT_URL = "https://www.google.com"
+        const val DEFAULT_AUTO_START_ON_BOOT = true
         const val DEFAULT_PAGE_ZOOM = 100
         const val MIN_ZOOM = 50
         const val MAX_ZOOM = 250
+
+        fun readBootSnapshot(sharedPreferences: SharedPreferences): BootPreferencesSnapshot {
+            val rawUrl = sharedPreferences.getString(KEY_KIOSK_URL, null)
+            val hasConfiguredUrl = !rawUrl.isNullOrBlank()
+            val resolvedUrl = if (hasConfiguredUrl) rawUrl!! else DEFAULT_URL
+            return BootPreferencesSnapshot(
+                autoStartOnBoot = sharedPreferences.getBoolean(
+                    KEY_AUTO_START_ON_BOOT,
+                    DEFAULT_AUTO_START_ON_BOOT
+                ),
+                isServiceEnabled = sharedPreferences.getBoolean(KEY_SERVICE_ENABLED, false),
+                hasConfiguredUrl = hasConfiguredUrl,
+                kioskUrl = resolvedUrl
+            )
+        }
+
+        private fun openDeviceProtectedPrefs(context: Context): SharedPreferences? {
+            return try {
+                context.applicationContext
+                    .createDeviceProtectedStorageContext()
+                    .getSharedPreferences(DEVICE_PROTECTED_PREFS_NAME, Context.MODE_PRIVATE)
+            } catch (_: Exception) {
+                null
+            }
+        }
+
+        fun readDeviceProtectedBootSnapshot(context: Context): BootPreferencesSnapshot {
+            val dePrefs = openDeviceProtectedPrefs(context)
+            return if (dePrefs != null) {
+                readBootSnapshot(dePrefs)
+            } else {
+                BootPreferencesSnapshot(
+                    autoStartOnBoot = DEFAULT_AUTO_START_ON_BOOT,
+                    isServiceEnabled = false,
+                    hasConfiguredUrl = false,
+                    kioskUrl = DEFAULT_URL
+                )
+            }
+        }
 
         fun normalizeUrl(input: String): String {
             val trimmed = input.trim()

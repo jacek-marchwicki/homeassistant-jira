@@ -25,4 +25,16 @@
     <string name="error_retrying">Odświeżanie…</string>
     <string name="error_auto_retry_countdown">Automatyczne odświeżenie za %1$d s</string>
     <string name="error_url_label">Adres: %1$s</string>
+
+    <!-- Auto-Start After Reboot Strings (Polish) -->
+    <string name="setting_auto_start_boot_title">Uruchom automatycznie po restarcie</string>
+    <string name="setting_auto_start_boot_desc_ready">Automatycznie uruchamia Kiosk i przywraca usługę monitorowania po restarcie urządzenia</string>
+    <string name="setting_auto_start_boot_desc_no_overlay">Przyznaj powyżej uprawnienie wyświetlania nad innymi aplikacjami, aby uruchamiać automatycznie (w przeciwnym razie pokaże powiadomienie)</string>
+    <string name="setting_auto_start_boot_desc_disabled">Wyłączone — aplikacja nie uruchomi się automatycznie po restarcie urządzenia</string>
+
+    <string name="boot_notification_channel_name">Automatyczne uruchamianie po restarcie</string>
+    <string name="boot_notification_channel_desc">Powiadomienie zastępcze do otwarcia Home Tasks Manager po restarcie, gdy automatyczne uruchamianie jest zablokowane</string>
+    <string name="boot_notification_title">Home Tasks Manager gotowy</string>
+    <string name="boot_notification_text">Dotknij, aby otworzyć Kiosk. Przyznaj uprawnienie wyświetlania nad innymi aplikacjami, aby uruchamiać automatycznie po restarcie.</string>
+    <string name="boot_notification_action_open">Otwórz Kiosk</string>
 </resources>

@@ -27,4 +27,16 @@
     <string name="error_retrying">Retrying…</string>
     <string name="error_auto_retry_countdown">Auto-refreshing in %1$d s</string>
     <string name="error_url_label">URL: %1$s</string>
+
+    <!-- Auto-Start After Reboot Strings -->
+    <string name="setting_auto_start_boot_title">Auto-Start After Reboot</string>
+    <string name="setting_auto_start_boot_desc_ready">Automatically launches Kiosk and restores monitoring service after device reboot</string>
+    <string name="setting_auto_start_boot_desc_no_overlay">Grant Display Over Other Apps permission above for automatic launch (shows notification fallback otherwise)</string>
+    <string name="setting_auto_start_boot_desc_disabled">Disabled — app will not launch automatically when the device restarts</string>
+
+    <string name="boot_notification_channel_name">Auto-Start After Reboot</string>
+    <string name="boot_notification_channel_desc">Fallback notification to open Home Tasks Manager after reboot when automatic launch is blocked</string>
+    <string name="boot_notification_title">Home Tasks Manager Ready</string>
+    <string name="boot_notification_text">Tap to open Kiosk. Grant Display Over Other Apps permission for automatic launch after reboot.</string>
+    <string name="boot_notification_action_open">Open Kiosk</string>
 </resources>

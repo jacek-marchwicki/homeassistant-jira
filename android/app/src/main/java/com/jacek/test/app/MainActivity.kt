@@ -41,6 +41,7 @@ class MainActivity : ComponentActivity() {
     private var hasOverlayPermission by mutableStateOf(false)
     private var hasNotificationPermission by mutableStateOf(false)
     private var isServiceRunning by mutableStateOf(false)
+    private var autoStartOnBoot by mutableStateOf(KioskPreferences.DEFAULT_AUTO_START_ON_BOOT)
     private var currentUrl by mutableStateOf("")
     private var pageZoom by mutableIntStateOf(100)
     private var injectStatusBarPadding by mutableStateOf(true)
@@ -96,6 +97,7 @@ class MainActivity : ComponentActivity() {
                                 hasOverlayPermission = hasOverlayPermission,
                                 hasNotificationPermission = hasNotificationPermission,
                                 isServiceRunning = isServiceRunning,
+                                autoStartOnBoot = autoStartOnBoot,
                                 keepScreenOn = keepScreenOn,
                                 showFloatingExit = showFloatingExit,
                                 onSaveUrl = { newUrl ->
@@ -143,6 +145,10 @@ class MainActivity : ComponentActivity() {
                                     } else {
                                         stopKioskService()
                                     }
+                                },
+                                onToggleAutoStartOnBoot = { enabled ->
+                                    preferences.autoStartOnBoot = enabled
+                                    autoStartOnBoot = enabled
                                 },
                                 onToggleKeepScreenOn = { enabled ->
                                     preferences.keepScreenOn = enabled
@@ -202,6 +208,7 @@ class MainActivity : ComponentActivity() {
         showFloatingExit = preferences.showFloatingExit
         currentThemeMode = preferences.themeMode
         isServiceRunning = preferences.isServiceEnabled
+        autoStartOnBoot = preferences.autoStartOnBoot
     }
 
     private fun checkPermissions() {

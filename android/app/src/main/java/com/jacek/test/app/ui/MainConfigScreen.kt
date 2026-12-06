@@ -9,9 +9,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -60,7 +62,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.jacek.test.app.R
@@ -82,6 +86,7 @@ fun MainConfigScreen(
     isServiceRunning: Boolean,
     autoStartOnBoot: Boolean = KioskPreferences.DEFAULT_AUTO_START_ON_BOOT,
     keepScreenOn: Boolean,
+    keepScreenOnWhenUnplugged: Boolean = KioskPreferences.DEFAULT_KEEP_SCREEN_ON_WHEN_UNPLUGGED,
     showFloatingExit: Boolean,
     onSaveUrl: (String) -> Unit,
     onChangeZoom: (Int) -> Unit,
@@ -95,6 +100,7 @@ fun MainConfigScreen(
     onToggleService: (Boolean) -> Unit,
     onToggleAutoStartOnBoot: (Boolean) -> Unit = {},
     onToggleKeepScreenOn: (Boolean) -> Unit,
+    onToggleKeepScreenOnWhenUnplugged: (Boolean) -> Unit = {},
     onToggleShowFloatingExit: (Boolean) -> Unit,
     onOpenWebpage: () -> Unit,
     onLaunchKioskDirectly: () -> Unit,
@@ -615,20 +621,76 @@ fun MainConfigScreen(
                     }
 
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .toggleable(
+                                value = keepScreenOn,
+                                role = Role.Switch,
+                                onValueChange = onToggleKeepScreenOn
+                            ),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Keep Screen On in Kiosk", fontWeight = FontWeight.Medium)
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 12.dp)
+                        ) {
                             Text(
-                                "Prevents kiosk screen from sleeping while active",
+                                text = stringResource(R.string.setting_keep_screen_on_title),
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = stringResource(R.string.setting_keep_screen_on_desc),
                                 style = MaterialTheme.typography.bodySmall
                             )
                         }
                         Switch(
                             checked = keepScreenOn,
-                            onCheckedChange = onToggleKeepScreenOn
+                            onCheckedChange = null
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .alpha(if (keepScreenOn) 1f else 0.5f)
+                            .toggleable(
+                                value = keepScreenOnWhenUnplugged,
+                                enabled = keepScreenOn,
+                                role = Role.Switch,
+                                onValueChange = onToggleKeepScreenOnWhenUnplugged
+                            )
+                            .padding(start = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 12.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.setting_keep_screen_on_unplugged_title),
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = stringResource(
+                                    if (keepScreenOnWhenUnplugged) {
+                                        R.string.setting_keep_screen_on_unplugged_desc_on
+                                    } else {
+                                        R.string.setting_keep_screen_on_unplugged_desc_off
+                                    }
+                                ),
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                        Switch(
+                            checked = keepScreenOnWhenUnplugged,
+                            onCheckedChange = null,
+                            enabled = keepScreenOn
                         )
                     }
 

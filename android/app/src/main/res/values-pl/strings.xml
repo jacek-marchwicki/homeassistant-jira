@@ -37,4 +37,11 @@
     <string name="boot_notification_title">Home Tasks Manager gotowy</string>
     <string name="boot_notification_text">Dotknij, aby otworzyć Kiosk. Przyznaj uprawnienie wyświetlania nad innymi aplikacjami, aby uruchamiać automatycznie po restarcie.</string>
     <string name="boot_notification_action_open">Otwórz Kiosk</string>
+
+    <!-- Keep Screen On / Wake Screen Lock Settings (Polish) -->
+    <string name="setting_keep_screen_on_title">Utrzymuj włączony ekran (Wake screen lock)</string>
+    <string name="setting_keep_screen_on_desc">Zapobiega wygaszaniu ekranu w trybie kiosku</string>
+    <string name="setting_keep_screen_on_unplugged_title">Wake screen lock przy odłączonej ładowarce</string>
+    <string name="setting_keep_screen_on_unplugged_desc_on">Ekran pozostaje włączony również po odłączeniu ładowarki</string>
+    <string name="setting_keep_screen_on_unplugged_desc_off">Ekran pozostaje włączony tylko przy podłączonej ładowarce</string>
 </resources>

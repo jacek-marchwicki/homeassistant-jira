@@ -39,4 +39,11 @@
     <string name="boot_notification_title">Home Tasks Manager Ready</string>
     <string name="boot_notification_text">Tap to open Kiosk. Grant Display Over Other Apps permission for automatic launch after reboot.</string>
     <string name="boot_notification_action_open">Open Kiosk</string>
+
+    <!-- Keep Screen On / Wake Screen Lock Settings -->
+    <string name="setting_keep_screen_on_title">Keep Screen On (Wake Screen Lock)</string>
+    <string name="setting_keep_screen_on_desc">Prevents the kiosk screen from sleeping while active</string>
+    <string name="setting_keep_screen_on_unplugged_title">Keep Awake When Unplugged</string>
+    <string name="setting_keep_screen_on_unplugged_desc_on">Wake screen lock stays active even when the charger is disconnected</string>
+    <string name="setting_keep_screen_on_unplugged_desc_off">Wake screen lock stays active only while connected to a charger</string>
 </resources>

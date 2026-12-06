@@ -1,8 +1,12 @@
 package com.jacek.test.app.ui
 
 import android.app.KeyguardManager
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.res.Configuration
+import android.os.BatteryManager
 import android.os.Bundle
 import android.util.Log
 import android.view.WindowManager
@@ -48,10 +52,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import com.jacek.test.app.R
 import com.jacek.test.app.data.KioskPreferences
 import com.jacek.test.app.data.ThemeMode
+import com.jacek.test.app.power.KeepScreenOnPolicy
 import com.jacek.test.app.ui.components.ModernKioskWebView
 import com.jacek.test.app.ui.theme.TestAppTheme
 
@@ -62,6 +68,8 @@ class KioskActivity : ComponentActivity() {
     private lateinit var preferences: KioskPreferences
     private var webView: WebView? = null
     private var currentThemeMode by mutableStateOf(ThemeMode.SYSTEM)
+    private var isChargerConnected: Boolean = false
+    private var powerReceiver: BroadcastReceiver? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         preferences = KioskPreferences(this)
@@ -78,9 +86,8 @@ class KioskActivity : ComponentActivity() {
         // Do NOT call setTurnScreenOn(true) so that turning the screen off keeps the screen off.
         setTurnScreenOn(false)
 
-        if (preferences.keepScreenOn) {
-            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        }
+        isChargerConnected = readInitialChargerState()
+        updateKeepScreenOnFlag("onCreate")
 
         enableEdgeToEdge()
 
@@ -144,6 +151,13 @@ class KioskActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        isChargerConnected = readInitialChargerState()
+        updateKeepScreenOnFlag("onStart")
+        registerPowerReceiver()
+    }
+
     override fun onResume() {
         super.onResume()
         val newMode = preferences.themeMode
@@ -152,6 +166,99 @@ class KioskActivity : ComponentActivity() {
             val isSystemDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
             val isDark = newMode.isDark(isSystemDark)
             setTheme(if (isDark) R.style.Theme_TestAppIntegrator_Dark else R.style.Theme_TestAppIntegrator_Light)
+        }
+        isChargerConnected = readInitialChargerState()
+        updateKeepScreenOnFlag("onResume")
+    }
+
+    override fun onStop() {
+        unregisterPowerReceiver()
+        super.onStop()
+    }
+
+    private fun readInitialChargerState(): Boolean {
+        val batteryStatus = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val pluggedFlags = batteryStatus?.getIntExtra(
+            BatteryManager.EXTRA_PLUGGED,
+            KeepScreenOnPolicy.PLUGGED_NONE
+        ) ?: KeepScreenOnPolicy.PLUGGED_NONE
+        return KeepScreenOnPolicy.isChargerConnected(pluggedFlags)
+    }
+
+    private fun registerPowerReceiver() {
+        if (powerReceiver != null) return
+
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_POWER_CONNECTED)
+            addAction(Intent.ACTION_POWER_DISCONNECTED)
+            addAction(Intent.ACTION_BATTERY_CHANGED)
+        }
+
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent?) {
+                when (intent?.action) {
+                    Intent.ACTION_POWER_CONNECTED -> {
+                        isChargerConnected = true
+                        updateKeepScreenOnFlag("ACTION_POWER_CONNECTED")
+                    }
+                    Intent.ACTION_POWER_DISCONNECTED -> {
+                        isChargerConnected = false
+                        updateKeepScreenOnFlag("ACTION_POWER_DISCONNECTED")
+                    }
+                    Intent.ACTION_BATTERY_CHANGED -> {
+                        val pluggedFlags = intent.getIntExtra(
+                            BatteryManager.EXTRA_PLUGGED,
+                            KeepScreenOnPolicy.PLUGGED_NONE
+                        )
+                        isChargerConnected = KeepScreenOnPolicy.isChargerConnected(pluggedFlags)
+                        updateKeepScreenOnFlag("ACTION_BATTERY_CHANGED(plugged=$pluggedFlags)")
+                    }
+                }
+            }
+        }
+
+        ContextCompat.registerReceiver(
+            this,
+            receiver,
+            filter,
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+        powerReceiver = receiver
+    }
+
+    private fun unregisterPowerReceiver() {
+        val receiver = powerReceiver ?: return
+        powerReceiver = null
+        try {
+            unregisterReceiver(receiver)
+        } catch (e: IllegalArgumentException) {
+            Log.w(TAG, "Power receiver already unregistered: ${e.message}")
+        }
+    }
+
+    private fun updateKeepScreenOnFlag(reason: String) {
+        val keepScreenOn = preferences.keepScreenOn
+        val keepWhenUnplugged = preferences.keepScreenOnWhenUnplugged
+        val shouldKeepOn = KeepScreenOnPolicy.shouldKeepScreenOn(
+            keepScreenOn = keepScreenOn,
+            keepScreenOnWhenUnplugged = keepWhenUnplugged,
+            isChargerConnected = isChargerConnected
+        )
+        val currentlySet =
+            (window.attributes.flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) != 0
+
+        if (shouldKeepOn && !currentlySet) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            Log.i(
+                TAG,
+                "FLAG_KEEP_SCREEN_ON enabled [$reason] (keepScreenOn=$keepScreenOn, keepWhenUnplugged=$keepWhenUnplugged, chargerConnected=$isChargerConnected)"
+            )
+        } else if (!shouldKeepOn && currentlySet) {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            Log.i(
+                TAG,
+                "FLAG_KEEP_SCREEN_ON cleared [$reason] (keepScreenOn=$keepScreenOn, keepWhenUnplugged=$keepWhenUnplugged, chargerConnected=$isChargerConnected)"
+            )
         }
     }
 

@@ -13,6 +13,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from jira_dashboard.adapters.jira_client import JiraAPIError, JiraClientProtocol
+from jira_dashboard.adapters.recurrence_service import clone_recurring_issue_if_needed
 from jira_dashboard.adapters.storage_protocol import StorageProtocol
 from jira_dashboard.domain import (
     IssueType,
@@ -261,6 +262,15 @@ class JiraSyncWorker:
             }
         )
 
+        await clone_recurring_issue_if_needed(
+            previous_issue=remote,
+            transitioned_issue=updated,
+            jira_client=self.jira_client,
+            storage=self.storage,
+            board_id=board_id,
+            broadcast_func=self._broadcast,
+        )
+
     async def _process_update(
         self,
         outbox_id: int,
@@ -341,6 +351,15 @@ class JiraSyncWorker:
                 "status_name": updated.status.name,
                 "issue": updated.model_dump(),
             }
+        )
+
+        await clone_recurring_issue_if_needed(
+            previous_issue=remote,
+            transitioned_issue=updated,
+            jira_client=self.jira_client,
+            storage=self.storage,
+            board_id=board_id,
+            broadcast_func=self._broadcast,
         )
 
     async def _process_rank(

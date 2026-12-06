@@ -229,6 +229,15 @@ async def _sync_broadcast(event_data: dict[str, Any]) -> None:
                         byte_size=rec.get("byte_size", 0),
                         issue_key=real_key,
                     )
+        elif event_data.get("event") == "issue_created" and real_issue_dict:
+            real_issue = JiraIssue.model_validate(real_issue_dict)
+            _cached_issue_state[real_issue.key] = (
+                f"{real_issue.status.category.value}:{real_issue.summary}:{real_issue.updated_at}"
+            )
+            _cached_board_response.issues = [real_issue] + [
+                x for x in _cached_board_response.issues if x.key != real_issue.key
+            ]
+            _cached_board_response.issues.sort(key=issue_sort_key)
     await broadcast_mutation_event(
         event_type=event_data.get("event", "sync_delta"),
         message=event_data,
@@ -1978,6 +1987,7 @@ async def transition_issue(key: str, request: TransitionRequest) -> JiraIssue:
         action_type="transition_issue",
         issue_key=key,
         payload={
+            "board_id": settings.jira_board_id,
             "target_category": target_cat.value if target_cat else None,
             "target_status": target_name,
         },
@@ -2206,6 +2216,7 @@ async def update_issue(key: str, request: IssueUpdateRequest) -> JiraIssue:
 
     # 2. Enqueue outbox action with ONLY modified fields
     mutation_id = str(uuid.uuid4())
+    payload["board_id"] = settings.jira_board_id
     storage.enqueue_outbox(
         client_mutation_id=mutation_id,
         action_type="update_issue",

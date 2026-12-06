@@ -16,7 +16,11 @@ from datetime import datetime, timezone
 from typing import Any
 
 from jira_dashboard import __version__
-from jira_dashboard.adapters import JiraClientProtocol, StorageProtocol
+from jira_dashboard.adapters import (
+    JiraClientProtocol,
+    StorageProtocol,
+    clone_recurring_issue_if_needed,
+)
 from jira_dashboard.domain import (
     IssueType,
     JiraIssue,
@@ -946,7 +950,19 @@ class MCPServerHandler:
                         "issue": issue_dict,
                     }
                 )
-            return self.format_issue(updated, effective_base)
+            recreated = await clone_recurring_issue_if_needed(
+                previous_issue=issue,
+                transitioned_issue=updated,
+                jira_client=self.jira_client,
+                storage=self.storage,
+                broadcast_func=self.broadcast_func,
+                on_issue_created=self.on_issue_created,
+                base_url=effective_base or "http://localhost:8000",
+            )
+            result = self.format_issue(updated, effective_base)
+            if recreated is not None:
+                result["recreated_task"] = self.format_issue(recreated, effective_base)
+            return result
 
         if normalized_name == "home_tasks_assign_task":
             task_key = str(
@@ -1018,6 +1034,12 @@ class MCPServerHandler:
                 raise ValueError("task_key is required")
             target_category = arguments.get("target_category", "done")
             cat_enum = StatusCategory(target_category)
+            previous_issue = self.storage.get_issue(task_key)
+            if previous_issue is None:
+                try:
+                    previous_issue = await self.jira_client.get_issue(task_key)
+                except Exception:
+                    previous_issue = None
             transitioned = await self.jira_client.transition_issue(task_key, cat_enum)
             self.storage.upsert_issue(transitioned)
             if self.broadcast_func:
@@ -1033,7 +1055,19 @@ class MCPServerHandler:
                         "issue": issue_dict,
                     }
                 )
-            return self.format_issue(transitioned, effective_base)
+            recreated = await clone_recurring_issue_if_needed(
+                previous_issue=previous_issue,
+                transitioned_issue=transitioned,
+                jira_client=self.jira_client,
+                storage=self.storage,
+                broadcast_func=self.broadcast_func,
+                on_issue_created=self.on_issue_created,
+                base_url=effective_base or "http://localhost:8000",
+            )
+            result = self.format_issue(transitioned, effective_base)
+            if recreated is not None:
+                result["recreated_task"] = self.format_issue(recreated, effective_base)
+            return result
 
         if normalized_name == "home_tasks_add_comment":
             task_key = str(

@@ -17,6 +17,15 @@ from jira_dashboard.domain.models import (
     parse_iso_timestamp,
     rank_before,
 )
+from jira_dashboard.domain.recurrence import (
+    RecurrenceDates,
+    RecurrenceSpec,
+    add_recurrence_period,
+    calculate_recurrence_dates,
+    parse_jira_date,
+    parse_recurrence_spec,
+    should_clone_recurring_issue,
+)
 
 __all__ = [
     "BoardColumn",
@@ -29,9 +38,16 @@ __all__ = [
     "JiraTransition",
     "JiraUser",
     "Priority",
+    "RecurrenceDates",
+    "RecurrenceSpec",
     "StatusCategory",
+    "add_recurrence_period",
+    "calculate_recurrence_dates",
     "compute_top_rank_and_before_key",
     "issue_sort_key",
     "parse_iso_timestamp",
+    "parse_jira_date",
+    "parse_recurrence_spec",
     "rank_before",
+    "should_clone_recurring_issue",
 ]

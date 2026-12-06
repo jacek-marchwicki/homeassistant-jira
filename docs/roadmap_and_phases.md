@@ -785,8 +785,20 @@ This document details the architectural phases, delivered features, and evolutio
   - Store and component integration tests in `frontend/src/store/boardStore.test.ts`, `frontend/src/App.test.tsx`, and `frontend/src/components/BacklogView.test.tsx` covering midnight rollover, offline resilience, wake-from-sleep recovery, and immediate UI re-filtering.
   - 100% green local CI verification via `./scripts/run_ci_locally.py`.
 
+---
 
+### Phase 24: Backend Recurring Task Cloning (`recreate_after`) on Done Transitions (HOME-15717)
 
-
-
+- **Overview**:
+  Migrated recurring task recreation (`customfield_10027` / `recreate_after`) from Jira ScriptRunner Groovy scripts directly into the Python backend, ensuring consistent recurring task cloning regardless of whether a task is marked Done via the web UI or MCP tools.
+- **Key Enhancements**:
+  - **Pure Domain Recurrence Engine**:
+    - Added [`backend/src/jira_dashboard/domain/recurrence.py`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/backend/src/jira_dashboard/domain/recurrence.py) parsing `recreate_after` tokens (`d`, `w`, `m`, `y`, compound periods, and leading `!` force mode) with calendar-aware month-end and leap-year clamping, safe handling of invalid values, and Done-transition eligibility guards preventing duplicate clones.
+  - **Shared Cloning Service with Preserved Priority & Top-of-Board Placement**:
+    - Added [`backend/src/jira_dashboard/adapters/recurrence_service.py`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/backend/src/jira_dashboard/adapters/recurrence_service.py) cloning completed repeating tasks while preserving the original task's `priority`, ranking at the very top via LexoRank (`compute_top_rank_and_before_key` + Jira Agile `rankBeforeIssue`), recalculating `start_date` and `due_date`, preserving fields (`summary`, `description`, `issue_type`, `assignee`, `story_points`, `recreate_after`), persisting to local storage, updating board cache, and broadcasting real-time `issue_created` WebSocket events.
+  - **Unified Entry Points & Webhook Exclusion**:
+    - Wired into `JiraSyncWorker` (`_process_transition` and `_process_update`) for UI HTTP transitions/updates and `MCPServerHandler` (`home_tasks_transition_task` and `home_tasks_edit_task`), while explicitly excluding `JiraWebhookProcessor` and background polling so external Jira webhooks never trigger duplicate clones.
+- **Testing & Verification**:
+  - Domain unit tests in [`backend/tests/test_recurrence.py`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/backend/tests/test_recurrence.py) (26 tests) and integration tests in [`backend/tests/test_recurrence_integration.py`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/backend/tests/test_recurrence_integration.py) (12 tests covering UI HTTP, MCP, priority preservation across all levels, webhook exclusion, `JiraCloudClient` mock HTTP payload & ranking, and failure resilience).
+  - Full local CI verification (`./scripts/run_ci_locally.py --skip-android`) and all 23 Playwright E2E tests passing cleanly.
 

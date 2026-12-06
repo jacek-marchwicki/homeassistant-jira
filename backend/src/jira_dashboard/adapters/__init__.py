@@ -35,6 +35,7 @@ from jira_dashboard.adapters.jira_client import (
     JiraClientProtocol,
 )
 from jira_dashboard.adapters.jira_cloud_client import JiraCloudClient
+from jira_dashboard.adapters.recurrence_service import clone_recurring_issue_if_needed
 from jira_dashboard.adapters.storage import SQLiteStorage
 from jira_dashboard.adapters.storage_protocol import StorageProtocol
 from jira_dashboard.adapters.sync_worker import JiraSyncWorker
@@ -67,6 +68,7 @@ __all__ = [
     "SQLiteStorage",
     "StorageProtocol",
     "build_webhook_url_with_secret",
+    "clone_recurring_issue_if_needed",
     "compute_background_content_hash",
     "create_blob_storage",
     "create_event_bus",

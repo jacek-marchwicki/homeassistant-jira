@@ -8,16 +8,19 @@ export interface AllTasksDoneCardProps {
   personName: string;
   completedCount: number;
   mascotId: MascotId;
+  /** When false (e.g. parent profiles), renders the mascot statically without animations or hop sparkles. */
+  animated?: boolean;
 }
 
 /**
- * Persistent celebratory card rendered at the top of a child's column once
+ * Persistent celebratory card rendered at the top of a person's column once
  * all scheduled tasks for the day are completed.
  */
 export function AllTasksDoneCard({
   personName,
   completedCount,
   mascotId,
+  animated = true,
 }: AllTasksDoneCardProps) {
   const [isHopping, setIsHopping] = useState(false);
   const hopTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -34,6 +37,7 @@ export function AllTasksDoneCard({
   }, []);
 
   const handleMascotTap = () => {
+    if (!animated) return;
     if (hopTimerRef.current !== null) {
       clearTimeout(hopTimerRef.current);
     }
@@ -48,27 +52,38 @@ export function AllTasksDoneCard({
   return (
     <section
       data-testid="all-tasks-done-card"
+      data-animated={animated ? 'true' : 'false'}
       aria-label={`All tasks done for ${firstName}`}
-      className="all-done-card-surface relative overflow-hidden rounded-2xl border p-4 flex flex-col items-center text-center gap-2"
+      className={`all-done-card-surface ${
+        animated ? '' : 'all-done-card-static'
+      } relative overflow-hidden rounded-2xl border p-4 flex flex-col items-center text-center gap-2`}
     >
-      <div
-        aria-hidden="true"
-        className="all-done-card-sunburst pointer-events-none absolute -inset-[40%]"
-      />
+      {animated && (
+        <div
+          aria-hidden="true"
+          className="all-done-card-sunburst pointer-events-none absolute -inset-[40%]"
+        />
+      )}
 
-      <button
-        type="button"
-        data-testid="all-done-mascot-button"
-        data-hopping={isHopping ? 'true' : 'false'}
-        onClick={handleMascotTap}
-        title={`Tap ${mascotMeta.name} for a happy hop!`}
-        aria-label={`Celebrate with ${mascotMeta.name}`}
-        className={`relative z-10 min-h-[44px] min-w-[44px] rounded-full flex items-center justify-center cursor-pointer touch-manipulation focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--jira-focus-ring)] ${
-          isHopping ? 'mascot-hop-active' : ''
-        }`}
-      >
-        <CartoonVictoryMascot mascotId={mascotId} variant="idle" size={136} />
-      </button>
+      {animated ? (
+        <button
+          type="button"
+          data-testid="all-done-mascot-button"
+          data-hopping={isHopping ? 'true' : 'false'}
+          onClick={handleMascotTap}
+          title={`Tap ${mascotMeta.name} for a happy hop!`}
+          aria-label={`Celebrate with ${mascotMeta.name}`}
+          className={`relative z-10 min-h-[44px] min-w-[44px] rounded-full flex items-center justify-center cursor-pointer touch-manipulation focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--jira-focus-ring)] ${
+            isHopping ? 'mascot-hop-active' : ''
+          }`}
+        >
+          <CartoonVictoryMascot mascotId={mascotId} variant="idle" size={136} />
+        </button>
+      ) : (
+        <div className="relative z-10 flex items-center justify-center">
+          <CartoonVictoryMascot mascotId={mascotId} variant="static" size={136} />
+        </div>
+      )}
 
       <h3 className="relative z-10 text-base font-extrabold tracking-tight text-[var(--jira-text-primary)]">
         All done for today!
@@ -85,9 +100,11 @@ export function AllTasksDoneCard({
         </span>
       </span>
 
-      <span className="relative z-10 text-[11px] text-[var(--jira-text-muted)]">
-        Tap {mascotMeta.name} to make it hop!
-      </span>
+      {animated && (
+        <span className="relative z-10 text-[11px] text-[var(--jira-text-muted)]">
+          Tap {mascotMeta.name} to make it hop!
+        </span>
+      )}
     </section>
   );
 }

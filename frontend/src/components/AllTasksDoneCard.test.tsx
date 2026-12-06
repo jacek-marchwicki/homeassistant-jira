@@ -68,4 +68,35 @@ describe('AllTasksDoneCard', () => {
     expect(sparkleSpy).toHaveBeenCalledTimes(1);
     expect(mascotBtn.getAttribute('data-hopping')).toBe('true');
   });
+
+  it('renders statically without animations or interactive hop button when animated is false (parent profile)', async () => {
+    const sparkleSpy = vi
+      .spyOn(celebrationEffects, 'triggerMascotHopSparkle')
+      .mockReturnValue(true);
+
+    await act(async () => {
+      root.render(
+        <AllTasksDoneCard
+          personName="Alice Engineer"
+          completedCount={2}
+          mascotId="astro-cat"
+          animated={false}
+        />
+      );
+    });
+
+    const card = container.querySelector('[data-testid="all-tasks-done-card"]');
+    expect(card).not.toBeNull();
+    expect(card?.getAttribute('data-animated')).toBe('false');
+    expect(card?.textContent).toContain('All done for today!');
+    expect(card?.textContent).toContain('Alice');
+    expect(card?.textContent).toContain('2/2 tasks completed');
+    expect(card?.textContent).not.toContain('make it hop');
+
+    const mascot = container.querySelector('[data-testid="mascot-astro-cat"]');
+    expect(mascot).not.toBeNull();
+    expect(mascot?.getAttribute('data-variant')).toBe('static');
+    expect(container.querySelector('[data-testid="all-done-mascot-button"]')).toBeNull();
+    expect(sparkleSpy).not.toHaveBeenCalled();
+  });
 });

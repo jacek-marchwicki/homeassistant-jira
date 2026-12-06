@@ -3,7 +3,7 @@ import { MascotId } from '../utils/celebrationMascots.ts';
 
 export interface CartoonVictoryMascotProps {
   mascotId: MascotId;
-  variant?: 'idle' | 'grand';
+  variant?: 'idle' | 'grand' | 'static';
   size?: number;
   className?: string;
 }

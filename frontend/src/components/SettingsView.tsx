@@ -181,21 +181,35 @@ export function SettingsView() {
             </div>
           </div>
 
-          <button
-            type="button"
-            role="switch"
-            aria-checked={celebrationSoundEnabled}
-            aria-label="Toggle celebration sound"
-            data-testid="celebration-sound-toggle"
-            onClick={() => setCelebrationSoundEnabled(!celebrationSoundEnabled)}
-            className={`relative inline-flex items-center shrink-0 min-h-[44px] min-w-[64px] justify-center px-3 rounded-lg border text-xs font-semibold cursor-pointer transition-colors ${
-              celebrationSoundEnabled
-                ? 'bg-[var(--jira-primary)] border-[var(--jira-primary)] text-white'
-                : 'bg-[var(--jira-canvas)] border-[var(--jira-border)] text-[var(--jira-text-secondary)] hover:text-[var(--jira-text-primary)]'
-            }`}
+          <div
+            role="radiogroup"
+            aria-label="Celebration sound"
+            className="flex shrink-0 rounded-lg border border-[var(--jira-border)] overflow-hidden"
           >
-            {celebrationSoundEnabled ? 'On' : 'Off'}
-          </button>
+            {(
+              [
+                { value: false, label: 'Off', testId: 'celebration-sound-off' },
+                { value: true, label: 'On', testId: 'celebration-sound-on' },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.label}
+                type="button"
+                role="radio"
+                aria-checked={celebrationSoundEnabled === opt.value}
+                aria-label={`Celebration sound ${opt.label}`}
+                data-testid={opt.testId}
+                onClick={() => setCelebrationSoundEnabled(opt.value)}
+                className={`min-h-[44px] min-w-[44px] px-3 text-xs font-medium cursor-pointer transition-colors ${
+                  celebrationSoundEnabled === opt.value
+                    ? 'bg-[var(--jira-primary)] text-white font-semibold'
+                    : 'text-[var(--jira-text-secondary)] hover:text-[var(--jira-text-primary)]'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
         </div>
 
         {/* Per-device Mascot Selector (Random Daily + All 12 Characters) */}

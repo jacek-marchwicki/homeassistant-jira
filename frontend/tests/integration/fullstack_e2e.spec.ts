@@ -1036,13 +1036,16 @@ test.describe('Full-Stack Dashboard Integration (Frontend <-> FastAPI <-> Fake J
     await saved;
 
     // Verify default per-device celebration preferences
-    const soundToggle = page.getByTestId('celebration-sound-toggle');
-    await expect(soundToggle).toHaveAttribute('aria-checked', 'false');
+    const soundOff = page.getByTestId('celebration-sound-off');
+    const soundOn = page.getByTestId('celebration-sound-on');
+    await expect(soundOff).toHaveAttribute('aria-checked', 'true');
+    await expect(soundOn).toHaveAttribute('aria-checked', 'false');
     await expect(page.getByTestId('mascot-option-random')).toHaveAttribute('aria-checked', 'true');
 
-    // Toggle sound on & pick Astro-Dragon
-    await soundToggle.click();
-    await expect(soundToggle).toHaveAttribute('aria-checked', 'true');
+    // Switch sound on & pick Astro-Dragon
+    await soundOn.click();
+    await expect(soundOn).toHaveAttribute('aria-checked', 'true');
+    await expect(soundOff).toHaveAttribute('aria-checked', 'false');
     await page.getByTestId('mascot-option-astro-dragon').click();
     await expect(page.getByTestId('mascot-option-astro-dragon')).toHaveAttribute(
       'aria-checked',
@@ -1051,10 +1054,8 @@ test.describe('Full-Stack Dashboard Integration (Frontend <-> FastAPI <-> Fake J
 
     // Reload to verify per-device localStorage persistence
     await page.reload();
-    await expect(page.getByTestId('celebration-sound-toggle')).toHaveAttribute(
-      'aria-checked',
-      'true'
-    );
+    await expect(page.getByTestId('celebration-sound-on')).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByTestId('celebration-sound-off')).toHaveAttribute('aria-checked', 'false');
     await expect(page.getByTestId('mascot-option-astro-dragon')).toHaveAttribute(
       'aria-checked',
       'true'

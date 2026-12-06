@@ -21,9 +21,9 @@ describe('CartoonVictoryMascot', () => {
     container.remove();
   });
 
-  it('renders valid SVG artwork for all 12 mascots in idle and grand variants', async () => {
+  it('renders valid SVG artwork for all 12 mascots in idle, grand, and static variants', async () => {
     for (const mascot of CELEBRATION_MASCOTS) {
-      for (const variant of ['idle', 'grand'] as const) {
+      for (const variant of ['idle', 'grand', 'static'] as const) {
         await act(async () => {
           root.render(<CartoonVictoryMascot mascotId={mascot.id} variant={variant} size={120} />);
         });

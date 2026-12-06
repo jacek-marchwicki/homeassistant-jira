@@ -264,19 +264,34 @@ describe('SettingsView', () => {
     const heading = container.querySelector('#settings-celebrations-heading');
     expect(heading).not.toBeNull();
 
-    const soundToggle = container.querySelector(
-      '[data-testid="celebration-sound-toggle"]'
+    const soundOffBtn = container.querySelector(
+      '[data-testid="celebration-sound-off"]'
     ) as HTMLButtonElement;
-    expect(soundToggle).not.toBeNull();
-    expect(soundToggle.getAttribute('aria-checked')).toBe('false');
+    const soundOnBtn = container.querySelector(
+      '[data-testid="celebration-sound-on"]'
+    ) as HTMLButtonElement;
+    expect(soundOffBtn).not.toBeNull();
+    expect(soundOnBtn).not.toBeNull();
+    expect(soundOffBtn.getAttribute('role')).toBe('radio');
+    expect(soundOnBtn.getAttribute('role')).toBe('radio');
+    expect(soundOffBtn.getAttribute('aria-checked')).toBe('true');
+    expect(soundOnBtn.getAttribute('aria-checked')).toBe('false');
 
     const callsBefore = fetchSpy.mock.calls.length;
 
     await act(async () => {
-      soundToggle.click();
+      soundOnBtn.click();
     });
     expect(useBoardStore.getState().celebrationSoundEnabled).toBe(true);
-    expect(soundToggle.getAttribute('aria-checked')).toBe('true');
+    expect(soundOnBtn.getAttribute('aria-checked')).toBe('true');
+    expect(soundOffBtn.getAttribute('aria-checked')).toBe('false');
+
+    await act(async () => {
+      soundOffBtn.click();
+    });
+    expect(useBoardStore.getState().celebrationSoundEnabled).toBe(false);
+    expect(soundOffBtn.getAttribute('aria-checked')).toBe('true');
+    expect(soundOnBtn.getAttribute('aria-checked')).toBe('false');
 
     // Default mascot is Random (Daily)
     const randomBtn = container.querySelector(

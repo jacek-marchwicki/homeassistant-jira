@@ -65,7 +65,6 @@ export function PeopleColumn({
 
   const isChildAccount = getAccountType(accountTypes, person.displayName) === 'child';
   const showAllTasksDoneCard =
-    isChildAccount &&
     !searchQuery.trim() &&
     isPersonAllDoneForDay({ overdue, expedited, inProgress, other, done });
   const activeMascotId = resolveMascotId(celebrationMascot, currentDateKey);
@@ -115,12 +114,13 @@ export function PeopleColumn({
         <SortableContext items={issueSortableIds} strategy={verticalListSortingStrategy}>
           {hasSpecialSections ? (
             <div className="flex flex-col gap-4 flex-1">
-              {/* 0. Child All-Tasks-Done Cartoon Celebration Card */}
+              {/* 0. All-Tasks-Done Cartoon Card (animated for children, static for parents) */}
               {showAllTasksDoneCard && (
                 <AllTasksDoneCard
                   personName={person.displayName}
                   completedCount={done.length}
                   mascotId={activeMascotId}
+                  animated={isChildAccount}
                 />
               )}
 

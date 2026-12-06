@@ -235,12 +235,16 @@ describe('PeopleColumn Component', () => {
       );
     });
 
-    expect(container.querySelector('[data-testid="all-tasks-done-card"]')).not.toBeNull();
-    expect(container.querySelector('[data-testid="mascot-astro-dino"]')).not.toBeNull();
+    const card = container.querySelector('[data-testid="all-tasks-done-card"]');
+    expect(card).not.toBeNull();
+    expect(card?.getAttribute('data-animated')).toBe('true');
+    const mascot = container.querySelector('[data-testid="mascot-astro-dino"]');
+    expect(mascot).not.toBeNull();
+    expect(mascot?.getAttribute('data-variant')).toBe('idle');
     expect(container.textContent).toContain('Brush teeth');
   });
 
-  it('does NOT render AllTasksDoneCard when child column has zero tasks or still has active tasks or for parents', async () => {
+  it('renders a static (non-animated) AllTasksDoneCard for parent columns when all active tasks are done', async () => {
     useBoardStore.setState({
       accountTypes: { tommy: 'child' },
       celebrationMascot: 'astro-cat',
@@ -248,7 +252,46 @@ describe('PeopleColumn Component', () => {
       searchQuery: '',
     });
 
-    // 1. Empty child column -> No issues, no all-done card
+    await act(async () => {
+      root.render(
+        <DndContext>
+          <PeopleColumn
+            person={{ displayName: 'Alice Engineer', accountId: 'usr-alice' }}
+            issues={[
+              {
+                id: '3',
+                key: 'HOME-3',
+                summary: 'Parent task done',
+                priority: 'medium',
+                status: { id: 'col-done', name: 'Done', category: 'done' },
+                assignee: { displayName: 'Alice Engineer', accountId: 'usr-alice' },
+                updated_at: new Date(mockNow.getTime() - 1 * 60 * 60 * 1000).toISOString(),
+              },
+            ]}
+            now={mockNow}
+          />
+        </DndContext>
+      );
+    });
+
+    const card = container.querySelector('[data-testid="all-tasks-done-card"]');
+    expect(card).not.toBeNull();
+    expect(card?.getAttribute('data-animated')).toBe('false');
+    const mascot = container.querySelector('[data-testid="mascot-astro-cat"]');
+    expect(mascot).not.toBeNull();
+    expect(mascot?.getAttribute('data-variant')).toBe('static');
+    expect(container.querySelector('[data-testid="all-done-mascot-button"]')).toBeNull();
+  });
+
+  it('does NOT render AllTasksDoneCard when a column has zero tasks or still has active tasks', async () => {
+    useBoardStore.setState({
+      accountTypes: { tommy: 'child' },
+      celebrationMascot: 'astro-cat',
+      currentDateKey: '2026-10-05',
+      searchQuery: '',
+    });
+
+    // 1. Empty column -> No issues, no all-done card
     await act(async () => {
       root.render(
         <DndContext>
@@ -263,7 +306,7 @@ describe('PeopleColumn Component', () => {
     expect(container.querySelector('[data-testid="all-tasks-done-card"]')).toBeNull();
     expect(container.textContent).toContain('No issues');
 
-    // 2. Child with 1 active + 1 done -> no all-done card
+    // 2. Column with 1 active + 1 done -> no all-done card
     await act(async () => {
       root.render(
         <DndContext>
@@ -286,30 +329,6 @@ describe('PeopleColumn Component', () => {
                 priority: 'medium',
                 status: { id: 'col-ready', name: 'Ready', category: 'todo' },
                 assignee: { displayName: 'Tommy', accountId: 'usr-tommy' },
-              },
-            ]}
-            now={mockNow}
-          />
-        </DndContext>
-      );
-    });
-    expect(container.querySelector('[data-testid="all-tasks-done-card"]')).toBeNull();
-
-    // 3. Parent column with all tasks done -> no child cartoon card
-    await act(async () => {
-      root.render(
-        <DndContext>
-          <PeopleColumn
-            person={{ displayName: 'Alice Engineer', accountId: 'usr-alice' }}
-            issues={[
-              {
-                id: '3',
-                key: 'HOME-3',
-                summary: 'Parent task done',
-                priority: 'medium',
-                status: { id: 'col-done', name: 'Done', category: 'done' },
-                assignee: { displayName: 'Alice Engineer', accountId: 'usr-alice' },
-                updated_at: new Date(mockNow.getTime() - 1 * 60 * 60 * 1000).toISOString(),
               },
             ]}
             now={mockNow}

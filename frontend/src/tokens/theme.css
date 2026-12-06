@@ -215,6 +215,15 @@
   animation: allDoneCardPopIn 520ms cubic-bezier(0.22, 1.32, 0.36, 1) both;
 }
 
+.all-done-card-static {
+  animation: none !important;
+}
+
+.mascot-static,
+.mascot-static * {
+  animation: none !important;
+}
+
 .all-done-card-sunburst {
   background: conic-gradient(
     from 0deg,

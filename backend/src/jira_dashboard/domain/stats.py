@@ -184,12 +184,17 @@ def aggregate_task_stats(
         else:
             one_off_completed += 1
 
-        # Person bucket key
+        # Person bucket key (prefer canonical display_name/avatar from assignee_pool)
         if issue.assignee and issue.assignee.account_id:
             p_key = issue.assignee.account_id
             p_account_id: str | None = issue.assignee.account_id
-            p_name = issue.assignee.display_name
-            p_avatar = issue.assignee.avatar_url
+            canonical = assignee_pool.get(p_account_id)
+            p_name = canonical.display_name if canonical else issue.assignee.display_name
+            p_avatar = (
+                canonical.avatar_url
+                if canonical and canonical.avatar_url
+                else issue.assignee.avatar_url
+            )
         elif issue.assignee:
             p_key = f"name:{issue.assignee.display_name.strip().lower()}"
             p_account_id = None

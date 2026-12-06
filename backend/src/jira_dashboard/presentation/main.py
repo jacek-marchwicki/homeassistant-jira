@@ -204,6 +204,14 @@ async def broadcast_mutation_event(
         logger.debug("Could not record outbox event for %s: %s", event_type, exc)
 
 
+def _issue_state_signature(issue: JiraIssue) -> str:
+    """Build a comparable state fingerprint including status, summary, assignee, and timestamp."""
+    assignee_sig = (
+        f"{issue.assignee.account_id}:{issue.assignee.display_name}" if issue.assignee else ""
+    )
+    return f"{issue.status.category.value}:{issue.summary}:{assignee_sig}:{issue.updated_at}"
+
+
 async def _sync_broadcast(event_data: dict[str, Any]) -> None:
     global _cached_board_response
     if _cached_board_response is not None:
@@ -236,9 +244,7 @@ async def _sync_broadcast(event_data: dict[str, Any]) -> None:
                     )
         elif event_data.get("event") == "issue_created" and real_issue_dict:
             real_issue = JiraIssue.model_validate(real_issue_dict)
-            _cached_issue_state[real_issue.key] = (
-                f"{real_issue.status.category.value}:{real_issue.summary}:{real_issue.updated_at}"
-            )
+            _cached_issue_state[real_issue.key] = _issue_state_signature(real_issue)
             _cached_board_response.issues = [real_issue] + [
                 x for x in _cached_board_response.issues if x.key != real_issue.key
             ]
@@ -248,9 +254,7 @@ async def _sync_broadcast(event_data: dict[str, Any]) -> None:
             and real_issue_dict
         ):
             real_issue = JiraIssue.model_validate(real_issue_dict)
-            _cached_issue_state[real_issue.key] = (
-                f"{real_issue.status.category.value}:{real_issue.summary}:{real_issue.updated_at}"
-            )
+            _cached_issue_state[real_issue.key] = _issue_state_signature(real_issue)
             idx = next(
                 (i for i, x in enumerate(_cached_board_response.issues) if x.key == real_issue.key),
                 None,
@@ -290,9 +294,7 @@ def _update_board_cache_from_webhook(
         return
 
     if issue:
-        _cached_issue_state[issue.key] = (
-            f"{issue.status.category.value}:{issue.summary}:{issue.updated_at}"
-        )
+        _cached_issue_state[issue.key] = _issue_state_signature(issue)
         if _cached_board_response is not None:
             idx = next(
                 (i for i, x in enumerate(_cached_board_response.issues) if x.key == issue.key),
@@ -343,11 +345,11 @@ async def poll_board_issues(board_id: str) -> None:
     """Fetch board issues and broadcast any detected deltas."""
     global _cached_board_response
     issues = await jira_client.get_board_issues(board_id)
+    storage.replace_all_issues(issues)
     if _cached_board_response is not None:
         _cached_board_response.issues = issues
     for issue in issues:
-        status_val = issue.status.category.value
-        state_signature = f"{status_val}:{issue.summary}:{issue.updated_at}"
+        state_signature = _issue_state_signature(issue)
         prev_signature = _cached_issue_state.get(issue.key)
         if prev_signature is not None and prev_signature != state_signature:
             logger.info("Polling detected update on issue %s", issue.key)
@@ -558,9 +560,7 @@ async def fetch_and_cache_board(force: bool = False) -> BoardResponse:
 
         # Seed cache for polling loop
         for issue in issues:
-            _cached_issue_state[issue.key] = (
-                f"{issue.status.category.value}:{issue.summary}:{issue.updated_at}"
-            )
+            _cached_issue_state[issue.key] = _issue_state_signature(issue)
 
         is_fake_test = os.environ.get("JIRA_USE_FAKE") == "1"
         if is_fake_test:
@@ -769,9 +769,7 @@ app.add_middleware(
 
 async def _mcp_on_issue_created(created: JiraIssue) -> None:
     global _cached_board_response
-    _cached_issue_state[created.key] = (
-        f"{created.status.category.value}:{created.summary}:{created.updated_at}"
-    )
+    _cached_issue_state[created.key] = _issue_state_signature(created)
     if _cached_board_response is not None:
         _cached_board_response.issues = [created] + [
             x for x in _cached_board_response.issues if x.key != created.key
@@ -789,9 +787,7 @@ async def _mcp_broadcast(message: dict[str, Any]) -> None:
         and event_type in ("issue_created", "issue_updated", "issue_transitioned", "issue_ranked")
     ):
         real_issue = JiraIssue.model_validate(real_issue_dict)
-        _cached_issue_state[real_issue.key] = (
-            f"{real_issue.status.category.value}:{real_issue.summary}:{real_issue.updated_at}"
-        )
+        _cached_issue_state[real_issue.key] = _issue_state_signature(real_issue)
         idx = next(
             (i for i, x in enumerate(_cached_board_response.issues) if x.key == real_issue.key),
             None,
@@ -1955,27 +1951,50 @@ async def get_task_stats(
 
 @app.get("/api/users", response_model=list[JiraUser])
 async def get_users() -> list[JiraUser]:
-    """Fetch assignable and known Jira users."""
-    users_map: dict[str, JiraUser] = {}
+    """Fetch assignable and active Jira users, preferring live Jira user metadata."""
     known_issues = storage.get_issues()
     if not known_issues and _cached_board_response:
         known_issues = _cached_board_response.issues
-    for issue in known_issues:
-        if issue.assignee and issue.assignee.account_id:
-            users_map[issue.assignee.account_id] = issue.assignee
 
+    proj: str | None = None
+    sample_issues = (
+        _cached_board_response.issues
+        if _cached_board_response and _cached_board_response.issues
+        else known_issues
+    )
+    for item in sample_issues:
+        if "-" in item.key and not item.key.startswith("TEMP-"):
+            proj = item.key.split("-")[0]
+            break
+    if not proj and settings.jira_board_id and not settings.jira_board_id.isdigit():
+        proj = settings.jira_board_id.split("-")[0].upper()
+
+    client_users: list[JiraUser] = []
     try:
-        proj = None
-        if _cached_board_response and _cached_board_response.issues:
-            first_key = _cached_board_response.issues[0].key
-            if "-" in first_key:
-                proj = first_key.split("-")[0]
         client_users = await jira_client.get_assignable_users(project_key=proj)
+    except Exception as exc:
+        logger.debug("Failed fetching client users: %s", exc)
+
+    users_map: dict[str, JiraUser] = {}
+    if client_users:
+        # Authoritative assignable roster from Jira (carries fresh display_name & avatar_url).
         for u in client_users:
             if u.account_id:
                 users_map[u.account_id] = u
-    except Exception as exc:
-        logger.debug("Failed fetching client users: %s", exc)
+        # Include any non-assignable user who still holds an active (non-Done) task without
+        # resurrecting removed users from historical Done issues or overwriting fresh names.
+        for issue in known_issues:
+            if not issue.is_done() and issue.assignee and issue.assignee.account_id:
+                users_map.setdefault(issue.assignee.account_id, issue.assignee)
+    else:
+        # Offline fallback: derive users from active cached issues first, then all cached issues.
+        for issue in known_issues:
+            if not issue.is_done() and issue.assignee and issue.assignee.account_id:
+                users_map[issue.assignee.account_id] = issue.assignee
+        if not users_map:
+            for issue in known_issues:
+                if issue.assignee and issue.assignee.account_id:
+                    users_map[issue.assignee.account_id] = issue.assignee
 
     return list(users_map.values())
 
@@ -2080,9 +2099,7 @@ async def transition_issue(key: str, request: TransitionRequest) -> JiraIssue:
 
     # 1. Immediate local persistence
     storage.upsert_issue(updated_issue)
-    _cached_issue_state[updated_issue.key] = (
-        f"{updated_issue.status.category.value}:{updated_issue.summary}:{updated_issue.updated_at}"
-    )
+    _cached_issue_state[updated_issue.key] = _issue_state_signature(updated_issue)
     if _cached_board_response is not None:
         _cached_board_response.issues = [
             updated_issue if x.key == updated_issue.key else x
@@ -2168,9 +2185,7 @@ async def rank_issue(key: str, request: RankIssueRequest) -> JiraIssue:
 
     # 1. Immediate local persistence
     storage.upsert_issue(updated_issue)
-    _cached_issue_state[updated_issue.key] = (
-        f"{updated_issue.status.category.value}:{updated_issue.summary}:{updated_issue.updated_at}"
-    )
+    _cached_issue_state[updated_issue.key] = _issue_state_signature(updated_issue)
     if _cached_board_response is not None:
         updated_list = [
             updated_issue if x.key == updated_issue.key else x
@@ -2314,9 +2329,7 @@ async def update_issue(key: str, request: IssueUpdateRequest) -> JiraIssue:
 
     # 1. Immediate local persistence
     storage.upsert_issue(updated_issue)
-    _cached_issue_state[updated_issue.key] = (
-        f"{updated_issue.status.category.value}:{updated_issue.summary}:{updated_issue.updated_at}"
-    )
+    _cached_issue_state[updated_issue.key] = _issue_state_signature(updated_issue)
     if _cached_board_response is not None:
         _cached_board_response.issues = [
             updated_issue if x.key == updated_issue.key else x
@@ -2436,9 +2449,7 @@ async def create_issue(request: IssueCreateRequest) -> JiraIssue:
 
     # 1. Immediate local persistence
     storage.upsert_issue(created_issue)
-    _cached_issue_state[created_issue.key] = (
-        f"{created_issue.status.category.value}:{created_issue.summary}:{created_issue.updated_at}"
-    )
+    _cached_issue_state[created_issue.key] = _issue_state_signature(created_issue)
     if _cached_board_response is not None:
         _cached_board_response.issues = [created_issue] + [
             x for x in _cached_board_response.issues if x.key != created_issue.key

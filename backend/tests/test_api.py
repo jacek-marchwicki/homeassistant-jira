@@ -175,6 +175,103 @@ class TestPresentationApi(unittest.TestCase):
         self.assertGreater(len(users), 0)
         self.assertTrue(any(u["display_name"] == "Jacek Marchwicki" for u in users))
 
+    def test_get_users_excludes_removed_user_with_only_done_tasks(self) -> None:
+        """Verify GET /api/users does not resurrect a removed user who only has Done issues."""
+        from unittest.mock import AsyncMock, patch
+
+        from jira_dashboard.domain.models import (
+            IssueType,
+            JiraIssue,
+            JiraStatus,
+            JiraUser,
+            Priority,
+            StatusCategory,
+        )
+        from jira_dashboard.presentation import main
+
+        done_issue_for_removed = JiraIssue(
+            id="9001",
+            key="HOME-9001",
+            summary="Old finished chore",
+            issue_type=IssueType.TASK,
+            priority=Priority.MEDIUM,
+            status=JiraStatus(id="30", name="Done", category=StatusCategory.DONE),
+            assignee=JiraUser(account_id="acc-removed", display_name="Removed User"),
+            updated_at="2026-10-01T10:00:00Z",
+        )
+        active_issue_for_new = JiraIssue(
+            id="9002",
+            key="HOME-9002",
+            summary="Active chore",
+            issue_type=IssueType.TASK,
+            priority=Priority.MEDIUM,
+            status=JiraStatus(id="10", name="To Do", category=StatusCategory.TODO),
+            assignee=JiraUser(account_id="acc-new", display_name="New User"),
+            updated_at="2026-10-05T10:00:00Z",
+        )
+
+        with (
+            patch.object(
+                main.storage,
+                "get_issues",
+                return_value=[done_issue_for_removed, active_issue_for_new],
+            ),
+            patch.object(
+                main.jira_client,
+                "get_assignable_users",
+                new=AsyncMock(
+                    return_value=[JiraUser(account_id="acc-new", display_name="New User")]
+                ),
+            ),
+        ):
+            response = self.client.get("/api/users")
+
+        self.assertEqual(response.status_code, 200)
+        users = response.json()
+        account_ids = [u["account_id"] for u in users]
+        self.assertEqual(account_ids, ["acc-new"])
+
+    def test_get_users_prefers_fresh_display_name_over_stale_issue_assignee(self) -> None:
+        """Verify GET /api/users uses fresh Jira displayName without duplicating renamed users."""
+        from unittest.mock import AsyncMock, patch
+
+        from jira_dashboard.domain.models import (
+            IssueType,
+            JiraIssue,
+            JiraStatus,
+            JiraUser,
+            Priority,
+            StatusCategory,
+        )
+        from jira_dashboard.presentation import main
+
+        stale_issue = JiraIssue(
+            id="9003",
+            key="HOME-9003",
+            summary="Active chore with old cached name",
+            issue_type=IssueType.TASK,
+            priority=Priority.MEDIUM,
+            status=JiraStatus(id="10", name="To Do", category=StatusCategory.TODO),
+            assignee=JiraUser(account_id="acc-1", display_name="Old Name"),
+            updated_at="2026-10-05T10:00:00Z",
+        )
+
+        with (
+            patch.object(main.storage, "get_issues", return_value=[stale_issue]),
+            patch.object(
+                main.jira_client,
+                "get_assignable_users",
+                new=AsyncMock(return_value=[JiraUser(account_id="acc-1", display_name="New Name")]),
+            ),
+        ):
+            response = self.client.get("/api/users")
+
+        self.assertEqual(response.status_code, 200)
+        users = response.json()
+        self.assertEqual(len(users), 1)
+        self.assertEqual(users[0]["account_id"], "acc-1")
+        self.assertEqual(users[0]["display_name"], "New Name")
+
     def test_account_types_shared_settings(self) -> None:
         """Verify account types persist in the backend and default to parent."""
         self.assertEqual(self.client.get("/api/account-types").json(), {"account_types": {}})

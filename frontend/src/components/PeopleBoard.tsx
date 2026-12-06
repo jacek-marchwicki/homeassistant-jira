@@ -41,6 +41,7 @@ export function PeopleBoard({ now }: PeopleBoardProps) {
     columns,
     availableUsers,
     currentUser,
+    currentUserAccountId,
     accountTypes,
     showChildren,
     activeFilters,
@@ -83,8 +84,8 @@ export function PeopleBoard({ now }: PeopleBoardProps) {
 
   // Extract all team members / assignees
   const people = useMemo(
-    () => getAssigneesFromBoard(boardIssues, availableUsers, currentUser),
-    [boardIssues, availableUsers, currentUser]
+    () => getAssigneesFromBoard(boardIssues, availableUsers, currentUser, currentUserAccountId),
+    [boardIssues, availableUsers, currentUser, currentUserAccountId]
   );
 
   const collisionDetectionStrategy: CollisionDetection = (args) => {

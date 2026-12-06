@@ -1387,6 +1387,7 @@ describe('boardUtils', () => {
 
         const availableUsers = [
           { displayName: 'Bob Backend', accountId: 'usr-bob' },
+          { displayName: 'Jacek Marchwicki', accountId: 'usr-jacek' },
           { displayName: 'Alex Lead', accountId: 'usr-alex' }, // duplicate
         ];
 
@@ -1404,6 +1405,77 @@ describe('boardUtils', () => {
         const result = getAssigneesFromBoard([], [], 'Jacek Marchwicki');
         expect(result.length).toBe(1);
         expect(result[0].displayName).toBe('Jacek Marchwicki');
+      });
+
+      it('deduplicates a renamed user by accountId and keeps the canonical displayName from availableUsers', () => {
+        const issues: JiraIssue[] = [
+          {
+            ...mockBaseIssue,
+            key: 'ISSUE-1',
+            assignee: {
+              displayName: 'Old Name',
+              accountId: 'acc-1',
+              avatarUrl: 'https://old.example/avatar.png',
+            },
+          },
+        ];
+        const availableUsers = [
+          {
+            displayName: 'New Name',
+            accountId: 'acc-1',
+            avatarUrl: 'https://new.example/avatar.png',
+          },
+          {
+            displayName: 'Bob Backend',
+            accountId: 'acc-2',
+          },
+        ];
+
+        const result = getAssigneesFromBoard(issues, availableUsers, 'New Name');
+
+        expect(result).toHaveLength(2);
+        expect(result.map((p) => p.displayName)).toEqual(['New Name', 'Bob Backend']);
+        expect(result[0].accountId).toBe('acc-1');
+        expect(result[0].avatarUrl).toBe('https://new.example/avatar.png');
+      });
+
+      it('does not fabricate a removed currentUser when availableUsers is populated', () => {
+        const availableUsers = [
+          { displayName: 'Replacement User', accountId: 'acc-new' },
+          { displayName: 'Bob Backend', accountId: 'acc-bob' },
+        ];
+
+        const result = getAssigneesFromBoard([], availableUsers, 'Removed User');
+
+        expect(result.map((p) => p.displayName)).toEqual(['Bob Backend', 'Replacement User']);
+        expect(result.some((p) => p.displayName === 'Removed User')).toBe(false);
+      });
+
+      it('does not resurrect a removed user who only has Done issues when availableUsers is populated', () => {
+        const issues: JiraIssue[] = [
+          {
+            ...mockBaseIssue,
+            key: 'ISSUE-DONE',
+            status: { id: 'col-done', name: 'Done', category: 'done' },
+            assignee: { displayName: 'Removed User', accountId: 'acc-old' },
+          },
+        ];
+        const availableUsers = [{ displayName: 'Replacement User', accountId: 'acc-new' }];
+
+        const result = getAssigneesFromBoard(issues, availableUsers, 'Replacement User');
+
+        expect(result.map((p) => p.displayName)).toEqual(['Replacement User']);
+      });
+
+      it('matches currentUser by accountId when currentUser still holds the pre-rename name', () => {
+        const availableUsers = [
+          { displayName: 'Bob Backend', accountId: 'acc-2' },
+          { displayName: 'New Name', accountId: 'acc-1' },
+        ];
+
+        const result = getAssigneesFromBoard([], availableUsers, 'Old Name', 'acc-1');
+
+        expect(result.map((p) => p.displayName)).toEqual(['New Name', 'Bob Backend']);
       });
     });
 

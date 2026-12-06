@@ -1263,3 +1263,47 @@ def test_mcp_create_task_gracefully_handles_transition_failure() -> None:
         assert result["status_name"] == "To Do"
 
     asyncio.run(_test())
+
+
+def test_mcp_get_known_users_excludes_removed_user_with_only_done_tasks() -> None:
+    """Verify MCP get_known_users excludes removed users who only appear on Done issues."""
+    import asyncio
+    from unittest.mock import AsyncMock, MagicMock
+
+    from jira_dashboard.domain import (
+        IssueType,
+        JiraIssue,
+        JiraStatus,
+        JiraUser,
+        Priority,
+        StatusCategory,
+    )
+    from jira_dashboard.presentation.mcp import MCPServerHandler
+
+    async def _test() -> None:
+        done_removed = JiraIssue(
+            id="601",
+            key="HOME-601",
+            summary="Old finished chore",
+            priority=Priority.MEDIUM,
+            issue_type=IssueType.TASK,
+            status=JiraStatus(id="30", name="Done", category=StatusCategory.DONE),
+            assignee=JiraUser(account_id="acc-removed", display_name="Removed User"),
+            updated_at="2026-10-01T00:00:00Z",
+        )
+        mock_client = AsyncMock()
+        mock_client.get_assignable_users = AsyncMock(
+            return_value=[JiraUser(account_id="acc-new", display_name="New User")]
+        )
+        mock_storage = MagicMock()
+        mock_storage.get_issues = MagicMock(return_value=[done_removed])
+        mock_storage.get_account_types = MagicMock(return_value={})
+
+        handler = MCPServerHandler(jira_client=mock_client, storage=mock_storage)
+        users = await handler.get_known_users()
+
+        assert [u["account_id"] for u in users] == ["acc-new"]
+        # Verify project_key was derived from stored issue keys when calling get_assignable_users
+        mock_client.get_assignable_users.assert_awaited_once_with(project_key="HOME")
+
+    asyncio.run(_test())

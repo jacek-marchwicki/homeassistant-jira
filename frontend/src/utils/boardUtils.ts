@@ -1147,61 +1147,112 @@ export function isAssignedToPersonOrUnassigned(
 }
 
 /**
- * Extracts unique assignees from issues, availableUsers, and currentUser.
+ * Extracts unique assignees from availableUsers, active issues, and (fallback) currentUser.
+ * Deduplicates by accountId first (so renamed users never appear twice), preferring canonical
+ * names/avatars from availableUsers. When availableUsers is populated, stale/removed users
+ * from localStorage currentUser or Done issues are not fabricated.
  * currentUser is placed first, followed by remaining team members sorted alphabetically.
  */
 export function getAssigneesFromBoard(
   issues: JiraIssue[],
   availableUsers: JiraUser[] = [],
-  currentUser: string = 'Jacek Marchwicki'
+  currentUser: string = 'Jacek Marchwicki',
+  currentUserAccountId?: string | null
 ): AssigneePerson[] {
-  const map = new Map<string, AssigneePerson>();
+  const people: AssigneePerson[] = [];
+  const byAccountId = new Map<string, AssigneePerson>();
+  const byName = new Map<string, AssigneePerson>();
 
-  const addPerson = (name: string, accountId?: string, avatarUrl?: string) => {
+  const addPerson = (
+    name: string,
+    accountId?: string,
+    avatarUrl?: string,
+    preferCanonical: boolean = false
+  ) => {
     const trimmed = name.trim();
     if (!trimmed) return;
-    const key = trimmed.toLowerCase();
-    const existing = map.get(key);
+    const normAccId = accountId?.trim() || undefined;
+    const nameKey = trimmed.toLowerCase();
+
+    const existingById = normAccId ? byAccountId.get(normAccId) : undefined;
+    const existingByName = byName.get(nameKey);
+    const existing = existingById ?? existingByName;
+
     if (!existing) {
-      map.set(key, { displayName: trimmed, accountId, avatarUrl });
+      const person: AssigneePerson = {
+        displayName: trimmed,
+        accountId: normAccId,
+        avatarUrl: avatarUrl || undefined,
+      };
+      people.push(person);
+      if (normAccId) byAccountId.set(normAccId, person);
+      byName.set(nameKey, person);
+      return;
+    }
+
+    if (preferCanonical) {
+      const oldNameKey = existing.displayName.toLowerCase();
+      if (oldNameKey !== nameKey) {
+        if (byName.get(oldNameKey) === existing) {
+          byName.delete(oldNameKey);
+        }
+        existing.displayName = trimmed;
+        byName.set(nameKey, existing);
+      }
+      if (avatarUrl) existing.avatarUrl = avatarUrl;
     } else {
-      if (!existing.accountId && accountId) existing.accountId = accountId;
       if (!existing.avatarUrl && avatarUrl) existing.avatarUrl = avatarUrl;
+    }
+
+    if (!existing.accountId && normAccId) {
+      existing.accountId = normAccId;
+      byAccountId.set(normAccId, existing);
     }
   };
 
-  // 1. Current User
-  if (currentUser && currentUser.trim()) {
-    addPerson(currentUser.trim());
-  }
+  const hasAuthoritativeUsers = availableUsers.length > 0;
 
-  // 2. Available users from backend
+  // 1. Authoritative available users from backend (canonical displayName + avatarUrl)
   for (const u of availableUsers) {
     const name = u.displayName || u.display_name;
     if (name) {
-      addPerson(name, u.accountId || u.account_id, u.avatarUrl || u.avatar_url);
+      addPerson(name, u.accountId || u.account_id, u.avatarUrl || u.avatar_url, true);
     }
   }
 
-  // 3. Assignees in issues
+  // 2. Assignees in issues (when availableUsers is populated, skip Done issues so removed users
+  //    with only historical completed tasks are not resurrected)
   for (const issue of issues) {
-    if (issue.assignee) {
-      const name = issue.assignee.displayName || issue.assignee.display_name;
-      if (name) {
-        addPerson(
-          name,
-          issue.assignee.accountId || issue.assignee.account_id,
-          issue.assignee.avatarUrl || issue.assignee.avatar_url
-        );
-      }
+    if (!issue.assignee) continue;
+    if (hasAuthoritativeUsers) {
+      const isDone =
+        issue.status?.category === 'done' ||
+        (issue.status?.name || '').trim().toLowerCase() === 'done';
+      if (isDone) continue;
+    }
+    const name = issue.assignee.displayName || issue.assignee.display_name;
+    if (name) {
+      addPerson(
+        name,
+        issue.assignee.accountId || issue.assignee.account_id,
+        issue.assignee.avatarUrl || issue.assignee.avatar_url,
+        false
+      );
     }
   }
 
-  const all = Array.from(map.values());
-  const curKey = (currentUser || '').trim().toLowerCase();
+  // 3. Fallback: include currentUser only when availableUsers has not loaded yet
+  const normCurrentAccId = currentUserAccountId?.trim() || undefined;
+  if (!hasAuthoritativeUsers && currentUser && currentUser.trim()) {
+    addPerson(currentUser.trim(), normCurrentAccId);
+  }
 
-  const currentPerson = all.find((p) => p.displayName.toLowerCase() === curKey);
-  const otherPeople = all.filter((p) => p.displayName.toLowerCase() !== curKey);
+  const curKey = (currentUser || '').trim().toLowerCase();
+  const currentPerson =
+    (normCurrentAccId ? people.find((p) => p.accountId === normCurrentAccId) : undefined) ??
+    people.find((p) => p.displayName.toLowerCase() === curKey);
+
+  const otherPeople = people.filter((p) => p !== currentPerson);
   otherPeople.sort((a, b) => a.displayName.localeCompare(b.displayName));
 
   if (currentPerson) {

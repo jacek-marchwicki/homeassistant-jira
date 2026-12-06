@@ -288,5 +288,77 @@ describe('AssigneeSelect component', () => {
       vi.useRealTimers();
     }
   });
+
+  it('deduplicates a renamed user by accountId so they only appear once with the new name', async () => {
+    useBoardStore.setState({
+      availableUsers: [
+        { accountId: 'acc-1', displayName: 'New Name', avatarUrl: 'https://new.example/a.png' },
+        { accountId: 'acc-2', displayName: 'Bob Backend' },
+      ],
+      issues: [
+        {
+          id: '10',
+          key: 'HOME-10',
+          summary: 'Stale assignee name issue',
+          issue_type: 'task',
+          priority: 'medium',
+          status: { id: '1', name: 'To Do', category: 'todo' },
+          assignee: { accountId: 'acc-1', displayName: 'Old Name' },
+          updated_at: '2026-10-05T00:00:00Z',
+        },
+      ],
+      currentUser: 'Old Name',
+    });
+
+    const handleChange = vi.fn();
+    await act(async () => {
+      root.render(<AssigneeSelect value="" onChange={handleChange} />);
+    });
+
+    const combobox = container.querySelector('[role="combobox"]') as HTMLDivElement;
+    await act(async () => {
+      combobox.click();
+    });
+
+    const listbox = container.querySelector('[role="listbox"]');
+    expect(listbox).not.toBeNull();
+    expect(listbox?.textContent).toContain('New Name');
+    expect(listbox?.textContent).toContain('Bob Backend');
+    expect(listbox?.textContent).not.toContain('Old Name');
+  });
+
+  it('excludes a removed user in currentUser or Done issues when availableUsers is populated', async () => {
+    useBoardStore.setState({
+      availableUsers: [{ accountId: 'acc-new', displayName: 'Replacement User' }],
+      issues: [
+        {
+          id: '11',
+          key: 'HOME-11',
+          summary: 'Old done task',
+          issue_type: 'task',
+          priority: 'medium',
+          status: { id: '30', name: 'Done', category: 'done' },
+          assignee: { accountId: 'acc-old', displayName: 'Removed User' },
+          updated_at: '2026-10-01T00:00:00Z',
+        },
+      ],
+      currentUser: 'Removed User',
+    });
+
+    const handleChange = vi.fn();
+    await act(async () => {
+      root.render(<AssigneeSelect value="" onChange={handleChange} />);
+    });
+
+    const combobox = container.querySelector('[role="combobox"]') as HTMLDivElement;
+    await act(async () => {
+      combobox.click();
+    });
+
+    const listbox = container.querySelector('[role="listbox"]');
+    expect(listbox).not.toBeNull();
+    expect(listbox?.textContent).toContain('Replacement User');
+    expect(listbox?.textContent).not.toContain('Removed User');
+  });
 });
 

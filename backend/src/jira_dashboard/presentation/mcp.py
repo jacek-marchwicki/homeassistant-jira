@@ -519,18 +519,35 @@ class MCPServerHandler:
 
     async def get_known_users(self) -> list[dict[str, Any]]:
         """Retrieve all known and assignable users with account types (parent/child)."""
-        users_map: dict[str, JiraUser] = {}
-        for issue in self.storage.get_issues():
-            if issue.assignee and issue.assignee.account_id:
-                users_map[issue.assignee.account_id] = issue.assignee
+        stored_issues = self.storage.get_issues()
+        proj: str | None = None
+        for issue in stored_issues:
+            if "-" in issue.key and not issue.key.startswith("TEMP-"):
+                proj = issue.key.split("-")[0]
+                break
 
+        client_users: list[JiraUser] = []
         try:
-            client_users = await self.jira_client.get_assignable_users()
+            client_users = await self.jira_client.get_assignable_users(project_key=proj)
+        except Exception as exc:
+            logger.debug("Failed fetching client users: %s", exc)
+
+        users_map: dict[str, JiraUser] = {}
+        if client_users:
             for u in client_users:
                 if u.account_id:
                     users_map[u.account_id] = u
-        except Exception as exc:
-            logger.debug("Failed fetching client users: %s", exc)
+            for issue in stored_issues:
+                if not issue.is_done() and issue.assignee and issue.assignee.account_id:
+                    users_map.setdefault(issue.assignee.account_id, issue.assignee)
+        else:
+            for issue in stored_issues:
+                if not issue.is_done() and issue.assignee and issue.assignee.account_id:
+                    users_map[issue.assignee.account_id] = issue.assignee
+            if not users_map:
+                for issue in stored_issues:
+                    if issue.assignee and issue.assignee.account_id:
+                        users_map[issue.assignee.account_id] = issue.assignee
 
         account_types = self.storage.get_account_types()
         result: list[dict[str, Any]] = []

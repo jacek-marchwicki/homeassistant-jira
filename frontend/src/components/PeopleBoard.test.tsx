@@ -194,4 +194,49 @@ describe('PeopleBoard Component', () => {
     expect(main).not.toBeNull();
     expect(main?.className).toContain('pb-[calc(1rem+env(safe-area-inset-bottom,0px))]');
   });
+
+  it('renders a single column for a renamed user and omits a removed user with no active tasks', async () => {
+    const issues: JiraIssue[] = [
+      {
+        id: '10',
+        key: 'PROJ-10',
+        summary: 'Task with stale old display name',
+        priority: 'medium',
+        status: { id: 'col-ready', name: 'Ready', category: 'todo' },
+        assignee: { displayName: 'Old Name', accountId: 'acc-1' },
+      },
+      {
+        id: '11',
+        key: 'PROJ-11',
+        summary: 'Old completed task for removed user',
+        priority: 'medium',
+        status: { id: 'col-done', name: 'Done', category: 'done' },
+        assignee: { displayName: 'Removed User', accountId: 'acc-removed' },
+        updated_at: '2026-10-05T10:00:00Z',
+      },
+    ];
+
+    await act(async () => {
+      useBoardStore.setState({
+        issues,
+        currentUser: 'Removed User',
+        currentUserAccountId: 'acc-removed',
+        availableUsers: [
+          { displayName: 'New Name', accountId: 'acc-1' },
+          { displayName: 'Replacement User', accountId: 'acc-new' },
+        ],
+      });
+      root.render(<PeopleBoard now={mockNow} />);
+    });
+
+    const columns = container.querySelectorAll('[data-testid^="people-column-"]');
+    expect(columns.length).toBe(2);
+    const colIds = Array.from(columns).map((c) => c.getAttribute('data-testid'));
+    expect(colIds).toEqual(['people-column-acc-1', 'people-column-acc-new']);
+    expect(container.textContent).toContain('New Name');
+    expect(container.textContent).toContain('Task with stale old display name');
+    expect(container.textContent).toContain('Replacement User');
+    expect(container.textContent).not.toContain('Old Name');
+    expect(container.textContent).not.toContain('Removed User');
+  });
 });

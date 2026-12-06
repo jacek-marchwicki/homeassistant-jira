@@ -2357,4 +2357,126 @@ describe('URL navigation', () => {
       }
     });
   });
+
+  describe('User rename and removal reconciliation', () => {
+    it('reconciles renamed currentUser and cached issue assignees when fetchUsers returns updated display names', async () => {
+      const staleIssue: JiraIssue = {
+        ...mockIssue,
+        key: 'HOME-42',
+        assignee: { accountId: 'acc-1', displayName: 'Old Name' },
+      };
+
+      useBoardStore.setState({
+        currentUser: 'Old Name',
+        currentUserAccountId: 'acc-1',
+        availableUsers: [{ accountId: 'acc-1', displayName: 'Old Name' }],
+        issues: [staleIssue],
+      });
+
+      global.fetch = vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => [
+          {
+            account_id: 'acc-1',
+            display_name: 'New Name',
+            avatar_url: 'https://new.example/avatar.png',
+          },
+          {
+            account_id: 'acc-2',
+            display_name: 'Bob Backend',
+          },
+        ],
+      });
+
+      await useBoardStore.getState().fetchUsers();
+
+      const state = useBoardStore.getState();
+      expect(state.currentUser).toBe('New Name');
+      expect(state.currentUserAccountId).toBe('acc-1');
+      expect(state.availableUsers).toHaveLength(2);
+      expect(state.issues[0].assignee?.displayName).toBe('New Name');
+      expect(state.issues[0].assignee?.avatarUrl).toBe('https://new.example/avatar.png');
+    });
+
+    it('reconciles renamed currentUser via issue accountId when upgrading without a stored currentUserAccountId', async () => {
+      const staleIssue: JiraIssue = {
+        ...mockIssue,
+        key: 'HOME-43',
+        assignee: { accountId: 'acc-1', displayName: 'Old Name' },
+      };
+
+      useBoardStore.setState({
+        currentUser: 'Old Name',
+        currentUserAccountId: null,
+        availableUsers: [],
+        issues: [staleIssue],
+      });
+
+      global.fetch = vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => [
+          { account_id: 'acc-2', display_name: 'Bob Backend' },
+          { account_id: 'acc-1', display_name: 'New Name' },
+        ],
+      });
+
+      await useBoardStore.getState().fetchUsers();
+
+      const state = useBoardStore.getState();
+      expect(state.currentUser).toBe('New Name');
+      expect(state.currentUserAccountId).toBe('acc-1');
+    });
+
+    it('replaces a removed currentUser when they are no longer returned by /api/users', async () => {
+      useBoardStore.setState({
+        currentUser: 'Removed User',
+        currentUserAccountId: 'acc-removed',
+        availableUsers: [{ accountId: 'acc-removed', displayName: 'Removed User' }],
+        issues: [],
+      });
+
+      global.fetch = vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => [{ account_id: 'acc-new', display_name: 'Replacement User' }],
+      });
+
+      await useBoardStore.getState().fetchUsers();
+
+      const state = useBoardStore.getState();
+      expect(state.currentUser).toBe('Replacement User');
+      expect(state.currentUserAccountId).toBe('acc-new');
+      expect(state.availableUsers).toHaveLength(1);
+      expect(state.availableUsers[0].display_name || state.availableUsers[0].displayName).toBe(
+        'Replacement User'
+      );
+    });
+
+    it('updates renamed user in availableUsers on WebSocket issue_updated without duplicating', () => {
+      useBoardStore.setState({
+        availableUsers: [{ accountId: 'acc-1', displayName: 'Old Name' }],
+        issues: [
+          {
+            ...mockIssue,
+            key: 'HOME-50',
+            assignee: { accountId: 'acc-1', displayName: 'Old Name' },
+          },
+        ],
+      });
+
+      useBoardStore.getState().handleWsMessage({
+        event: 'issue_updated',
+        issue: {
+          ...mockIssue,
+          key: 'HOME-50',
+          assignee: { accountId: 'acc-1', displayName: 'New Name' },
+        },
+      });
+
+      const state = useBoardStore.getState();
+      expect(state.availableUsers).toHaveLength(1);
+      expect(state.availableUsers[0].displayName || state.availableUsers[0].display_name).toBe(
+        'New Name'
+      );
+    });
+  });
 });

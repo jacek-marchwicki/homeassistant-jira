@@ -16,6 +16,7 @@ import {
   isAssignedToChild,
   isIssueExpedited,
   isIssueOverdue,
+  isLastActiveTaskForPerson,
 } from '../utils/boardUtils.ts';
 import { triggerDoneCelebration } from '../utils/celebrationEffects.ts';
 import { useTaskBackground, getCardBackgroundStyle } from '../utils/useTaskBackground.ts';
@@ -37,8 +38,19 @@ export function IssueCard({
   sourceColumnId,
   now,
 }: IssueCardProps) {
-  const { columns, markIssueDoneWithUndo, setEditingIssue, accountTypes, currentDateKey } =
-    useBoardStore();
+  const {
+    issues,
+    columns,
+    markIssueDoneWithUndo,
+    scheduleAllDoneCelebration,
+    setEditingIssue,
+    accountTypes,
+    activeFilters,
+    activeFilter,
+    searchQuery,
+    showChildren,
+    currentDateKey,
+  } = useBoardStore();
   const effectiveNow = useMemo(() => now ?? new Date(), [now, currentDateKey]);
   const currentColumn = getColumnForIssue(issue, columns);
   const isDone = (currentColumn?.category || issue.status.category) === 'done';
@@ -85,13 +97,45 @@ export function IssueCard({
 
   const handleQuickDone = (e: React.MouseEvent) => {
     e.stopPropagation();
-    if (isAssignedToChild(issue, accountTypes)) {
+    const isChildTask = isAssignedToChild(issue, accountTypes);
+    const isLastChildTask =
+      isChildTask &&
+      isLastActiveTaskForPerson(issue, issues, columns, {
+        activeFilters,
+        activeFilter,
+        searchQuery,
+        now: effectiveNow,
+        accountTypes,
+        showChildren,
+      });
+
+    // Zero-collision choreography:
+    // - Regular child task: play immediate per-task confetti.
+    // - Last active child task for the day: skip per-task confetti and launch the
+    //   grand cartoon celebration once the 420ms CSS View Transition settles.
+    if (isChildTask && !isLastChildTask) {
       triggerDoneCelebration();
     }
+
     const doneCol = columns.find((c) => c.category === 'done');
     runWithViewTransition(() => {
       markIssueDoneWithUndo(issue.key, 'done', doneCol?.name);
     });
+
+    if (isLastChildTask) {
+      const assigneeName = (
+        issue.assignee?.displayName ||
+        issue.assignee?.display_name ||
+        ''
+      ).trim();
+      if (assigneeName) {
+        scheduleAllDoneCelebration({
+          personName: assigneeName,
+          issueKey: issue.key,
+          delayMs: 450,
+        });
+      }
+    }
   };
 
   return (

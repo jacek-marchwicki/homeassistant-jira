@@ -749,4 +749,72 @@ describe('Cross-View & Filter Offline Reactivity', () => {
     expect(flushedIssue?.due_date).toBe('2026-10-06');
     expect(flushedIssue?._optimisticState).toBe('synced');
   });
+
+  it('completing a child last task while offline updates optimistically, enqueues outbox, triggers all-done celebration, and flushes on reconnect', async () => {
+    vi.useFakeTimers();
+    try {
+      const childTask: JiraIssue = {
+        id: '901',
+        key: 'HOME-901',
+        summary: 'Put away toys',
+        status: { id: '11', name: 'To Do', category: 'todo' },
+        assignee: { accountId: 'usr-tommy', displayName: 'Tommy' },
+        priority: 'medium',
+        issue_type: 'task',
+      };
+
+      useBoardStore.setState({
+        issues: [childTask],
+        columns: testColumns,
+        accountTypes: { tommy: 'child' },
+        celebrationMascot: 'random',
+        currentDateKey: '2026-12-06',
+        activeAllDoneCelebration: null,
+        pendingQuickDone: null,
+        offlineOutbox: [],
+        syncStatus: 'synced',
+        pendingSyncCount: 0,
+      });
+
+      // Complete offline failure
+      global.fetch = vi.fn().mockRejectedValue(new Error('Network offline'));
+
+      useBoardStore.getState().markIssueDoneWithUndo('HOME-901', 'done', 'Done', 5000);
+      useBoardStore.getState().scheduleAllDoneCelebration({
+        personName: 'Tommy',
+        issueKey: 'HOME-901',
+        delayMs: 450,
+      });
+
+      // Immediate optimistic update (<50ms)
+      expect(useBoardStore.getState().issues[0].status.category).toBe('done');
+
+      // After settle delay -> celebration triggers offline
+      vi.advanceTimersByTime(450);
+      expect(useBoardStore.getState().activeAllDoneCelebration).not.toBeNull();
+      expect(useBoardStore.getState().activeAllDoneCelebration?.personName).toBe('Tommy');
+
+      // After 5s undo window expires -> offline transition enqueued to localStorage outbox
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(useBoardStore.getState().offlineOutbox).toHaveLength(1);
+      expect(useBoardStore.getState().offlineOutbox[0].action).toBe('transition_issue');
+      expect(useBoardStore.getState().offlineOutbox[0].issueKey).toBe('HOME-901');
+      expect(localStorage.getItem(LOCAL_STORAGE_OUTBOX_KEY)).toContain('HOME-901');
+
+      // Reconnect & flush
+      global.fetch = vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          ...childTask,
+          status: { id: '13', name: 'Done', category: 'done' },
+        }),
+      } as Response);
+
+      await useBoardStore.getState().flushOfflineQueue();
+      expect(useBoardStore.getState().offlineOutbox).toHaveLength(0);
+      expect(useBoardStore.getState().syncStatus).toBe('synced');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

@@ -1018,6 +1018,79 @@ test.describe('Full-Stack Dashboard Integration (Frontend <-> FastAPI <-> Fake J
     const jiraIssue = await jiraRes.json();
     expect(jiraIssue.status.name).toBe('Done');
   });
+
+  test('22. All Tasks Done: per-device celebration settings, cartoon card, grand overlay, and Undo cancellation', async ({
+    page,
+  }) => {
+    // 1. Open Settings and configure Alex Lead as Child + per-device sound & mascot
+    await page.getByRole('button', { name: 'Settings' }).click();
+    await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeVisible();
+
+    const saved = page.waitForResponse(
+      (res) =>
+        res.url().includes('/api/account-types') &&
+        res.request().method() === 'PUT' &&
+        res.status() === 200
+    );
+    await page.getByRole('radio', { name: 'Alex Lead Child' }).click();
+    await saved;
+
+    // Verify default per-device celebration preferences
+    const soundOff = page.getByTestId('celebration-sound-off');
+    const soundOn = page.getByTestId('celebration-sound-on');
+    await expect(soundOff).toHaveAttribute('aria-checked', 'true');
+    await expect(soundOn).toHaveAttribute('aria-checked', 'false');
+    await expect(page.getByTestId('mascot-option-random')).toHaveAttribute('aria-checked', 'true');
+
+    // Switch sound on & pick Astro-Dragon
+    await soundOn.click();
+    await expect(soundOn).toHaveAttribute('aria-checked', 'true');
+    await expect(soundOff).toHaveAttribute('aria-checked', 'false');
+    await page.getByTestId('mascot-option-astro-dragon').click();
+    await expect(page.getByTestId('mascot-option-astro-dragon')).toHaveAttribute(
+      'aria-checked',
+      'true'
+    );
+
+    // Reload to verify per-device localStorage persistence
+    await page.reload();
+    await expect(page.getByTestId('celebration-sound-on')).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByTestId('celebration-sound-off')).toHaveAttribute('aria-checked', 'false');
+    await expect(page.getByTestId('mascot-option-astro-dragon')).toHaveAttribute(
+      'aria-checked',
+      'true'
+    );
+
+    // Return to board
+    await page.locator('[aria-label="Back to board"]').click();
+    const alexCol = page.getByTestId('people-column-usr-2');
+    await expect(alexCol).toBeVisible();
+
+    // 2. Mark Alex Lead's final active task (PROJ-98) as Done
+    const doneBtn = alexCol.locator('button[aria-label="Mark PROJ-98 as Done"]');
+    await expect(doneBtn).toBeVisible();
+    await doneBtn.click();
+
+    // 3. Persistent cartoon AllTasksDoneCard appears in Alex Lead's column
+    await expect(alexCol.getByTestId('all-tasks-done-card')).toBeVisible();
+    await expect(alexCol.getByTestId('mascot-astro-dragon')).toBeVisible();
+
+    // 4. Grand Celebration Overlay launches after View Transition settle (~450ms) without Bravo/Hurray
+    const overlay = page.getByTestId('all-done-applause-overlay');
+    await expect(overlay).toBeVisible({ timeout: 3000 });
+    await expect(overlay).toContainText('Way to go, Alex!');
+    await expect(overlay).not.toContainText('Bravo');
+    await expect(overlay).not.toContainText('Hurray');
+
+    // 5. Undo Snackbar remains clickable above overlay; clicking Undo closes overlay and restores task
+    const undoSnackbar = page.getByTestId('undo-snackbar');
+    await expect(undoSnackbar).toBeVisible();
+    await undoSnackbar.getByRole('button', { name: /Undo/ }).click();
+
+    await expect(overlay).not.toBeVisible();
+    await expect(alexCol.getByTestId('all-tasks-done-card')).not.toBeVisible();
+    await expect(alexCol.locator('button[aria-label="Mark PROJ-98 as Done"]')).toBeVisible();
+  });
 });
 
 

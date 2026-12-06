@@ -3,8 +3,15 @@ import { useDroppable } from '@dnd-kit/core';
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { AlertCircle, CheckCircle2, CircleDot, PlayCircle, Zap } from 'lucide-react';
 import { JiraIssue } from '../types/jira.ts';
-import { AssigneePerson, splitReadyAndDoneIssues } from '../utils/boardUtils.ts';
+import {
+  AssigneePerson,
+  getAccountType,
+  isPersonAllDoneForDay,
+  splitReadyAndDoneIssues,
+} from '../utils/boardUtils.ts';
+import { resolveMascotId } from '../utils/celebrationMascots.ts';
 import { useBoardStore } from '../store/boardStore.ts';
+import { AllTasksDoneCard } from './AllTasksDoneCard.tsx';
 import { AssigneeAvatar } from './AssigneeAvatar.tsx';
 import { IssueCard } from './IssueCard.tsx';
 
@@ -23,6 +30,9 @@ export function PeopleColumn({
 }: PeopleColumnProps) {
   const columns = useBoardStore((s) => s.columns);
   const currentDateKey = useBoardStore((s) => s.currentDateKey);
+  const accountTypes = useBoardStore((s) => s.accountTypes);
+  const celebrationMascot = useBoardStore((s) => s.celebrationMascot);
+  const searchQuery = useBoardStore((s) => s.searchQuery);
   const effectiveNow = useMemo(() => now ?? new Date(), [now, currentDateKey]);
   const columnId = person.accountId || person.displayName;
 
@@ -52,6 +62,12 @@ export function PeopleColumn({
   const hasDone = done.length > 0;
   const hasSpecialSections =
     hasOverdue || hasExpedited || hasInProgress || hasDone;
+
+  const isChildAccount = getAccountType(accountTypes, person.displayName) === 'child';
+  const showAllTasksDoneCard =
+    !searchQuery.trim() &&
+    isPersonAllDoneForDay({ overdue, expedited, inProgress, other, done });
+  const activeMascotId = resolveMascotId(celebrationMascot, currentDateKey);
 
   return (
     <div
@@ -98,6 +114,16 @@ export function PeopleColumn({
         <SortableContext items={issueSortableIds} strategy={verticalListSortingStrategy}>
           {hasSpecialSections ? (
             <div className="flex flex-col gap-4 flex-1">
+              {/* 0. All-Tasks-Done Cartoon Card (animated for children, static for parents) */}
+              {showAllTasksDoneCard && (
+                <AllTasksDoneCard
+                  personName={person.displayName}
+                  completedCount={done.length}
+                  mascotId={activeMascotId}
+                  animated={isChildAccount}
+                />
+              )}
+
               {/* 1. Overdue Sub-section */}
               {hasOverdue && (
                 <div data-testid="people-section-overdue" className="flex flex-col gap-2">

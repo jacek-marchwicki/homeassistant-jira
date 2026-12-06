@@ -36,6 +36,8 @@ import {
   extractIssueKey,
   handlePeopleDragEnd,
   getAccountType,
+  isPersonAllDoneForDay,
+  isLastActiveTaskForPerson,
 } from './boardUtils.ts';
 import { BoardColumn, JiraIssue } from '../types/jira.ts';
 
@@ -1946,5 +1948,105 @@ describe('Local ISO date helpers (today & tomorrow)', () => {
     expect(getLocalIsoDateWithOffset(0, base)).toBe('2026-10-05');
     expect(getLocalIsoDateWithOffset(1, base)).toBe('2026-10-06');
     expect(getLocalIsoDateWithOffset(-1, base)).toBe('2026-10-04');
+  });
+});
+
+describe('All-tasks-done detection helpers (HOME-15784)', () => {
+  const now = new Date('2026-10-05T12:00:00Z');
+  const accountTypes = { tommy: 'child' as const };
+
+  it('isPersonAllDoneForDay returns true only when active sections are empty and done has at least one task', () => {
+    const doneIssue: JiraIssue = {
+      id: '1',
+      key: 'HOME-1',
+      summary: 'Done task',
+      priority: 'medium',
+      status: { id: '10004', name: 'Done', category: 'done' },
+      assignee: { displayName: 'Tommy' },
+      updated_at: '2026-10-05T11:00:00Z',
+    };
+    const todoIssue: JiraIssue = {
+      id: '2',
+      key: 'HOME-2',
+      summary: 'Active task',
+      priority: 'medium',
+      status: { id: '10003', name: 'Ready', category: 'todo' },
+      assignee: { displayName: 'Tommy' },
+    };
+
+    expect(
+      isPersonAllDoneForDay({ overdue: [], expedited: [], inProgress: [], other: [], done: [doneIssue] })
+    ).toBe(true);
+    expect(
+      isPersonAllDoneForDay({ overdue: [], expedited: [], inProgress: [], other: [], done: [] })
+    ).toBe(false);
+    expect(
+      isPersonAllDoneForDay({ overdue: [], expedited: [], inProgress: [], other: [todoIssue], done: [doneIssue] })
+    ).toBe(false);
+    expect(
+      isPersonAllDoneForDay({ overdue: [todoIssue], expedited: [], inProgress: [], other: [], done: [doneIssue] })
+    ).toBe(false);
+  });
+
+  it('isLastActiveTaskForPerson detects when a child is completing their last active task for the day', () => {
+    const lastActive: JiraIssue = {
+      id: '1',
+      key: 'HOME-10',
+      summary: 'Tidy room',
+      priority: 'medium',
+      status: { id: '10003', name: 'Ready', category: 'todo' },
+      assignee: { displayName: 'Tommy' },
+    };
+    const alreadyDone: JiraIssue = {
+      id: '2',
+      key: 'HOME-11',
+      summary: 'Brush teeth',
+      priority: 'medium',
+      status: { id: '10004', name: 'Done', category: 'done' },
+      assignee: { displayName: 'Tommy' },
+      updated_at: '2026-10-05T10:00:00Z',
+    };
+    const futureTask: JiraIssue = {
+      id: '3',
+      key: 'HOME-12',
+      summary: 'Tomorrow task',
+      priority: 'medium',
+      status: { id: '10003', name: 'Ready', category: 'todo' },
+      assignee: { displayName: 'Tommy' },
+      start_date: '2026-10-06',
+    };
+    const backlogTask: JiraIssue = {
+      id: '4',
+      key: 'HOME-13',
+      summary: 'Backlog task',
+      priority: 'medium',
+      status: { id: '10002', name: 'Backlog', category: 'todo' },
+      assignee: { displayName: 'Tommy' },
+    };
+    const secondActive: JiraIssue = {
+      id: '5',
+      key: 'HOME-14',
+      summary: 'Read book',
+      priority: 'medium',
+      status: { id: '10003', name: 'Ready', category: 'todo' },
+      assignee: { displayName: 'Tommy' },
+    };
+
+    const filterOpts = { activeFilters: ['active', 'hide_epics'], now, accountTypes };
+
+    // Only one active task today (future, done, and backlog tasks do not block all-done)
+    expect(
+      isLastActiveTaskForPerson(lastActive, [lastActive, alreadyDone, futureTask, backlogTask], homeColumns, filterOpts)
+    ).toBe(true);
+
+    // Two active tasks -> NOT last task
+    expect(
+      isLastActiveTaskForPerson(lastActive, [lastActive, secondActive, alreadyDone], homeColumns, filterOpts)
+    ).toBe(false);
+
+    // Already done issue -> false
+    expect(
+      isLastActiveTaskForPerson(alreadyDone, [alreadyDone], homeColumns, filterOpts)
+    ).toBe(false);
   });
 });

@@ -215,3 +215,173 @@ export function triggerDoneCelebration(
 
   return selectedType;
 }
+
+export interface AllDoneApplauseHandle {
+  cancel: () => void;
+}
+
+export interface TriggerAllDoneApplauseOptions {
+  playSound?: boolean;
+}
+
+/**
+ * Synthesizes a brief, cheerful 4-note victory chime via the Web Audio API.
+ * Safe no-op when Web Audio is unavailable or reduced motion is requested.
+ */
+export function playVictoryChime(): boolean {
+  if (typeof window === 'undefined' || isReducedMotion()) {
+    return false;
+  }
+
+  const AudioCtx =
+    (window as unknown as { AudioContext?: typeof AudioContext; webkitAudioContext?: typeof AudioContext })
+      .AudioContext ||
+    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+
+  if (!AudioCtx) {
+    return false;
+  }
+
+  try {
+    const ctx = new AudioCtx();
+    const notes = [523.25, 659.25, 783.99, 1046.5]; // C5, E5, G5, C6
+    notes.forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.value = freq;
+
+      const startAt = ctx.currentTime + idx * 0.11;
+      gain.gain.setValueAtTime(0.001, startAt);
+      gain.gain.exponentialRampToValueAtTime(0.14, startAt + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.001, startAt + 0.36);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(startAt);
+      osc.stop(startAt + 0.38);
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Triggers the grand "All Tasks Done" celebration confetti waves (and optional victory chime).
+ * Returns a handle whose `cancel()` clears all pending delayed bursts (e.g. on Undo or dismiss).
+ */
+export function triggerAllDoneApplause(
+  options: TriggerAllDoneApplauseOptions = {}
+): AllDoneApplauseHandle {
+  if (isReducedMotion()) {
+    return { cancel: () => {} };
+  }
+
+  if (options.playSound) {
+    playVictoryChime();
+  }
+
+  const colors = ['#fde047', '#f59e0b', '#38bdf8', '#34d399', '#fb7185', '#c084fc'];
+  const emojis = ['⭐', '🏆', '🎉', '✨', '🚀'];
+  const emojiShapes =
+    typeof confetti.shapeFromText === 'function'
+      ? emojis.map((char) => confetti.shapeFromText(char))
+      : [];
+  const shapes = emojiShapes.length > 0 ? (emojiShapes as any) : ['star', 'circle'];
+
+  const timers: ReturnType<typeof setTimeout>[] = [];
+
+  // Wave 1: Twin golden wing bursts framing the cartoon mascot
+  confetti({
+    particleCount: 70,
+    angle: 65,
+    spread: 85,
+    startVelocity: 55,
+    scalar: 1.35,
+    origin: { x: 0.12, y: 0.72 },
+    zIndex: 99999,
+    colors,
+  });
+  confetti({
+    particleCount: 70,
+    angle: 115,
+    spread: 85,
+    startVelocity: 55,
+    scalar: 1.35,
+    origin: { x: 0.88, y: 0.72 },
+    zIndex: 99999,
+    colors,
+  });
+
+  // Wave 2: Celebratory star/trophy shower from above
+  timers.push(
+    setTimeout(() => {
+      confetti({
+        particleCount: 45,
+        spread: 140,
+        startVelocity: 38,
+        origin: { x: 0.5, y: 0.28 },
+        shapes,
+        scalar: 2.2,
+        ticks: 150,
+        zIndex: 99999,
+      });
+    }, 650)
+  );
+
+  // Wave 3: Grand finale twin golden sparkles
+  timers.push(
+    setTimeout(() => {
+      confetti({
+        particleCount: 55,
+        spread: 100,
+        startVelocity: 44,
+        origin: { x: 0.32, y: 0.55 },
+        scalar: 1.3,
+        zIndex: 99999,
+        colors,
+      });
+      confetti({
+        particleCount: 55,
+        spread: 100,
+        startVelocity: 44,
+        origin: { x: 0.68, y: 0.55 },
+        scalar: 1.3,
+        zIndex: 99999,
+        colors,
+      });
+    }, 1450)
+  );
+
+  return {
+    cancel: () => {
+      timers.forEach((id) => clearTimeout(id));
+      timers.length = 0;
+      if (typeof confetti.reset === 'function') {
+        confetti.reset();
+      }
+    },
+  };
+}
+
+/**
+ * Triggers a small joyful star sparkle when a child taps the mascot in the All-Done card.
+ */
+export function triggerMascotHopSparkle(): boolean {
+  if (isReducedMotion()) {
+    return false;
+  }
+
+  confetti({
+    particleCount: 28,
+    spread: 110,
+    startVelocity: 32,
+    scalar: 1.15,
+    ticks: 90,
+    origin: { x: 0.5, y: 0.45 },
+    zIndex: 99999,
+    colors: ['#fde047', '#38bdf8', '#34d399', '#fb7185', '#c084fc'],
+  });
+  return true;
+}

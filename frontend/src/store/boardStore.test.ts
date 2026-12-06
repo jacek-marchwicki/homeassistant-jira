@@ -15,6 +15,10 @@ import {
   LOCAL_STORAGE_HIDE_IMAGES_KEY,
   loadCachedHideImages,
   saveCachedHideImages,
+  LOCAL_STORAGE_CELEBRATION_SOUND_KEY,
+  LOCAL_STORAGE_CELEBRATION_MASCOT_KEY,
+  loadCelebrationSoundEnabled,
+  loadCelebrationMascot,
 } from './boardStore.ts';
 import type { OfflineOutboxItem } from './boardStore.ts';
 import { JiraIssue } from '../types/jira.ts';
@@ -2274,6 +2278,83 @@ describe('URL navigation', () => {
       expect(storedOrig?.issue_links?.[0]?.issue.key).toBe('HOME-202');
       expect(state.editingIssue?.issue_links?.[0]?.relationship).toBe('is cloned by');
       expect(state.editingIssue?.issue_links?.[0]?.issue.key).toBe('HOME-202');
+    });
+  });
+
+  describe('Per-device celebration preferences & all-done celebration scheduling (HOME-15784)', () => {
+    it('defaults celebrationSoundEnabled to false and celebrationMascot to random and persists both to localStorage', () => {
+      window.localStorage.clear();
+      expect(loadCelebrationSoundEnabled()).toBe(false);
+      expect(loadCelebrationMascot()).toBe('random');
+
+      useBoardStore.getState().setCelebrationSoundEnabled(true);
+      expect(useBoardStore.getState().celebrationSoundEnabled).toBe(true);
+      expect(window.localStorage.getItem(LOCAL_STORAGE_CELEBRATION_SOUND_KEY)).toBe('true');
+      expect(loadCelebrationSoundEnabled()).toBe(true);
+
+      useBoardStore.getState().setCelebrationMascot('astro-dragon');
+      expect(useBoardStore.getState().celebrationMascot).toBe('astro-dragon');
+      expect(window.localStorage.getItem(LOCAL_STORAGE_CELEBRATION_MASCOT_KEY)).toBe('astro-dragon');
+      expect(loadCelebrationMascot()).toBe('astro-dragon');
+
+      useBoardStore.getState().setCelebrationMascot('random');
+      expect(loadCelebrationMascot()).toBe('random');
+    });
+
+    it('falls back to random if localStorage contains an unknown mascot value', () => {
+      window.localStorage.setItem(LOCAL_STORAGE_CELEBRATION_MASCOT_KEY, 'not-a-mascot');
+      expect(loadCelebrationMascot()).toBe('random');
+    });
+
+    it('schedules all-done celebration after settle delay and cancels it immediately if undoQuickDone is called', () => {
+      vi.useFakeTimers();
+      try {
+        useBoardStore.setState({
+          issues: [mockIssue],
+          columns: DEFAULT_COLUMNS,
+          celebrationMascot: 'octo-pilot',
+          currentDateKey: '2026-12-06',
+          activeAllDoneCelebration: null,
+          pendingQuickDone: null,
+        });
+
+        useBoardStore.getState().markIssueDoneWithUndo('PROJ-101', 'done', 'Done', 5000);
+        useBoardStore.getState().scheduleAllDoneCelebration({
+          personName: 'Tommy',
+          issueKey: 'PROJ-101',
+          delayMs: 450,
+        });
+
+        // Not active yet during 420ms view transition
+        expect(useBoardStore.getState().activeAllDoneCelebration).toBeNull();
+
+        // Undo BEFORE delay expires -> must cancel scheduled celebration
+        useBoardStore.getState().undoQuickDone();
+        vi.advanceTimersByTime(600);
+        expect(useBoardStore.getState().activeAllDoneCelebration).toBeNull();
+
+        // Now mark done again and let it fire
+        useBoardStore.getState().markIssueDoneWithUndo('PROJ-101', 'done', 'Done', 5000);
+        useBoardStore.getState().scheduleAllDoneCelebration({
+          personName: 'Tommy',
+          issueKey: 'PROJ-101',
+          delayMs: 450,
+        });
+        vi.advanceTimersByTime(450);
+        expect(useBoardStore.getState().activeAllDoneCelebration).toEqual(
+          expect.objectContaining({
+            personName: 'Tommy',
+            issueKey: 'PROJ-101',
+            mascotId: 'octo-pilot',
+          })
+        );
+
+        // Undo AFTER overlay opened -> immediately dismisses active celebration
+        useBoardStore.getState().undoQuickDone();
+        expect(useBoardStore.getState().activeAllDoneCelebration).toBeNull();
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 });

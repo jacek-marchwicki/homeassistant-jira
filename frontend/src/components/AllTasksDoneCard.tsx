@@ -1,0 +1,93 @@
+import { useEffect, useRef, useState } from 'react';
+import { CheckCircle2 } from 'lucide-react';
+import { getMascotMeta, MascotId } from '../utils/celebrationMascots.ts';
+import { triggerMascotHopSparkle } from '../utils/celebrationEffects.ts';
+import { CartoonVictoryMascot } from './CartoonVictoryMascot.tsx';
+
+export interface AllTasksDoneCardProps {
+  personName: string;
+  completedCount: number;
+  mascotId: MascotId;
+}
+
+/**
+ * Persistent celebratory card rendered at the top of a child's column once
+ * all scheduled tasks for the day are completed.
+ */
+export function AllTasksDoneCard({
+  personName,
+  completedCount,
+  mascotId,
+}: AllTasksDoneCardProps) {
+  const [isHopping, setIsHopping] = useState(false);
+  const hopTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const firstName = personName.trim().split(/\s+/)[0] || personName;
+  const mascotMeta = getMascotMeta(mascotId);
+
+  useEffect(() => {
+    return () => {
+      if (hopTimerRef.current !== null) {
+        clearTimeout(hopTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleMascotTap = () => {
+    if (hopTimerRef.current !== null) {
+      clearTimeout(hopTimerRef.current);
+    }
+    setIsHopping(true);
+    triggerMascotHopSparkle();
+    hopTimerRef.current = setTimeout(() => {
+      setIsHopping(false);
+      hopTimerRef.current = null;
+    }, 640);
+  };
+
+  return (
+    <section
+      data-testid="all-tasks-done-card"
+      aria-label={`All tasks done for ${firstName}`}
+      className="all-done-card-surface relative overflow-hidden rounded-2xl border p-4 flex flex-col items-center text-center gap-2"
+    >
+      <div
+        aria-hidden="true"
+        className="all-done-card-sunburst pointer-events-none absolute -inset-[40%]"
+      />
+
+      <button
+        type="button"
+        data-testid="all-done-mascot-button"
+        data-hopping={isHopping ? 'true' : 'false'}
+        onClick={handleMascotTap}
+        title={`Tap ${mascotMeta.name} for a happy hop!`}
+        aria-label={`Celebrate with ${mascotMeta.name}`}
+        className={`relative z-10 min-h-[44px] min-w-[44px] rounded-full flex items-center justify-center cursor-pointer touch-manipulation focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--jira-focus-ring)] ${
+          isHopping ? 'mascot-hop-active' : ''
+        }`}
+      >
+        <CartoonVictoryMascot mascotId={mascotId} variant="idle" size={136} />
+      </button>
+
+      <h3 className="relative z-10 text-base font-extrabold tracking-tight text-[var(--jira-text-primary)]">
+        All done for today!
+      </h3>
+
+      <p className="relative z-10 text-xs text-[var(--jira-text-secondary)] leading-relaxed">
+        Amazing work, <strong className="font-bold text-[var(--jira-text-primary)]">{firstName}</strong>! Every scheduled task is checked off.
+      </p>
+
+      <span className="relative z-10 inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/35">
+        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+        <span>
+          {completedCount}/{completedCount} tasks completed
+        </span>
+      </span>
+
+      <span className="relative z-10 text-[11px] text-[var(--jira-text-muted)]">
+        Tap {mascotMeta.name} to make it hop!
+      </span>
+    </section>
+  );
+}

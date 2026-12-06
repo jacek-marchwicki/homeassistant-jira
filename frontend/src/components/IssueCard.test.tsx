@@ -537,4 +537,100 @@ describe('IssueCard component', () => {
     expect(doneBtn).not.toBeNull();
     expect(doneBtn.className).toContain('min-h-[38px]');
   });
+
+  it('skips regular triggerDoneCelebration and schedules grand all-done celebration on a child last active task (zero collision)', async () => {
+    const triggerSpy = vi.spyOn(celebrationEffects, 'triggerDoneCelebration').mockImplementation(() => 'dual-cannon');
+    const scheduleAllDoneMock = vi.fn();
+
+    const lastChildTask: JiraIssue = {
+      ...mockIssueTodo,
+      key: 'CHILD-LAST',
+      assignee: { displayName: 'Tommy' },
+    };
+
+    act(() => {
+      useBoardStore.setState({
+        issues: [lastChildTask],
+        accountTypes: { tommy: 'child' },
+        activeFilters: ['active', 'hide_epics'],
+        activeFilter: 'active,hide_epics',
+        searchQuery: '',
+        scheduleAllDoneCelebration: scheduleAllDoneMock,
+      });
+    });
+
+    await act(async () => {
+      root.render(
+        <DndContext>
+          <SortableContext items={[lastChildTask.key]}>
+            <IssueCard issue={lastChildTask} />
+          </SortableContext>
+        </DndContext>
+      );
+    });
+
+    const doneBtn = container.querySelector('button[aria-label="Mark CHILD-LAST as Done"]');
+    await act(async () => {
+      doneBtn?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+
+    // Zero collision: regular per-task confetti MUST NOT run on the last task
+    expect(triggerSpy).not.toHaveBeenCalled();
+    expect(scheduleAllDoneMock).toHaveBeenCalledTimes(1);
+    expect(scheduleAllDoneMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        personName: 'Tommy',
+        issueKey: 'CHILD-LAST',
+      })
+    );
+    triggerSpy.mockRestore();
+  });
+
+  it('plays regular triggerDoneCelebration and does NOT schedule all-done celebration when child has more active tasks', async () => {
+    const triggerSpy = vi.spyOn(celebrationEffects, 'triggerDoneCelebration').mockImplementation(() => 'dual-cannon');
+    const scheduleAllDoneMock = vi.fn();
+
+    const task1: JiraIssue = {
+      ...mockIssueTodo,
+      id: '1',
+      key: 'CHILD-1',
+      assignee: { displayName: 'Tommy' },
+    };
+    const task2: JiraIssue = {
+      ...mockIssueTodo,
+      id: '2',
+      key: 'CHILD-2',
+      assignee: { displayName: 'Tommy' },
+    };
+
+    act(() => {
+      useBoardStore.setState({
+        issues: [task1, task2],
+        accountTypes: { tommy: 'child' },
+        activeFilters: ['active', 'hide_epics'],
+        activeFilter: 'active,hide_epics',
+        searchQuery: '',
+        scheduleAllDoneCelebration: scheduleAllDoneMock,
+      });
+    });
+
+    await act(async () => {
+      root.render(
+        <DndContext>
+          <SortableContext items={[task1.key]}>
+            <IssueCard issue={task1} />
+          </SortableContext>
+        </DndContext>
+      );
+    });
+
+    const doneBtn = container.querySelector('button[aria-label="Mark CHILD-1 as Done"]');
+    await act(async () => {
+      doneBtn?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+
+    expect(triggerSpy).toHaveBeenCalledTimes(1);
+    expect(scheduleAllDoneMock).not.toHaveBeenCalled();
+    triggerSpy.mockRestore();
+  });
 });

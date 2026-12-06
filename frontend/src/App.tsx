@@ -12,6 +12,7 @@ import { MobileInstallBanner } from './components/MobileInstallBanner.tsx';
 import { SettingsView } from './components/SettingsView.tsx';
 import { StatsView } from './components/StatsView.tsx';
 import { PeopleBoard } from './components/PeopleBoard.tsx';
+import { AllDoneApplauseOverlay } from './components/AllDoneApplauseOverlay.tsx';
 import { UndoSnackbar } from './components/UndoSnackbar.tsx';
 import { useBoardStore } from './store/boardStore.ts';
 import { getCurrentRoute } from './utils/navigation.ts';
@@ -271,6 +272,9 @@ export default function App() {
         isOpen={isConnectionModalOpen}
         onClose={() => setConnectionModalOpen(false)}
       />
+
+      {/* Grand Celebration Overlay when Child Completes Last Daily Task */}
+      <AllDoneApplauseOverlay />
 
       {/* Delayed Mark Done Undo Snackbar */}
       <UndoSnackbar />

@@ -240,4 +240,69 @@ describe('SettingsView', () => {
 
     act(() => root.unmount());
   });
+
+  it('renders per-device Celebration settings with sound toggle (default off) and 12 mascots + Random (default)', async () => {
+    window.localStorage.clear();
+    act(() => {
+      useBoardStore.setState({
+        celebrationSoundEnabled: false,
+        celebrationMascot: 'random',
+        currentDateKey: '2026-12-06',
+      });
+    });
+
+    const fetchSpy = vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) });
+    global.fetch = fetchSpy;
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(<SettingsView />);
+    });
+
+    const heading = container.querySelector('#settings-celebrations-heading');
+    expect(heading).not.toBeNull();
+
+    const soundToggle = container.querySelector(
+      '[data-testid="celebration-sound-toggle"]'
+    ) as HTMLButtonElement;
+    expect(soundToggle).not.toBeNull();
+    expect(soundToggle.getAttribute('aria-checked')).toBe('false');
+
+    const callsBefore = fetchSpy.mock.calls.length;
+
+    await act(async () => {
+      soundToggle.click();
+    });
+    expect(useBoardStore.getState().celebrationSoundEnabled).toBe(true);
+    expect(soundToggle.getAttribute('aria-checked')).toBe('true');
+
+    // Default mascot is Random (Daily)
+    const randomBtn = container.querySelector(
+      '[data-testid="mascot-option-random"]'
+    ) as HTMLButtonElement;
+    expect(randomBtn).not.toBeNull();
+    expect(randomBtn.getAttribute('aria-checked')).toBe('true');
+
+    // All 12 mascots are rendered as selectable options
+    const mascotButtons = container.querySelectorAll('[data-testid^="mascot-option-"]');
+    expect(mascotButtons.length).toBe(13); // random + 12 mascots
+
+    const dinoBtn = container.querySelector(
+      '[data-testid="mascot-option-astro-dino"]'
+    ) as HTMLButtonElement;
+    expect(dinoBtn).not.toBeNull();
+    await act(async () => {
+      dinoBtn.click();
+    });
+    expect(useBoardStore.getState().celebrationMascot).toBe('astro-dino');
+    expect(dinoBtn.getAttribute('aria-checked')).toBe('true');
+    expect(randomBtn.getAttribute('aria-checked')).toBe('false');
+
+    // Per-device settings must NOT make backend API calls
+    expect(fetchSpy.mock.calls.length).toBe(callsBefore);
+
+    act(() => root.unmount());
+  });
 });

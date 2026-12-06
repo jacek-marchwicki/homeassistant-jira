@@ -1294,6 +1294,61 @@ test.describe('Visual Screenshot Tests across Viewports & Themes', () => {
       fullPage: true,
     });
   });
+
+  test('Capture Child All-Tasks-Done Cartoon Card & Grand Celebration Overlay (Dark & Light)', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    // 1. Mark Alex Lead as Child and pick deterministic Astro-Dino mascot in Settings
+    const settingsButton = page.locator('header [aria-label="Settings"]');
+    await settingsButton.click();
+    await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeVisible();
+
+    const saveAccountType = page.waitForResponse(
+      (res) =>
+        res.url().includes('/api/account-types') &&
+        res.request().method() === 'PUT' &&
+        res.status() === 200
+    );
+    await page.getByRole('radio', { name: 'Alex Lead Child' }).click();
+    await saveAccountType;
+
+    await page.getByTestId('mascot-option-astro-dino').click();
+    await expect(page.getByTestId('mascot-option-astro-dino')).toHaveAttribute('aria-checked', 'true');
+
+    // Return to board
+    await page.locator('[aria-label="Back to board"]').click();
+    await expect(page.getByTestId('people-column-usr-2')).toBeVisible();
+
+    // 2. Mark Alex Lead's final active task (PROJ-98) as Done
+    const alexCol = page.getByTestId('people-column-usr-2');
+    const doneBtn = alexCol.locator('button[aria-label="Mark PROJ-98 as Done"]');
+    await expect(doneBtn).toBeVisible();
+    await doneBtn.click();
+
+    // 3. Wait for Grand Celebration Overlay after View Transition settles (~450ms)
+    const overlay = page.getByTestId('all-done-applause-overlay');
+    await expect(overlay).toBeVisible({ timeout: 3000 });
+    await expect(overlay.getByTestId('mascot-astro-dino')).toBeVisible();
+    await expect(overlay).not.toContainText('Bravo');
+    await expect(overlay).not.toContainText('Hurray');
+
+    await expect(page).toHaveScreenshot('all-tasks-done-overlay-dark.png');
+
+    // 4. Dismiss overlay and capture persistent AllTasksDoneCard in child column (Dark)
+    await page.getByTestId('all-done-dismiss-btn').click();
+    await expect(overlay).not.toBeVisible();
+
+    const allDoneCard = alexCol.getByTestId('all-tasks-done-card');
+    await expect(allDoneCard).toBeVisible();
+    await expect(alexCol).toHaveScreenshot('all-tasks-done-column-dark.png');
+
+    // 5. Switch to Light Mode and capture child column AllTasksDoneCard
+    await page.getByTitle('Light Mode').click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+    await page.waitForTimeout(200);
+    await expect(alexCol).toHaveScreenshot('all-tasks-done-column-light.png');
+  });
 });
 
 

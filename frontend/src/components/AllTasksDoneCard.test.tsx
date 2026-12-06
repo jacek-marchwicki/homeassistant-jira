@@ -1,0 +1,71 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { AllTasksDoneCard } from './AllTasksDoneCard.tsx';
+import * as celebrationEffects from '../utils/celebrationEffects.ts';
+
+(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+describe('AllTasksDoneCard', () => {
+  let container: HTMLDivElement;
+  let root: ReturnType<typeof createRoot>;
+
+  beforeEach(() => {
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    container.remove();
+    vi.restoreAllMocks();
+  });
+
+  it('renders child name, completion count pill, and the specified cartoon mascot', async () => {
+    await act(async () => {
+      root.render(
+        <AllTasksDoneCard
+          personName="Tommy Smith"
+          completedCount={3}
+          mascotId="astro-dino"
+        />
+      );
+    });
+
+    const card = container.querySelector('[data-testid="all-tasks-done-card"]');
+    expect(card).not.toBeNull();
+    expect(card?.textContent).toContain('All done for today!');
+    expect(card?.textContent).toContain('Tommy');
+    expect(card?.textContent).toContain('3/3 tasks completed');
+    expect(container.querySelector('[data-testid="mascot-astro-dino"]')).not.toBeNull();
+  });
+
+  it('triggers a playful mascot hop sparkle when the cartoon character button is clicked', async () => {
+    const sparkleSpy = vi
+      .spyOn(celebrationEffects, 'triggerMascotHopSparkle')
+      .mockReturnValue(true);
+
+    await act(async () => {
+      root.render(
+        <AllTasksDoneCard
+          personName="Zosia"
+          completedCount={2}
+          mascotId="astro-unicorn"
+        />
+      );
+    });
+
+    const mascotBtn = container.querySelector(
+      'button[data-testid="all-done-mascot-button"]'
+    ) as HTMLButtonElement;
+    expect(mascotBtn).not.toBeNull();
+
+    await act(async () => {
+      mascotBtn.click();
+    });
+
+    expect(sparkleSpy).toHaveBeenCalledTimes(1);
+    expect(mascotBtn.getAttribute('data-hopping')).toBe('true');
+  });
+});

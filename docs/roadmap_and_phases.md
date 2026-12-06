@@ -824,3 +824,27 @@ This document details the architectural phases, delivered features, and evolutio
   - Frontend unit & component tests in [`frontend/src/components/StatsView.test.tsx`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/components/StatsView.test.tsx), [`frontend/src/utils/statsUtils.test.ts`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/utils/statsUtils.test.ts), [`frontend/src/components/Header.test.tsx`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/components/Header.test.tsx), and [`frontend/src/utils/navigation.test.ts`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/utils/navigation.test.ts).
   - Verified with `./scripts/run_ci_locally.py --e2e` across the full combined codebase.
 
+---
+
+### Phase 26: Child All-Tasks-Done Cartoon Celebrations & Per-Device Mascot/Sound Settings (HOME-15784)
+
+- **Overview**:
+  Added a joyful, kid-friendly "All Done for Today!" celebration experience when a child finishes all scheduled active tasks for the day, paired with a zero-collision grand celebration overlay, 12 original animated SVG cartoon mascots, and per-device Settings controls.
+- **Key Enhancements**:
+  - **12 Hand-Crafted Animated Inline SVG Cartoon Mascots (`celebrationMascots.ts`, `CartoonVictoryMascot.tsx`)**:
+    - Implemented 12 original animated cartoon characters (`Astro-Cat`, `Astro-Dino`, `Astro-Dragon`, `Star-Dragon`, `Rocket-Fox`, `Cosmo-Bot`, `Astro-Unicorn`, `Space-Pup`, `Galaxy-Owl`, `Octo-Pilot`, `Astro-Panda`, and `Jet-Penguin`) with bespoke CSS keyframe animations (floating, victory jumps, blinking eyes, wing flaps, tail wags, flickering jetpack flames, twinkling stars, and reduced-motion accessibility support).
+    - Deterministic daily rotation (`getDailyMascotId` / `resolveMascotId`) cycles all 12 mascots without consecutive-day repeats when set to the default `"Random (Daily)"` mode, automatically updating on local midnight rollover (`currentDateKey`).
+  - **Persistent In-Column Celebration Card (`AllTasksDoneCard.tsx`)**:
+    - Automatically renders at the top of a child's `PeopleColumn` (above `Done (last 24h)`) when all active tasks (`Overdue`, `Expedited`, `In Progress`, `To Do`) are complete and at least one task was completed today (`isPersonAllDoneForDay`), preserving the standard empty state for zero-task columns or active searches.
+    - Features an interactive tap-to-hop easter egg with mini star sparkles (`triggerMascotHopSparkle`) and full Dark, Light, and Kiosk theme adaptation.
+  - **Zero-Collision Last-Task Choreography & Undo Safety (`IssueCard.tsx`, `AllDoneApplauseOverlay.tsx`, `celebrationEffects.ts`)**:
+    - Detects when a child marks their final remaining active task for the day (`isLastActiveTaskForPerson`) and suppresses the single-task `triggerDoneCelebration()` burst so the two animations never collide.
+    - Lets the `420ms` CSS View Transition smoothly glide the final card into Done and reveal `AllTasksDoneCard`, then launches `AllDoneApplauseOverlay` (`z-40`) with the jumping cartoon mascot, staged golden/emoji confetti (`triggerAllDoneApplause`), and optional synthesized Web Audio victory chime (`playVictoryChime`).
+    - Keeps `UndoSnackbar` (`z-50`) clickable above the overlay; clicking **Undo** immediately cancels any pending finale timers, resets confetti, closes the overlay, and restores the task with zero perceptual latency even while offline.
+  - **Per-Device Celebration Settings (`SettingsView.tsx`, `boardStore.ts`)**:
+    - Added a **"Celebrations (This device)"** section in Settings backed exclusively by `localStorage` (`ha_jira_celebration_sound_v1`, `ha_jira_celebration_mascot_v1`): a per-device celebration sound toggle (default `Off`) and visual character picker defaulting to **Random (Daily)** alongside all 12 animated mascots.
+- **Testing & Verification**:
+  - Unit & component tests in `celebrationMascots.test.ts`, `celebrationEffects.test.ts`, `boardUtils.test.ts`, `CartoonVictoryMascot.test.tsx`, `AllTasksDoneCard.test.tsx`, `AllDoneApplauseOverlay.test.tsx`, `PeopleColumn.test.tsx`, `IssueCard.test.tsx`, `SettingsView.test.tsx`, `boardStore.test.ts`, and `offlineReactivity.test.ts`.
+  - Full-stack Playwright E2E test (`22. All Tasks Done`) and visual regression snapshots (`all-tasks-done-overlay-dark.png`, `all-tasks-done-column-dark.png`, `all-tasks-done-column-light.png`, `settings-view-desktop-dark.png`, `settings-view-mobile.png`).
+  - Verified with full local CI (`./scripts/run_ci_locally.py --e2e --visual`).
+

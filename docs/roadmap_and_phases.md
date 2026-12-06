@@ -870,3 +870,22 @@ This document details the architectural phases, delivered features, and evolutio
   - Live on-device verification on connected Android 16 tablet (`TB361FU`) confirming OS App Language picker integration and immediate Polish/English switching.
   - 100% green local CI verification via `./scripts/run_ci_locally.py --visual --e2e`.
 
+---
+
+### Phase 28: Streamlined Header & Settings-Integrated Theme Switcher
+
+- **Overview**:
+  Moved the Dark / Light / Kiosk theme switcher out of the top navigation bar into the dedicated **Settings** page (`SettingsView.tsx`), decluttering both mobile and desktop headers while grouping per-device appearance controls together.
+- **Key Enhancements**:
+  - **Decluttered Responsive Header (`Header.tsx`)**:
+    - Removed both the mobile theme dropdown menu (with dynamic fixed positioning and click-outside listeners) and the desktop icon-only theme toggle group from [`Header.tsx`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/components/Header.tsx), freeing horizontal navigation space across mobile ($320\text{px}$–$414\text{px}$) and desktop viewports.
+  - **Accessible Per-Device Theme Selector in Settings (`SettingsView.tsx`)**:
+    - Added a **Theme** (`#settings-theme-heading`) section directly below **Language** in [`SettingsView.tsx`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/components/SettingsView.tsx) with a segmented `radiogroup` (`data-testid="theme-selector"`) offering **Dark**, **Light**, and **Kiosk** modes with `Moon`/`Sun`/`Tv` icons and touch-friendly $44 \times 44\text{px}$ targets.
+    - Fully localized in English and Polish ([`locales/en.ts`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/i18n/locales/en.ts), [`locales/pl.ts`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/i18n/locales/pl.ts)).
+    - Zero perceptual latency ($< 50\text{ms}$) and strictly offline-safe: applies `data-theme` and persists to `localStorage` (`ha_jira_theme_mode`) locally without issuing backend requests or touching `offlineOutbox`.
+- **Testing & Verification**:
+  - Unit, component, and offline reactivity tests in [`Header.test.tsx`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/components/Header.test.tsx), [`SettingsView.test.tsx`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/components/SettingsView.test.tsx), and [`offlineReactivity.test.ts`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/store/offlineReactivity.test.ts).
+  - Full-stack Playwright E2E test (`24. Theme switcher lives in Settings tab`) and updated visual regression snapshots (including `settings-view-desktop-light.png`, `settings-view-mobile-kiosk.png`, and decluttered header snapshots) in [`fullstack_e2e.spec.ts`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/tests/integration/fullstack_e2e.spec.ts) and [`screenshots.spec.ts`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/tests/visual/screenshots.spec.ts).
+  - Verified with full local CI (`./scripts/run_ci_locally.py --visual --e2e`).
+
+

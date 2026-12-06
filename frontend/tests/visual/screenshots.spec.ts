@@ -7,6 +7,23 @@ import { test, expect } from '@playwright/test';
  * (Desktop, Tablet, Mobile, Wallboard Kiosk) and color themes (Dark, Light, Kiosk).
  */
 
+async function switchThemeViaSettings(
+  page: import('@playwright/test').Page,
+  theme: 'dark' | 'light' | 'kiosk'
+) {
+  await page.locator('header [aria-label="Settings"]').click();
+  await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeVisible();
+  await page.getByTestId(`theme-option-${theme}`).click();
+  if (theme === 'dark') {
+    await expect(page.locator('html')).not.toHaveAttribute('data-theme', /.+/);
+  } else {
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+  }
+  await page.locator('[aria-label="Back to board"]').click();
+  await expect(page.locator('h1')).toHaveText('Engineering Sprint Board');
+  await page.waitForTimeout(200); // Allow 150ms CSS color transition to fully settle
+}
+
 test.describe('Visual Screenshot Tests across Viewports & Themes', () => {
   test.beforeEach(async ({ page }) => {
     await page.request.post('/api/test/reset');
@@ -23,20 +40,14 @@ test.describe('Visual Screenshot Tests across Viewports & Themes', () => {
       fullPage: true,
     });
 
-    // 2. Switch to Light Mode and Capture
-    const lightButton = page.getByTitle('Light Mode');
-    await lightButton.click();
-    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
-    await page.waitForTimeout(200); // Allow 150ms CSS color transition to fully settle
+    // 2. Switch to Light Mode via Settings and Capture
+    await switchThemeViaSettings(page, 'light');
     await expect(page).toHaveScreenshot('desktop-light.png', {
       fullPage: true,
     });
 
-    // 3. Switch to Kiosk / Wallboard Mode and Capture
-    const kioskButton = page.getByTitle('Kiosk / Wallboard Mode');
-    await kioskButton.click();
-    await expect(page.locator('html')).toHaveAttribute('data-theme', 'kiosk');
-    await page.waitForTimeout(200); // Allow 150ms CSS color transition to fully settle
+    // 3. Switch to Kiosk / Wallboard Mode via Settings and Capture
+    await switchThemeViaSettings(page, 'kiosk');
     await expect(page).toHaveScreenshot('desktop-kiosk.png', {
       fullPage: true,
     });
@@ -80,18 +91,34 @@ test.describe('Visual Screenshot Tests across Viewports & Themes', () => {
     await expect(filterBar).toHaveScreenshot('component-filterbar-mobile.png');
   });
 
-  test('Capture Mobile Theme Selector Dropdown Snapshot', async ({ page }) => {
+  test('Capture Settings Theme Switcher Snapshot (Light & Kiosk)', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    // Confirm theme switcher is no longer in the header
+    await expect(page.locator('header button[aria-label="Theme Selection"]')).toHaveCount(0);
+
+    // Open Settings and switch to Light Mode
+    await page.locator('header [aria-label="Settings"]').click();
+    await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeVisible();
+
+    const themeSelector = page.getByTestId('theme-selector');
+    await expect(themeSelector).toBeVisible();
+
+    await page.getByTestId('theme-option-light').click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+    await page.waitForTimeout(200);
+    await expect(page).toHaveScreenshot('settings-view-desktop-light.png', {
+      fullPage: true,
+    });
+
+    // Mobile viewport in Kiosk Mode
     await page.setViewportSize({ width: 375, height: 667 });
-
-    const themeDropdownTrigger = page.locator('header button[aria-label="Theme Selection"]');
-    await expect(themeDropdownTrigger).toBeVisible();
-    await themeDropdownTrigger.click();
-
-    const themeDropdown = page.locator('div[role="listbox"][aria-label="Select Theme"]');
-    await expect(themeDropdown).toBeVisible();
-    await page.waitForTimeout(100);
-
-    await expect(page).toHaveScreenshot('mobile-theme-dropdown.png');
+    await page.getByTestId('theme-option-kiosk').click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'kiosk');
+    await page.waitForTimeout(200);
+    await expect(page).toHaveScreenshot('settings-view-mobile-kiosk.png', {
+      fullPage: true,
+    });
   });
 
   test('Capture Mobile Scrolled Content under Header Snapshot (verifying no overlap)', async ({ page }) => {
@@ -1190,11 +1217,9 @@ test.describe('Visual Screenshot Tests across Viewports & Themes', () => {
     // Verify card component screenshot
     await expect(card).toHaveScreenshot('component-issue-card-background.png');
 
-    // Switch to Light theme and verify card overlay
-    const lightButton = page.getByTitle('Light Mode');
-    await lightButton.click();
-    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
-    await page.waitForTimeout(200);
+    // Switch to Light theme via Settings and verify card overlay
+    await switchThemeViaSettings(page, 'light');
+    await expect(card).toBeVisible();
     await expect(card).toHaveScreenshot('component-issue-card-background-light.png');
 
     // Open Edit Issue Modal and verify modal banner with background
@@ -1343,10 +1368,8 @@ test.describe('Visual Screenshot Tests across Viewports & Themes', () => {
     await expect(allDoneCard).toBeVisible();
     await expect(alexCol).toHaveScreenshot('all-tasks-done-column-dark.png');
 
-    // 5. Switch to Light Mode and capture child column AllTasksDoneCard
-    await page.getByTitle('Light Mode').click();
-    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
-    await page.waitForTimeout(200);
+    // 5. Switch to Light Mode via Settings and capture child column AllTasksDoneCard
+    await switchThemeViaSettings(page, 'light');
     await expect(alexCol).toHaveScreenshot('all-tasks-done-column-light.png');
   });
 

@@ -120,7 +120,7 @@ describe('Header component', () => {
     expect(titleContainer?.className).toContain('sm:block');
   });
 
-  it('renders all key mobile navigation controls (People, Backlog, Create, WebSocket, Themes)', async () => {
+  it('renders all key mobile navigation controls (People, Backlog, Stats, Create, Settings, WebSocket) without theme controls', async () => {
     await act(async () => {
       root.render(<Header />);
     });
@@ -128,13 +128,15 @@ describe('Header component', () => {
     expect(container.querySelector('button[aria-label="Kanban Board View"]')).toBeNull();
     expect(container.querySelector('a[aria-label="People View"]')).not.toBeNull();
     expect(container.querySelector('a[aria-label="Backlog View"]')).not.toBeNull();
+    expect(container.querySelector('a[aria-label="Task Statistics"]')).not.toBeNull();
     expect(container.querySelector('a[aria-label="Create Issue"]')).not.toBeNull();
     expect(container.querySelector('a[aria-label="Settings"]')).not.toBeNull();
     expect(container.querySelector('a[data-testid="connection-status-button"]')).not.toBeNull();
-    expect(container.querySelector('button[aria-label="Theme Selection"]')).not.toBeNull();
-    expect(container.querySelector('button[aria-label="Dark Mode"]')).not.toBeNull();
-    expect(container.querySelector('button[aria-label="Light Mode"]')).not.toBeNull();
-    expect(container.querySelector('button[aria-label="Kiosk Mode"]')).not.toBeNull();
+    expect(container.querySelector('button[aria-label="Theme Selection"]')).toBeNull();
+    expect(container.querySelector('button[aria-label="Dark Mode"]')).toBeNull();
+    expect(container.querySelector('button[aria-label="Light Mode"]')).toBeNull();
+    expect(container.querySelector('button[aria-label="Kiosk Mode"]')).toBeNull();
+    expect(container.querySelector('[data-testid="theme-selector"]')).toBeNull();
   });
 
   it('switches currentView between "people" and "backlog" when view links are clicked', async () => {
@@ -167,38 +169,16 @@ describe('Header component', () => {
     expect(useBoardStore.getState().currentView).toBe('people');
   });
 
-  it('opens mobile theme dropdown and switches theme when an option is clicked', async () => {
+  it('does not render mobile or desktop theme switcher controls in the header', async () => {
     await act(async () => {
       root.render(<Header />);
     });
 
-    const themeDropdownTrigger = container.querySelector(
-      'button[aria-label="Theme Selection"]'
-    ) as HTMLButtonElement;
-    expect(themeDropdownTrigger).not.toBeNull();
-    expect(themeDropdownTrigger.getAttribute('aria-expanded')).toBe('false');
-
-    await act(async () => {
-      themeDropdownTrigger.click();
-    });
-
-    expect(themeDropdownTrigger.getAttribute('aria-expanded')).toBe('true');
-    const menu = container.querySelector('div[role="listbox"][aria-label="Select Theme"]');
-    expect(menu).not.toBeNull();
-
-    // Click Light Mode option
-    const options = menu?.querySelectorAll('button[role="option"]');
-    const lightOption = Array.from(options || []).find((btn) =>
-      btn.textContent?.includes('Light Mode')
-    ) as HTMLButtonElement;
-    expect(lightOption).toBeDefined();
-
-    await act(async () => {
-      lightOption.click();
-    });
-
-    expect(useBoardStore.getState().theme).toBe('light');
+    expect(container.querySelector('button[aria-label="Theme Selection"]')).toBeNull();
     expect(container.querySelector('div[role="listbox"][aria-label="Select Theme"]')).toBeNull();
+    expect(container.querySelector('[data-testid="theme-option-dark"]')).toBeNull();
+    expect(container.querySelector('[data-testid="theme-option-light"]')).toBeNull();
+    expect(container.querySelector('[data-testid="theme-option-kiosk"]')).toBeNull();
   });
 
   it('renders offline badge with pending count when syncStatus is offline', async () => {

@@ -817,4 +817,36 @@ describe('Cross-View & Filter Offline Reactivity', () => {
       vi.useRealTimers();
     }
   });
+
+  it('switching theme while offline applies immediately, persists to localStorage, and does not enqueue outbox mutations', () => {
+    document.documentElement.removeAttribute('data-theme');
+    useBoardStore.setState({
+      theme: 'dark',
+      offlineOutbox: [],
+      syncStatus: 'offline',
+      pendingSyncCount: 0,
+    });
+
+    global.fetch = vi.fn().mockRejectedValue(new Error('Network offline'));
+
+    const start = performance.now();
+    useBoardStore.getState().setTheme('light');
+    const elapsed = performance.now() - start;
+
+    expect(elapsed).toBeLessThan(50);
+    expect(useBoardStore.getState().theme).toBe('light');
+    expect(document.documentElement.getAttribute('data-theme')).toBe('light');
+    expect(localStorage.getItem('ha_jira_theme_mode')).toBe('light');
+    expect(useBoardStore.getState().offlineOutbox).toHaveLength(0);
+    expect(global.fetch).not.toHaveBeenCalled();
+
+    useBoardStore.getState().setTheme('kiosk');
+    expect(useBoardStore.getState().theme).toBe('kiosk');
+    expect(document.documentElement.getAttribute('data-theme')).toBe('kiosk');
+    expect(localStorage.getItem('ha_jira_theme_mode')).toBe('kiosk');
+
+    // Reset back to dark
+    useBoardStore.getState().setTheme('dark');
+    expect(document.documentElement.getAttribute('data-theme')).toBeNull();
+  });
 });

@@ -1,18 +1,13 @@
-import { useState, useRef, useEffect, useMemo } from 'react';
+import { useMemo } from 'react';
 import {
   BarChart3,
-  Check,
-  ChevronDown,
   CloudOff,
   Download,
   Layers,
   ListTodo,
   Loader2,
-  Moon,
   Plus,
   Settings,
-  Sun,
-  Tv,
   Users,
   Wifi,
   WifiOff,
@@ -35,8 +30,6 @@ export function Header({ canInstall = false, onInstall }: HeaderProps) {
     isSyncing,
     syncStatus,
     pendingSyncCount,
-    theme,
-    setTheme,
     currentView,
     setCurrentView,
     isStatsOpen,
@@ -49,55 +42,6 @@ export function Header({ canInstall = false, onInstall }: HeaderProps) {
     setConnectionModalOpen,
   } = useBoardStore();
   const { t } = useTranslation();
-
-  const [isThemeMenuOpen, setIsThemeMenuOpen] = useState(false);
-  const [themeMenuPos, setThemeMenuPos] = useState<{ top: number; left: number } | null>(null);
-  const themeMenuRef = useRef<HTMLDivElement>(null);
-
-  const toggleThemeMenu = () => {
-    if (!isThemeMenuOpen && themeMenuRef.current) {
-      const rect = themeMenuRef.current.getBoundingClientRect();
-      setThemeMenuPos({
-        top: rect.bottom + 6,
-        left: Math.max(8, Math.min(rect.left, window.innerWidth - 180)),
-      });
-    }
-    setIsThemeMenuOpen((prev) => !prev);
-  };
-
-  useEffect(() => {
-    if (!isThemeMenuOpen) return;
-    const updatePos = () => {
-      if (themeMenuRef.current) {
-        const rect = themeMenuRef.current.getBoundingClientRect();
-        setThemeMenuPos({
-          top: rect.bottom + 6,
-          left: Math.max(8, Math.min(rect.left, window.innerWidth - 180)),
-        });
-      }
-    };
-    updatePos();
-    window.addEventListener('resize', updatePos);
-    window.addEventListener('scroll', updatePos, true);
-    return () => {
-      window.removeEventListener('resize', updatePos);
-      window.removeEventListener('scroll', updatePos, true);
-    };
-  }, [isThemeMenuOpen]);
-
-  useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
-      if (themeMenuRef.current && !themeMenuRef.current.contains(e.target as Node)) {
-        setIsThemeMenuOpen(false);
-      }
-    };
-    if (isThemeMenuOpen) {
-      document.addEventListener('mousedown', handleClickOutside);
-    }
-    return () => {
-      document.removeEventListener('mousedown', handleClickOutside);
-    };
-  }, [isThemeMenuOpen]);
 
   const effectiveNow = useMemo(() => new Date(), [currentDateKey]);
   const { boardIssues, backlogIssues } = useMemo(
@@ -300,136 +244,6 @@ export function Header({ canInstall = false, onInstall }: HeaderProps) {
         >
           <Settings className="w-4 h-4" />
         </a>
-
-        {/* Dark/Light/Kiosk Theme Switcher: Dropdown on Mobile */}
-        <div className="sm:hidden relative shrink-0" ref={themeMenuRef}>
-          <button
-            type="button"
-            onClick={toggleThemeMenu}
-            className="flex items-center gap-1 px-2 py-1 rounded-lg border border-[var(--jira-border)] bg-[var(--jira-surface)] text-[var(--jira-text-secondary)] hover:text-[var(--jira-text-primary)] min-h-[32px] cursor-pointer"
-            title={t('header.themeSelection')}
-            aria-label={t('header.themeSelection')}
-            aria-expanded={isThemeMenuOpen}
-          >
-            {theme === 'dark' && <Moon className="w-3.5 h-3.5" />}
-            {theme === 'light' && <Sun className="w-3.5 h-3.5" />}
-            {theme === 'kiosk' && <Tv className="w-3.5 h-3.5" />}
-            <ChevronDown className={`w-3 h-3 transition-transform ${isThemeMenuOpen ? 'rotate-180' : ''}`} />
-          </button>
-
-          {isThemeMenuOpen && (
-            <div
-              role="listbox"
-              aria-label={t('header.selectTheme')}
-              style={
-                themeMenuPos && themeMenuPos.top > 0
-                  ? { top: `${themeMenuPos.top}px`, left: `${themeMenuPos.left}px` }
-                  : undefined
-              }
-              className={`z-50 min-w-[170px] bg-[var(--jira-surface)] border border-[var(--jira-border)] rounded-xl shadow-2xl py-1 overflow-hidden animate-in fade-in zoom-in-95 duration-100 ${
-                themeMenuPos && themeMenuPos.top > 0 ? 'fixed' : 'absolute left-0 top-full mt-1.5'
-              }`}
-            >
-              <button
-                role="option"
-                aria-selected={theme === 'dark'}
-                onClick={() => {
-                  setTheme('dark');
-                  setIsThemeMenuOpen(false);
-                }}
-                className={`w-full flex items-center justify-between gap-2 px-3 py-2 text-xs transition-colors cursor-pointer ${
-                  theme === 'dark'
-                    ? 'bg-[var(--jira-primary)]/15 text-[var(--jira-primary)] font-semibold'
-                    : 'text-[var(--jira-text-primary)] hover:bg-[var(--jira-surface-hover)]'
-                }`}
-              >
-                <div className="flex items-center gap-2">
-                  <Moon className="w-3.5 h-3.5" />
-                  <span>{t('header.themeDark')}</span>
-                </div>
-                {theme === 'dark' && <Check className="w-3.5 h-3.5 text-[var(--jira-primary)]" />}
-              </button>
-              <button
-                role="option"
-                aria-selected={theme === 'light'}
-                onClick={() => {
-                  setTheme('light');
-                  setIsThemeMenuOpen(false);
-                }}
-                className={`w-full flex items-center justify-between gap-2 px-3 py-2 text-xs transition-colors cursor-pointer ${
-                  theme === 'light'
-                    ? 'bg-[var(--jira-primary)]/15 text-[var(--jira-primary)] font-semibold'
-                    : 'text-[var(--jira-text-primary)] hover:bg-[var(--jira-surface-hover)]'
-                }`}
-              >
-                <div className="flex items-center gap-2">
-                  <Sun className="w-3.5 h-3.5" />
-                  <span>{t('header.themeLight')}</span>
-                </div>
-                {theme === 'light' && <Check className="w-3.5 h-3.5 text-[var(--jira-primary)]" />}
-              </button>
-              <button
-                role="option"
-                aria-selected={theme === 'kiosk'}
-                onClick={() => {
-                  setTheme('kiosk');
-                  setIsThemeMenuOpen(false);
-                }}
-                className={`w-full flex items-center justify-between gap-2 px-3 py-2 text-xs transition-colors cursor-pointer ${
-                  theme === 'kiosk'
-                    ? 'bg-[var(--jira-primary)]/15 text-[var(--jira-primary)] font-semibold'
-                    : 'text-[var(--jira-text-primary)] hover:bg-[var(--jira-surface-hover)]'
-                }`}
-              >
-                <div className="flex items-center gap-2">
-                  <Tv className="w-3.5 h-3.5" />
-                  <span>{t('header.themeKiosk')}</span>
-                </div>
-                {theme === 'kiosk' && <Check className="w-3.5 h-3.5 text-[var(--jira-primary)]" />}
-              </button>
-            </div>
-          )}
-        </div>
-
-        {/* Desktop Theme Control */}
-        <div className="hidden sm:flex items-center p-0.5 sm:p-1 rounded-lg border border-[var(--jira-border)] bg-[var(--jira-surface)] shrink-0">
-          <button
-            onClick={() => setTheme('dark')}
-            className={`p-1 sm:p-1.5 rounded-md text-xs transition-colors min-w-[28px] sm:min-w-[32px] min-h-[28px] sm:min-h-[32px] flex items-center justify-center cursor-pointer ${
-              theme === 'dark'
-                ? 'bg-[var(--jira-primary)] text-white shadow-xs font-semibold'
-                : 'text-[var(--jira-text-secondary)] hover:text-[var(--jira-text-primary)]'
-            }`}
-            title={t('header.themeDark')}
-            aria-label={t('header.themeDark')}
-          >
-            <Moon className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-          </button>
-          <button
-            onClick={() => setTheme('light')}
-            className={`p-1 sm:p-1.5 rounded-md text-xs transition-colors min-w-[28px] sm:min-w-[32px] min-h-[28px] sm:min-h-[32px] flex items-center justify-center cursor-pointer ${
-              theme === 'light'
-                ? 'bg-[var(--jira-primary)] text-white shadow-xs font-semibold'
-                : 'text-[var(--jira-text-secondary)] hover:text-[var(--jira-text-primary)]'
-            }`}
-            title={t('header.themeLight')}
-            aria-label={t('header.themeLight')}
-          >
-            <Sun className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-          </button>
-          <button
-            onClick={() => setTheme('kiosk')}
-            className={`p-1 sm:p-1.5 rounded-md text-xs transition-colors min-w-[28px] sm:min-w-[32px] min-h-[28px] sm:min-h-[32px] flex items-center justify-center cursor-pointer ${
-              theme === 'kiosk'
-                ? 'bg-[var(--jira-primary)] text-white shadow-xs font-semibold'
-                : 'text-[var(--jira-text-secondary)] hover:text-[var(--jira-text-primary)]'
-            }`}
-            title={t('header.themeKioskTitle')}
-            aria-label={t('header.themeKiosk')}
-          >
-            <Tv className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-          </button>
-        </div>
       </div>
 
       {/* Right side stuck to top right corner (like search) */}

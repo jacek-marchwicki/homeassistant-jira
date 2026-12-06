@@ -1120,6 +1120,46 @@ test.describe('Full-Stack Dashboard Integration (Frontend <-> FastAPI <-> Fake J
     await expect(page.getByRole('heading', { name: 'Ustawienia', level: 1 })).toBeVisible();
     await expect(page.locator('html')).toHaveAttribute('lang', 'pl');
   });
+
+  test('24. Theme switcher lives in Settings tab, is absent from header, and persists across reload', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.locator('h1')).toHaveText('Engineering Sprint Board');
+
+    // 1. Header must NOT contain theme switcher controls
+    await expect(page.locator('header button[aria-label="Theme Selection"]')).toHaveCount(0);
+    await expect(page.locator('header button[aria-label="Dark Mode"]')).toHaveCount(0);
+    await expect(page.locator('header button[aria-label="Light Mode"]')).toHaveCount(0);
+    await expect(page.locator('header button[aria-label="Kiosk Mode"]')).toHaveCount(0);
+
+    // 2. Open Settings and verify Theme selector defaults to Dark
+    await page.locator('header [aria-label="Settings"]').click();
+    await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeVisible();
+    await expect(page.getByTestId('theme-selector')).toBeVisible();
+    await expect(page.getByTestId('theme-option-dark')).toHaveAttribute('aria-checked', 'true');
+
+    // 3. Switch to Light Mode and verify it persists after returning to board & reloading
+    await page.getByTestId('theme-option-light').click();
+    await expect(page.getByTestId('theme-option-light')).toHaveAttribute('aria-checked', 'true');
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+
+    await page.locator('[aria-label="Back to board"]').click();
+    await expect(page.locator('h1')).toHaveText('Engineering Sprint Board');
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+
+    await page.reload();
+    await expect(page.locator('h1')).toHaveText('Engineering Sprint Board');
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+
+    // 4. Switch to Kiosk Mode and back to Dark Mode via Settings
+    await page.locator('header [aria-label="Settings"]').click();
+    await page.getByTestId('theme-option-kiosk').click();
+    await expect(page.getByTestId('theme-option-kiosk')).toHaveAttribute('aria-checked', 'true');
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'kiosk');
+
+    await page.getByTestId('theme-option-dark').click();
+    await expect(page.getByTestId('theme-option-dark')).toHaveAttribute('aria-checked', 'true');
+    await expect(page.locator('html')).not.toHaveAttribute('data-theme', /.+/);
+  });
 });
 
 

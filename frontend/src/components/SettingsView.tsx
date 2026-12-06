@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, Shuffle, Sparkles, Volume2, VolumeX } from 'lucide-react';
+import { ArrowLeft, Moon, Shuffle, Sparkles, Sun, Tv, Volume2, VolumeX } from 'lucide-react';
 import { useBoardStore } from '../store/boardStore.ts';
 import { AssigneeAvatar } from './AssigneeAvatar.tsx';
 import { CartoonVictoryMascot } from './CartoonVictoryMascot.tsx';
@@ -9,11 +9,12 @@ import { getApiUrl } from '../utils/paths.ts';
 import { APP_VERSION } from '../utils/version.ts';
 import { buildHref, shouldHandleNavigation } from '../utils/navigation.ts';
 import { LanguagePreference, useTranslation } from '../i18n/index.ts';
+import type { ThemeMode } from '../tokens/themeBridge.ts';
 
 /**
- * Dedicated full-screen Settings page. Lets the user configure per-device language,
- * mark each account as "Parent" (default) or "Child", inspect AI image status,
- * and view app/backend version info.
+ * Dedicated full-screen Settings page. Lets the user configure per-device language
+ * and color theme, mark each account as "Parent" (default) or "Child", inspect AI
+ * image status, and view app/backend version info.
  */
 export function SettingsView() {
   const {
@@ -22,6 +23,8 @@ export function SettingsView() {
     currentUser,
     accountTypes,
     setAccountType,
+    theme,
+    setTheme,
     celebrationSoundEnabled,
     setCelebrationSoundEnabled,
     celebrationMascot,
@@ -43,6 +46,15 @@ export function SettingsView() {
     { value: 'en', label: t('language.en') },
     { value: 'pl', label: t('language.pl') },
   ];
+
+  const themeOptions: { value: ThemeMode; label: string; title: string; icon: typeof Moon }[] = [
+    { value: 'dark', label: t('settings.themeDark'), title: t('settings.themeDarkTitle'), icon: Moon },
+    { value: 'light', label: t('settings.themeLight'), title: t('settings.themeLightTitle'), icon: Sun },
+    { value: 'kiosk', label: t('settings.themeKiosk'), title: t('settings.themeKioskTitle'), icon: Tv },
+  ];
+
+  const activeThemeTitle =
+    themeOptions.find((opt) => opt.value === theme)?.title ?? t('settings.themeDarkTitle');
 
   const accountTypeOptions: { value: AccountType; label: string }[] = [
     { value: 'parent', label: t('settings.accountTypeParent') },
@@ -145,6 +157,56 @@ export function SettingsView() {
                 {opt.label}
               </button>
             ))}
+          </div>
+        </div>
+      </section>
+
+      <section className="mt-6 pt-6 border-t border-[var(--jira-border)]" aria-labelledby="settings-theme-heading">
+        <h2
+          id="settings-theme-heading"
+          className="text-sm font-semibold text-[var(--jira-text-primary)]"
+        >
+          {t('settings.themeHeading')}
+        </h2>
+        <p className="text-xs text-[var(--jira-text-secondary)] mt-1">
+          {t('settings.themeDescription')}
+        </p>
+
+        <div className="mt-3 p-3 rounded-xl border border-[var(--jira-border)] bg-[var(--jira-surface)] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-xs text-[var(--jira-text-secondary)]">
+              {activeThemeTitle}
+            </p>
+          </div>
+          <div
+            role="radiogroup"
+            aria-label={t('settings.themeGroupAria')}
+            data-testid="theme-selector"
+            className="flex w-full sm:w-auto shrink-0 rounded-lg border border-[var(--jira-border)] overflow-hidden"
+          >
+            {themeOptions.map((opt) => {
+              const Icon = opt.icon;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  role="radio"
+                  data-testid={`theme-option-${opt.value}`}
+                  aria-checked={theme === opt.value}
+                  aria-label={opt.title}
+                  title={opt.title}
+                  onClick={() => setTheme(opt.value)}
+                  className={`flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 min-h-[44px] min-w-[44px] px-3 text-xs font-medium cursor-pointer transition-colors ${
+                    theme === opt.value
+                      ? 'bg-[var(--jira-primary)] text-white font-semibold'
+                      : 'text-[var(--jira-text-secondary)] hover:text-[var(--jira-text-primary)]'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5 shrink-0" />
+                  <span>{opt.label}</span>
+                </button>
+              );
+            })}
           </div>
         </div>
       </section>

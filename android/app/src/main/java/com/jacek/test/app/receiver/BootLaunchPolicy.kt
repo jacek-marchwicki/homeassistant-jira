@@ -88,13 +88,18 @@ object BootLaunchPolicy {
             )
         }
 
-        // During Direct Boot (before first unlock), credential-encrypted storage and WebView
-        // profile data are unavailable. Defer safely until Android delivers ACTION_BOOT_COMPLETED
-        // immediately after the user unlocks.
-        if (input.action == ACTION_LOCKED_BOOT_COMPLETED && !input.isUserUnlocked) {
+        // ACTION_LOCKED_BOOT_COMPLETED fires during Direct Boot (when CE storage and WebView
+        // profiles are unavailable) and also immediately precedes ACTION_BOOT_COMPLETED on
+        // devices without a lockscreen. Defer startup to ACTION_BOOT_COMPLETED so WebView is
+        // guaranteed ready and launch never runs twice back-to-back.
+        if (input.action == ACTION_LOCKED_BOOT_COMPLETED) {
             return BootLaunchDecision(
                 deferredUntilUnlock = true,
-                reason = "Device is in Direct Boot (user locked); deferring launch until BOOT_COMPLETED"
+                reason = if (input.isUserUnlocked) {
+                    "Deferring LOCKED_BOOT_COMPLETED to subsequent BOOT_COMPLETED to avoid duplicate launch"
+                } else {
+                    "Device is in Direct Boot (user locked); deferring launch until BOOT_COMPLETED"
+                }
             )
         }
 

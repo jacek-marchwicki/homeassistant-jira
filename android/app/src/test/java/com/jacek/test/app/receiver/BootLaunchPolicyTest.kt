@@ -258,7 +258,7 @@ class BootLaunchPolicyTest {
     }
 
     @Test
-    fun decide_onLockedBootWhenAlreadyUnlocked_launchesNormally() {
+    fun decide_onLockedBootWhenAlreadyUnlocked_defersToBootCompletedToAvoidDuplicateLaunch() {
         val decision = BootLaunchPolicy.decide(
             BootLaunchInput(
                 action = BootLaunchPolicy.ACTION_LOCKED_BOOT_COMPLETED,
@@ -271,9 +271,10 @@ class BootLaunchPolicyTest {
             )
         )
 
-        assertTrue(decision.startService)
-        assertTrue(decision.launchKioskActivity)
-        assertFalse(decision.deferredUntilUnlock)
+        assertFalse(decision.shouldTakeAction)
+        assertFalse(decision.startService)
+        assertFalse(decision.launchKioskActivity)
+        assertTrue(decision.deferredUntilUnlock)
     }
 
     @Test

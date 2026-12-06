@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.13.0
+
+- Added 12 animated cartoon mascots for completed daily task boards (animated with tap-to-hop sparkle for children; static for parents) (HOME-15784)
+- Added zero-collision grand celebration overlay when a child completes their final daily task (Undo-safe and offline-safe)
+- Added per-device Celebrations settings with segmented Off/On sound selector and character picker (defaulting to daily Random rotation)
+
 ## 0.12.1
 
 - feat(backend): link recreated recurring tasks with clones and is cloned by references (HOME-15717)

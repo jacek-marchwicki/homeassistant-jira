@@ -11,6 +11,7 @@ import {
   Eye,
   Pencil,
 } from 'lucide-react';
+import { t as translateImperative, useTranslation } from '../i18n/index.ts';
 
 interface RichTextEditorProps {
   id?: string;
@@ -30,7 +31,7 @@ export function renderRichText(markdown: string): React.ReactNode {
   if (!markdown || !markdown.trim()) {
     return (
       <span className="text-[var(--jira-text-muted)] italic text-xs">
-        No description provided.
+        {translateImperative('editor.emptyPreview')}
       </span>
     );
   }
@@ -296,12 +297,14 @@ export function RichTextEditor({
   id,
   value,
   onChange,
-  placeholder = 'Add details, formatted text, or markdown...',
+  placeholder,
   rows = 3,
   disabled = false,
   className = '',
   defaultTab = 'write',
 }: RichTextEditorProps) {
+  const { t } = useTranslation();
+  const resolvedPlaceholder = placeholder ?? t('editor.defaultPlaceholder');
   const generatedId = useId();
   const editorId = id || generatedId;
   const [activeTab, setActiveTab] = useState<'write' | 'preview'>(defaultTab);
@@ -336,10 +339,10 @@ export function RichTextEditor({
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') {
       e.preventDefault();
-      applyFormatting('**', '**', 'bold text');
+      applyFormatting('**', '**', t('editor.boldSample'));
     } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'i') {
       e.preventDefault();
-      applyFormatting('*', '*', 'italic text');
+      applyFormatting('*', '*', t('editor.italicSample'));
     }
   };
 
@@ -360,10 +363,10 @@ export function RichTextEditor({
                 ? 'bg-[var(--jira-surface)] text-[var(--jira-primary)] shadow-2xs border border-[var(--jira-border)]'
                 : 'text-[var(--jira-text-muted)] hover:text-[var(--jira-text-primary)]'
             }`}
-            aria-label="Write tab"
+            aria-label={t('editor.writeTabAria')}
           >
             <Pencil className="w-3 h-3" />
-            <span>Write</span>
+            <span>{t('editor.writeTab')}</span>
           </button>
           <button
             type="button"
@@ -373,10 +376,10 @@ export function RichTextEditor({
                 ? 'bg-[var(--jira-surface)] text-[var(--jira-primary)] shadow-2xs border border-[var(--jira-border)]'
                 : 'text-[var(--jira-text-muted)] hover:text-[var(--jira-text-primary)]'
             }`}
-            aria-label="Preview tab"
+            aria-label={t('editor.previewTabAria')}
           >
             <Eye className="w-3 h-3" />
-            <span>Preview</span>
+            <span>{t('editor.previewTab')}</span>
           </button>
         </div>
 
@@ -385,81 +388,81 @@ export function RichTextEditor({
           <div className="flex items-center gap-0.5 text-[var(--jira-text-muted)]">
             <button
               type="button"
-              onClick={() => applyFormatting('**', '**', 'bold text')}
+              onClick={() => applyFormatting('**', '**', t('editor.boldSample'))}
               disabled={disabled}
               className="p-1 rounded hover:bg-[var(--jira-surface-hover)] hover:text-[var(--jira-text-primary)] transition-colors cursor-pointer disabled:opacity-40"
-              title="Bold (Ctrl+B)"
-              aria-label="Format Bold"
+              title={t('editor.boldTitle')}
+              aria-label={t('editor.boldAria')}
             >
               <Bold className="w-3.5 h-3.5" />
             </button>
             <button
               type="button"
-              onClick={() => applyFormatting('*', '*', 'italic text')}
+              onClick={() => applyFormatting('*', '*', t('editor.italicSample'))}
               disabled={disabled}
               className="p-1 rounded hover:bg-[var(--jira-surface-hover)] hover:text-[var(--jira-text-primary)] transition-colors cursor-pointer disabled:opacity-40"
-              title="Italic (Ctrl+I)"
-              aria-label="Format Italic"
+              title={t('editor.italicTitle')}
+              aria-label={t('editor.italicAria')}
             >
               <Italic className="w-3.5 h-3.5" />
             </button>
             <button
               type="button"
-              onClick={() => applyFormatting('### ', '', 'Heading')}
+              onClick={() => applyFormatting('### ', '', t('editor.headingSample'))}
               disabled={disabled}
               className="p-1 rounded hover:bg-[var(--jira-surface-hover)] hover:text-[var(--jira-text-primary)] transition-colors cursor-pointer disabled:opacity-40"
-              title="Heading 3"
-              aria-label="Format Heading"
+              title={t('editor.headingTitle')}
+              aria-label={t('editor.headingAria')}
             >
               <Heading className="w-3.5 h-3.5" />
             </button>
             <button
               type="button"
-              onClick={() => applyFormatting('- ', '', 'list item')}
+              onClick={() => applyFormatting('- ', '', t('editor.bulletListSample'))}
               disabled={disabled}
               className="p-1 rounded hover:bg-[var(--jira-surface-hover)] hover:text-[var(--jira-text-primary)] transition-colors cursor-pointer disabled:opacity-40"
-              title="Bulleted List"
-              aria-label="Format Bullet List"
+              title={t('editor.bulletListTitle')}
+              aria-label={t('editor.bulletListAria')}
             >
               <List className="w-3.5 h-3.5" />
             </button>
             <button
               type="button"
-              onClick={() => applyFormatting('1. ', '', 'numbered item')}
+              onClick={() => applyFormatting('1. ', '', t('editor.numberedListSample'))}
               disabled={disabled}
               className="p-1 rounded hover:bg-[var(--jira-surface-hover)] hover:text-[var(--jira-text-primary)] transition-colors cursor-pointer disabled:opacity-40"
-              title="Numbered List"
-              aria-label="Format Numbered List"
+              title={t('editor.numberedListTitle')}
+              aria-label={t('editor.numberedListAria')}
             >
               <ListOrdered className="w-3.5 h-3.5" />
             </button>
             <button
               type="button"
-              onClick={() => applyFormatting('`', '`', 'code')}
+              onClick={() => applyFormatting('`', '`', t('editor.codeSample'))}
               disabled={disabled}
               className="p-1 rounded hover:bg-[var(--jira-surface-hover)] hover:text-[var(--jira-text-primary)] transition-colors cursor-pointer disabled:opacity-40"
-              title="Code Snippet"
-              aria-label="Format Code"
+              title={t('editor.codeTitle')}
+              aria-label={t('editor.codeAria')}
             >
               <Code className="w-3.5 h-3.5" />
             </button>
             <button
               type="button"
-              onClick={() => applyFormatting('> ', '', 'quote')}
+              onClick={() => applyFormatting('> ', '', t('editor.quoteSample'))}
               disabled={disabled}
               className="p-1 rounded hover:bg-[var(--jira-surface-hover)] hover:text-[var(--jira-text-primary)] transition-colors cursor-pointer disabled:opacity-40"
-              title="Quote"
-              aria-label="Format Quote"
+              title={t('editor.quoteTitle')}
+              aria-label={t('editor.quoteAria')}
             >
               <Quote className="w-3.5 h-3.5" />
             </button>
             <button
               type="button"
-              onClick={() => applyFormatting('[', '](https://example.com)', 'link text')}
+              onClick={() => applyFormatting('[', '](https://example.com)', t('editor.linkSample'))}
               disabled={disabled}
               className="p-1 rounded hover:bg-[var(--jira-surface-hover)] hover:text-[var(--jira-text-primary)] transition-colors cursor-pointer disabled:opacity-40"
-              title="Link"
-              aria-label="Format Link"
+              title={t('editor.linkTitle')}
+              aria-label={t('editor.linkAria')}
             >
               <LinkIcon className="w-3.5 h-3.5" />
             </button>
@@ -475,7 +478,7 @@ export function RichTextEditor({
           value={value}
           onChange={(e) => onChange(e.target.value)}
           onKeyDown={handleKeyDown}
-          placeholder={placeholder}
+          placeholder={resolvedPlaceholder}
           rows={rows}
           disabled={disabled}
           className="w-full px-3 py-2 text-sm bg-transparent text-[var(--jira-text-primary)] placeholder-[var(--jira-text-muted)] focus:outline-none resize-y min-h-[80px]"

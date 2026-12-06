@@ -11,6 +11,7 @@ import { StatusSelect } from './StatusSelect.tsx';
 import { RichTextEditor } from './RichTextEditor.tsx';
 import { DatePicker } from './DatePicker.tsx';
 import { useMobileViewport, getMobileModalStyles } from '../utils/useMobileViewport.ts';
+import { useTranslation } from '../i18n/index.ts';
 
 interface CreateIssueModalProps {
   isOpen: boolean;
@@ -26,6 +27,7 @@ export function CreateIssueModal({
   defaultStatusCategory,
 }: CreateIssueModalProps) {
   const { columns, createIssueOptimistic, createInitialValues, boardId } = useBoardStore();
+  const { t } = useTranslation();
 
   const [summary, setSummary] = useState('');
   const [description, setDescription] = useState('');
@@ -112,7 +114,7 @@ export function CreateIssueModal({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!summary.trim()) {
-      setValidationError('Summary is required.');
+      setValidationError(t('modal.summaryRequired'));
       return;
     }
 
@@ -166,8 +168,8 @@ export function CreateIssueModal({
                 type="button"
                 onClick={onClose}
                 className="w-8 h-8 flex items-center justify-center rounded-full bg-red-500/20 text-red-600 dark:text-red-400 hover:bg-red-500/30 hover:text-red-700 dark:hover:text-red-300 transition-colors cursor-pointer shrink-0"
-                aria-label="Cancel changes"
-                title="Cancel changes"
+                aria-label={t('modal.cancelChanges')}
+                title={t('modal.cancelChanges')}
               >
                 <X className="w-5 h-5" />
               </button>
@@ -177,15 +179,15 @@ export function CreateIssueModal({
                 type="button"
                 onClick={onClose}
                 className="w-8 h-8 flex items-center justify-center rounded-md text-[var(--jira-text-muted)] hover:text-[var(--jira-text-primary)] hover:bg-[var(--jira-surface-hover)] transition-colors cursor-pointer shrink-0"
-                aria-label="Close create dialog"
-                title="Close"
+                aria-label={t('modal.closeCreate')}
+                title={t('common.close')}
               >
                 <ArrowLeft className="w-5 h-5" />
               </button>
             )}
             <IssueTypeIcon type={issueType} className="w-5 h-5 shrink-0" />
             <h2 id="create-issue-title" className="text-lg font-bold text-[var(--jira-text-primary)] truncate">
-              Create Issue
+              {t('modal.createTitle')}
             </h2>
           </div>
 
@@ -197,7 +199,7 @@ export function CreateIssueModal({
               className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-[var(--jira-primary)] text-white hover:bg-[var(--jira-primary-hover)] transition-colors shadow-xs cursor-pointer"
             >
               <Plus className="w-4 h-4" />
-              <span>Create</span>
+              <span>{t('common.create')}</span>
             </button>
           </div>
         </div>
@@ -223,7 +225,7 @@ export function CreateIssueModal({
               htmlFor="create-summary"
               className="block text-xs font-semibold text-[var(--jira-text-secondary)] mb-1"
             >
-              Summary <span className="text-red-400">*</span>
+              {t('common.summary')} <span className="text-red-400">*</span>
             </label>
             <input
               id="create-summary"
@@ -231,7 +233,7 @@ export function CreateIssueModal({
               value={summary}
               onChange={(e) => setSummary(e.target.value)}
               className="w-full h-10 px-3 text-sm rounded-lg bg-[var(--jira-canvas)] border border-[var(--jira-border)] text-[var(--jira-text-primary)] focus:outline-none focus:border-[var(--jira-primary)]"
-              placeholder="What needs to be done?"
+              placeholder={t('modal.summaryPlaceholder')}
               autoFocus
             />
           </div>
@@ -242,13 +244,13 @@ export function CreateIssueModal({
               htmlFor="create-description"
               className="block text-xs font-semibold text-[var(--jira-text-secondary)] mb-1"
             >
-              Description
+              {t('common.description')}
             </label>
             <RichTextEditor
               id="create-description"
               value={description}
               onChange={setDescription}
-              placeholder="Add more details, rich text formatting, or markdown..."
+              placeholder={t('modal.descriptionPlaceholderCreate')}
               rows={3}
             />
           </div>
@@ -259,7 +261,7 @@ export function CreateIssueModal({
               htmlFor="create-assignee"
               className="block text-xs font-semibold text-[var(--jira-text-secondary)] mb-1"
             >
-              Assignee
+              {t('common.assignee')}
             </label>
             <AssigneeSelect
               id="create-assignee"
@@ -279,7 +281,7 @@ export function CreateIssueModal({
                 htmlFor="create-status"
                 className="block text-xs font-semibold text-[var(--jira-text-secondary)] mb-1"
               >
-                Status
+                {t('common.status')}
               </label>
               <StatusSelect
                 id="create-status"
@@ -295,7 +297,7 @@ export function CreateIssueModal({
                 htmlFor="create-priority"
                 className="block text-xs font-semibold text-[var(--jira-text-secondary)] mb-1"
               >
-                Priority
+                {t('common.priority')}
               </label>
               <PrioritySelect
                 id="create-priority"
@@ -312,7 +314,7 @@ export function CreateIssueModal({
                 htmlFor="create-start-date"
                 className="block text-xs font-semibold text-[var(--jira-text-secondary)] mb-1"
               >
-                Start Date
+                {t('common.startDate')}
               </label>
               <DatePicker
                 id="create-start-date"
@@ -326,7 +328,7 @@ export function CreateIssueModal({
                 htmlFor="create-due-date"
                 className="block text-xs font-semibold text-[var(--jira-text-secondary)] mb-1"
               >
-                Due Date
+                {t('common.dueDate')}
               </label>
               <DatePicker
                 id="create-due-date"
@@ -342,25 +344,25 @@ export function CreateIssueModal({
               htmlFor="create-recreate-after"
               className="block text-xs font-semibold text-[var(--jira-text-secondary)] mb-1"
             >
-              Recreate after
+              {t('common.recreateAfter')}
             </label>
             <input
               id="create-recreate-after"
               type="text"
               value={recreateAfter}
               onChange={(e) => setRecreateAfter(e.target.value)}
-              placeholder="e.g. 1d, 1w, 1y, 2y!"
+              placeholder={t('modal.recreatePlaceholder')}
               className="w-full h-10 px-3 text-sm rounded-lg bg-[var(--jira-canvas)] border border-[var(--jira-border)] text-[var(--jira-text-primary)] focus:outline-none focus:border-[var(--jira-primary)]"
             />
             <div className="mt-1 flex items-center flex-wrap gap-1.5 text-2xs text-[var(--jira-text-muted)]">
-              <span>Hint: e.g.</span>
+              <span>{t('modal.recreateHint')}</span>
               {(['1d', '1w', '1y', '2y!'] as const).map((val) => (
                 <button
                   key={val}
                   type="button"
                   onClick={() => setRecreateAfter(val)}
                   className="px-1.5 py-0.5 rounded bg-[var(--jira-canvas)] border border-[var(--jira-border)] text-[var(--jira-text-secondary)] hover:text-[var(--jira-primary)] hover:border-[var(--jira-primary)]/50 transition-colors font-mono cursor-pointer"
-                  title={`Set recreate after to ${val}`}
+                  title={t('modal.recreateSetTitle', { value: val })}
                 >
                   {val}
                 </button>
@@ -374,7 +376,7 @@ export function CreateIssueModal({
               htmlFor="create-type"
               className="block text-xs font-semibold text-[var(--jira-text-secondary)] mb-1"
             >
-              Issue Type
+              {t('common.issueType')}
             </label>
             <IssueTypeSelect
               id="create-type"

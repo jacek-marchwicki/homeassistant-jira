@@ -2,6 +2,129 @@
 <resources>
     <string name="app_name">TestApp Integrator</string>
 
+    <!-- Main Configuration Screen (Polish) -->
+    <string name="config_title">Konfiguracja kiosku</string>
+
+    <!-- System Permissions (Polish) -->
+    <string name="section_permissions_title">Uprawnienia systemowe</string>
+    <string name="permission_overlay_title">Wyświetlanie nad innymi aplikacjami</string>
+    <string name="permission_overlay_granted">Przyznano (wymagane do uruchamiania na ekranie blokady)</string>
+    <string name="permission_overlay_missing">Brak (wymagane do uruchamiania z tła)</string>
+    <string name="permission_grant_button">Przyznaj</string>
+    <string name="permission_granted_cd">Przyznano</string>
+    <string name="permission_notifications_title">Powiadomienia</string>
+    <string name="permission_notifications_granted">Przyznano</string>
+    <string name="permission_notifications_missing">Brak (wymagane dla usługi działającej w tle)</string>
+    <string name="permission_allow_button">Zezwól</string>
+
+    <!-- Lockscreen Kiosk Service (Polish) -->
+    <string name="service_card_title">Usługa kiosku na ekranie blokady</string>
+    <string name="service_status_running">Działa (uruchamia kiosk po wygaszeniu/włączeniu ekranu)</string>
+    <string name="service_status_stopped">Zatrzymana</string>
+
+    <!-- Auto-Start After Reboot Strings (Polish) -->
+    <string name="setting_auto_start_boot_title">Uruchom automatycznie po restarcie</string>
+    <string name="setting_auto_start_boot_desc_ready">Automatycznie uruchamia Kiosk i przywraca usługę monitorowania po restarcie urządzenia</string>
+    <string name="setting_auto_start_boot_desc_no_overlay">Przyznaj powyżej uprawnienie wyświetlania nad innymi aplikacjami, aby uruchamiać automatycznie (w przeciwnym razie pokaże powiadomienie)</string>
+    <string name="setting_auto_start_boot_desc_disabled">Wyłączone — aplikacja nie uruchomi się automatycznie po restarcie urządzenia</string>
+
+    <string name="boot_notification_channel_name">Automatyczne uruchamianie po restarcie</string>
+    <string name="boot_notification_channel_desc">Powiadomienie zastępcze do otwarcia Home Tasks Manager po restarcie, gdy automatyczne uruchamianie jest zablokowane</string>
+    <string name="boot_notification_title">Home Tasks Manager gotowy</string>
+    <string name="boot_notification_text">Dotknij, aby otworzyć Kiosk. Przyznaj uprawnienie wyświetlania nad innymi aplikacjami, aby uruchamiać automatycznie po restarcie.</string>
+    <string name="boot_notification_action_open">Otwórz Kiosk</string>
+
+    <!-- URL Configuration (Polish) -->
+    <string name="section_url_title">Konfiguracja adresu URL kiosku</string>
+    <string name="url_field_label">Adres URL strony</string>
+    <string name="url_save_button">Zapisz URL</string>
+    <string name="url_quick_presets">Szybkie presety:</string>
+    <string name="url_preset_ha_local">HA Lokalny (http)</string>
+    <string name="url_preset_ha_demo">HA Demo (https)</string>
+
+    <!-- Webpage Zoom (Polish) -->
+    <string name="section_zoom_title">Powiększenie strony</string>
+
+    <!-- Allowed Webpages / Whitelist (Polish) -->
+    <string name="section_whitelist_title">Ogranicz dozwolone strony</string>
+    <string name="whitelist_desc_restricted">Można otwierać tylko dozwolone domeny</string>
+    <string name="whitelist_desc_unrestricted">Wszystkie strony są dozwolone</string>
+    <string name="whitelist_default_host">Domyślny host kiosku (%1$s) jest zawsze dozwolony.</string>
+    <string name="whitelist_add_domain_label">Dodaj dozwoloną domenę (np. auth.local)</string>
+    <string name="whitelist_add_button">Dodaj</string>
+    <string name="whitelist_additional_domains">Dodatkowe dozwolone domeny:</string>
+    <string name="whitelist_remove_cd">Usuń</string>
+
+    <!-- App Theme (Polish) -->
+    <string name="section_theme_title">Motyw aplikacji</string>
+    <string name="theme_desc_system">Domyślny systemowy (dopasowuje się do urządzenia)</string>
+    <string name="theme_desc_light">Wymuś jasny motyw</string>
+    <string name="theme_desc_dark">Wymuś ciemny motyw</string>
+    <string name="theme_option_system">System</string>
+    <string name="theme_option_light">Jasny</string>
+    <string name="theme_option_dark">Ciemny</string>
+
+    <!-- App Language (Polish) -->
+    <string name="setting_language_title">Język</string>
+    <string name="setting_language_system">Domyślny systemowy</string>
+    <string name="setting_language_system_with_value">Domyślny systemowy (%1$s)</string>
+    <string name="setting_language_english">English</string>
+    <string name="setting_language_polish">Polski</string>
+    <string name="setting_language_desc_os">Zarządzane w ustawieniach języka aplikacji w systemie Android</string>
+    <string name="setting_language_desc_in_app">Wybierz język aplikacji i tablicy zadań</string>
+    <string name="setting_language_change_button">Zmień</string>
+    <string name="setting_language_dialog_title">Wybierz język</string>
+
+    <!-- Kiosk Layout & Behavior (Polish) -->
+    <string name="section_behavior_title">Układ i zachowanie kiosku</string>
+    <string name="setting_status_bar_inset_title">Przekazuj margines paska stanu do strony</string>
+    <string name="setting_status_bar_inset_desc">Dodaje odstęp bezpiecznej strefy, aby treść nie chowała się pod paskiem stanu</string>
+    <string name="setting_keep_screen_on_title">Utrzymuj włączony ekran (Wake screen lock)</string>
+    <string name="setting_keep_screen_on_desc">Zapobiega wygaszaniu ekranu w trybie kiosku</string>
+    <string name="setting_keep_screen_on_unplugged_title">Wake screen lock przy odłączonej ładowarce</string>
+    <string name="setting_keep_screen_on_unplugged_desc_on">Ekran pozostaje włączony również po odłączeniu ładowarki</string>
+    <string name="setting_keep_screen_on_unplugged_desc_off">Ekran pozostaje włączony tylko przy podłączonej ładowarce</string>
+    <string name="setting_floating_exit_title">Pokaż pływający przycisk odblokowania</string>
+    <string name="setting_floating_exit_desc">Wyświetla ekranowy pasek Odblokuj / Odśwież</string>
+
+    <!-- WebView Storage & Cache (Polish) -->
+    <string name="section_web_storage_title">Pamięć i pamięć podręczna WebView</string>
+    <string name="storage_clear_cache_title">Wyczyść pamięć podręczną</string>
+    <string name="storage_clear_cache_desc">Usuwa zapisane w pamięci podręcznej strony, style, obrazy i pliki sieciowe</string>
+    <string name="storage_clear_cache_button">Wyczyść cache</string>
+    <string name="storage_clear_data_title">Wyczyść dane aplikacji webowej</string>
+    <string name="storage_clear_data_desc">Usuwa pliki cookie, pamięć lokalną, sesyjną, bazy danych i zapisane logowania</string>
+    <string name="storage_clear_data_button">Wyczyść dane</string>
+    <string name="dialog_clear_data_title">Wyczyścić wszystkie dane stron?</string>
+    <string name="dialog_clear_data_message">Spowoduje to usunięcie wszystkich plików cookie, pamięci lokalnej, baz danych i zapisanych sesji dla wszystkich stron w aplikacji. Zostaniesz wylogowany z aktywnych sesji (np. Home Assistant).</string>
+    <string name="action_cancel">Anuluj</string>
+
+    <!-- Main Action Buttons (Polish) -->
+    <string name="action_open_webpage_preview">Otwórz stronę (podgląd w aplikacji)</string>
+    <string name="action_launch_kiosk_directly">Uruchom Kiosk bezpośrednio</string>
+
+    <!-- Toasts (Polish) -->
+    <string name="toast_url_saved">Zapisano adres URL</string>
+    <string name="toast_web_cache_cleared">Wyczyszczono pamięć podręczną</string>
+    <string name="toast_web_app_data_cleared">Wyczyszczono dane aplikacji webowej (cookie i pamięć)</string>
+    <string name="toast_overlay_permission_required">Wymagane uprawnienie wyświetlania nad innymi aplikacjami</string>
+    <string name="toast_navigation_blocked_policy">Przejście do %1$s jest zablokowane przez politykę kiosku</string>
+    <string name="toast_navigation_blocked_preview">Zablokowano przejście do: %1$s</string>
+
+    <!-- Kiosk & Preview Controls (Polish) -->
+    <string name="kiosk_reload_cd">Odśwież</string>
+    <string name="kiosk_unlock">Odblokuj</string>
+    <string name="preview_default_title">Podgląd</string>
+    <string name="preview_back_cd">Powrót do konfiguracji</string>
+    <string name="preview_open_external_cd">Otwórz w zewnętrznej przeglądarce</string>
+
+    <!-- ScreenStateService Notification (Polish) -->
+    <string name="service_notification_channel_name">Usługa monitorowania kiosku</string>
+    <string name="service_notification_channel_desc">Utrzymuje monitorowanie ekranu blokady dla widoku kiosku</string>
+    <string name="service_notification_title">Monitor ekranu blokady kiosku</string>
+    <string name="service_notification_text">Aktywny kiosk: %1$s</string>
+    <string name="service_notification_action_open">Otwórz Kiosk</string>
+
     <!-- Error Screen Strings (Polish) -->
     <string name="error_no_internet_title">Brak połączenia z internetem</string>
     <string name="error_no_internet_desc">Sprawdź połączenie z siecią Wi-Fi lub komórkową urządzenia.</string>
@@ -25,23 +148,4 @@
     <string name="error_retrying">Odświeżanie…</string>
     <string name="error_auto_retry_countdown">Automatyczne odświeżenie za %1$d s</string>
     <string name="error_url_label">Adres: %1$s</string>
-
-    <!-- Auto-Start After Reboot Strings (Polish) -->
-    <string name="setting_auto_start_boot_title">Uruchom automatycznie po restarcie</string>
-    <string name="setting_auto_start_boot_desc_ready">Automatycznie uruchamia Kiosk i przywraca usługę monitorowania po restarcie urządzenia</string>
-    <string name="setting_auto_start_boot_desc_no_overlay">Przyznaj powyżej uprawnienie wyświetlania nad innymi aplikacjami, aby uruchamiać automatycznie (w przeciwnym razie pokaże powiadomienie)</string>
-    <string name="setting_auto_start_boot_desc_disabled">Wyłączone — aplikacja nie uruchomi się automatycznie po restarcie urządzenia</string>
-
-    <string name="boot_notification_channel_name">Automatyczne uruchamianie po restarcie</string>
-    <string name="boot_notification_channel_desc">Powiadomienie zastępcze do otwarcia Home Tasks Manager po restarcie, gdy automatyczne uruchamianie jest zablokowane</string>
-    <string name="boot_notification_title">Home Tasks Manager gotowy</string>
-    <string name="boot_notification_text">Dotknij, aby otworzyć Kiosk. Przyznaj uprawnienie wyświetlania nad innymi aplikacjami, aby uruchamiać automatycznie po restarcie.</string>
-    <string name="boot_notification_action_open">Otwórz Kiosk</string>
-
-    <!-- Keep Screen On / Wake Screen Lock Settings (Polish) -->
-    <string name="setting_keep_screen_on_title">Utrzymuj włączony ekran (Wake screen lock)</string>
-    <string name="setting_keep_screen_on_desc">Zapobiega wygaszaniu ekranu w trybie kiosku</string>
-    <string name="setting_keep_screen_on_unplugged_title">Wake screen lock przy odłączonej ładowarce</string>
-    <string name="setting_keep_screen_on_unplugged_desc_on">Ekran pozostaje włączony również po odłączeniu ładowarki</string>
-    <string name="setting_keep_screen_on_unplugged_desc_off">Ekran pozostaje włączony tylko przy podłączonej ładowarce</string>
 </resources>

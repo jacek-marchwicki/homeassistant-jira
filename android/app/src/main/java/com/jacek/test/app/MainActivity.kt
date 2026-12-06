@@ -9,7 +9,7 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.widget.Toast
-import androidx.activity.ComponentActivity
+import androidx.appcompat.app.AppCompatActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -25,6 +25,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
+import com.jacek.test.app.data.AppLocaleManager
 import com.jacek.test.app.data.KioskPreferences
 import com.jacek.test.app.data.ThemeMode
 import com.jacek.test.app.data.WebDataManager
@@ -34,7 +35,7 @@ import com.jacek.test.app.ui.MainConfigScreen
 import com.jacek.test.app.ui.WebPreviewScreen
 import com.jacek.test.app.ui.theme.TestAppTheme
 
-class MainActivity : ComponentActivity() {
+class MainActivity : AppCompatActivity() {
 
     private lateinit var preferences: KioskPreferences
 
@@ -51,6 +52,8 @@ class MainActivity : ComponentActivity() {
     private var keepScreenOnWhenUnplugged by mutableStateOf(KioskPreferences.DEFAULT_KEEP_SCREEN_ON_WHEN_UNPLUGGED)
     private var showFloatingExit by mutableStateOf(true)
     private var currentThemeMode by mutableStateOf(ThemeMode.SYSTEM)
+    private var selectedAppLanguageTag by mutableStateOf<String?>(null)
+    private var appLocaleTag by mutableStateOf(AppLocaleManager.LANG_EN)
 
     private var currentScreen by mutableStateOf<Screen>(Screen.Config)
 
@@ -80,6 +83,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val statusBarHeightDp = WindowInsets.statusBars.asPaddingValues().calculateTopPadding().value.toInt()
+            val systemLocaleIntent = AppLocaleManager.createSystemAppLocaleSettingsIntent(this)
 
             TestAppTheme(themeMode = currentThemeMode) {
                 Surface(
@@ -95,6 +99,9 @@ class MainActivity : ComponentActivity() {
                                 restrictUrls = restrictUrls,
                                 allowedDomains = allowedDomains,
                                 themeMode = currentThemeMode,
+                                selectedAppLanguageTag = selectedAppLanguageTag,
+                                effectiveLanguageTag = appLocaleTag,
+                                usesSystemLanguageSettings = systemLocaleIntent != null,
                                 hasOverlayPermission = hasOverlayPermission,
                                 hasNotificationPermission = hasNotificationPermission,
                                 isServiceRunning = isServiceRunning,
@@ -105,7 +112,7 @@ class MainActivity : ComponentActivity() {
                                 onSaveUrl = { newUrl ->
                                     preferences.kioskUrl = newUrl
                                     currentUrl = preferences.kioskUrl
-                                    Toast.makeText(this, "URL Saved", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(this, getString(R.string.toast_url_saved), Toast.LENGTH_SHORT).show()
                                 },
                                 onChangeZoom = { newZoom ->
                                     preferences.pageZoom = newZoom
@@ -115,6 +122,16 @@ class MainActivity : ComponentActivity() {
                                     preferences.themeMode = newMode
                                     currentThemeMode = newMode
                                     recreate()
+                                },
+                                onOpenSystemLanguageSettings = {
+                                    AppLocaleManager.createSystemAppLocaleSettingsIntent(this)?.let { intent ->
+                                        startActivity(intent)
+                                    }
+                                },
+                                onSelectAppLanguage = { tag ->
+                                    AppLocaleManager.setAppLanguageTag(tag)
+                                    selectedAppLanguageTag = AppLocaleManager.getSelectedAppLanguageTag()
+                                    appLocaleTag = AppLocaleManager.getEffectiveLanguageTag(this)
                                 },
                                 onToggleStatusBarPadding = { enabled ->
                                     preferences.injectStatusBarPadding = enabled
@@ -168,12 +185,20 @@ class MainActivity : ComponentActivity() {
                                 onLaunchKioskDirectly = { launchKioskDirectly() },
                                 onClearWebCache = {
                                     WebDataManager.clearWebCache(this@MainActivity) {
-                                        Toast.makeText(this@MainActivity, "Web cache cleared", Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(
+                                            this@MainActivity,
+                                            getString(R.string.toast_web_cache_cleared),
+                                            Toast.LENGTH_SHORT
+                                        ).show()
                                     }
                                 },
                                 onClearWebAppData = {
                                     WebDataManager.clearWebAppData(this@MainActivity) {
-                                        Toast.makeText(this@MainActivity, "Web app data (cookies & storage) cleared", Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(
+                                            this@MainActivity,
+                                            getString(R.string.toast_web_app_data_cleared),
+                                            Toast.LENGTH_SHORT
+                                        ).show()
                                     }
                                 }
                             )
@@ -185,6 +210,7 @@ class MainActivity : ComponentActivity() {
                                 injectStatusBarPadding = injectStatusBarPadding,
                                 statusBarHeightDp = statusBarHeightDp,
                                 themeMode = currentThemeMode,
+                                appLocaleTag = appLocaleTag,
                                 isUrlAllowed = { targetUrl -> preferences.isUrlAllowed(targetUrl) },
                                 onBack = { currentScreen = Screen.Config }
                             )
@@ -216,6 +242,8 @@ class MainActivity : ComponentActivity() {
         currentThemeMode = preferences.themeMode
         isServiceRunning = preferences.isServiceEnabled
         autoStartOnBoot = preferences.autoStartOnBoot
+        selectedAppLanguageTag = AppLocaleManager.getSelectedAppLanguageTag()
+        appLocaleTag = AppLocaleManager.getEffectiveLanguageTag(this)
     }
 
     private fun checkPermissions() {
@@ -246,7 +274,7 @@ class MainActivity : ComponentActivity() {
 
     private fun startKioskService() {
         if (!Settings.canDrawOverlays(this)) {
-            Toast.makeText(this, "Overlay permission required", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, getString(R.string.toast_overlay_permission_required), Toast.LENGTH_SHORT).show()
             return
         }
         val intent = Intent(this, ScreenStateService::class.java)

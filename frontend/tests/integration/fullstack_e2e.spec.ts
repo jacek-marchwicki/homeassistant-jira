@@ -1091,6 +1091,35 @@ test.describe('Full-Stack Dashboard Integration (Frontend <-> FastAPI <-> Fake J
     await expect(alexCol.getByTestId('all-tasks-done-card')).not.toBeVisible();
     await expect(alexCol.locator('button[aria-label="Mark PROJ-98 as Done"]')).toBeVisible();
   });
+
+  test('23. Multi-language support: switches to Polish, persists across reload, and respects Android WebView locale', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.locator('h1')).toHaveText('Engineering Sprint Board');
+
+    // 1. Open Settings and switch to Polish
+    await page.locator('header [aria-label="Settings"]').click();
+    await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeVisible();
+    await page.getByTestId('language-option-pl').click();
+    await expect(page.getByRole('heading', { name: 'Ustawienia', level: 1 })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Świętowanie (to urządzenie)' })).toBeVisible();
+    await expect(page.locator('html')).toHaveAttribute('lang', 'pl');
+
+    // 2. Reload page and verify Polish persists via localStorage
+    await page.reload();
+    await expect(page.getByRole('heading', { name: 'Ustawienia', level: 1 })).toBeVisible();
+    await expect(page.locator('html')).toHaveAttribute('lang', 'pl');
+
+    // 3. Switch back to System default and verify Android WebView __KIOSK_APP_LOCALE__ bridge
+    await page.getByTestId('language-option-system').click();
+    await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeVisible();
+
+    await page.evaluate(() => {
+      (window as unknown as Record<string, unknown>).__KIOSK_APP_LOCALE__ = 'pl';
+      window.dispatchEvent(new CustomEvent('kiosk-locale-change', { detail: { locale: 'pl' } }));
+    });
+    await expect(page.getByRole('heading', { name: 'Ustawienia', level: 1 })).toBeVisible();
+    await expect(page.locator('html')).toHaveAttribute('lang', 'pl');
+  });
 });
 
 

@@ -3,6 +3,7 @@ import { Sparkles } from 'lucide-react';
 import { useBoardStore } from '../store/boardStore.ts';
 import { triggerAllDoneApplause } from '../utils/celebrationEffects.ts';
 import { CartoonVictoryMascot } from './CartoonVictoryMascot.tsx';
+import { useTranslation } from '../i18n/index.ts';
 
 const AUTO_DISMISS_MS = 4800;
 
@@ -17,6 +18,7 @@ export function AllDoneApplauseOverlay() {
   const activeCelebration = useBoardStore((s) => s.activeAllDoneCelebration);
   const celebrationSoundEnabled = useBoardStore((s) => s.celebrationSoundEnabled);
   const dismissAllDoneCelebration = useBoardStore((s) => s.dismissAllDoneCelebration);
+  const { t } = useTranslation();
 
   useEffect(() => {
     if (!activeCelebration) return;
@@ -73,7 +75,7 @@ export function AllDoneApplauseOverlay() {
         <div className="relative z-10 flex flex-col items-center">
           <span className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full text-xs font-extrabold uppercase tracking-wider text-white bg-gradient-to-r from-amber-500 to-pink-500 shadow-lg shadow-pink-500/30 mb-3">
             <Sparkles className="w-3.5 h-3.5" />
-            <span>Mission Complete</span>
+            <span>{t('celebration.missionComplete')}</span>
             <Sparkles className="w-3.5 h-3.5" />
           </span>
 
@@ -89,11 +91,11 @@ export function AllDoneApplauseOverlay() {
             id="all-done-overlay-title"
             className="mt-2 text-2xl sm:text-3xl font-black tracking-tight text-[var(--jira-text-primary)]"
           >
-            Way to go, {firstName}!
+            {t('celebration.wayToGo', { name: firstName })}
           </h2>
 
           <p className="mt-1.5 mb-5 text-sm text-[var(--jira-text-secondary)]">
-            You finished every task for today — time to play!
+            {t('celebration.overlaySubtitle')}
           </p>
 
           <button
@@ -102,7 +104,7 @@ export function AllDoneApplauseOverlay() {
             onClick={dismissAllDoneCelebration}
             className="min-h-[44px] px-6 py-2.5 rounded-xl text-sm font-extrabold text-white bg-gradient-to-r from-emerald-500 to-green-500 hover:from-emerald-400 hover:to-green-400 shadow-lg shadow-emerald-500/30 cursor-pointer touch-manipulation active:scale-95 transition-transform"
           >
-            Awesome!
+            {t('celebration.awesome')}
           </button>
         </div>
       </div>

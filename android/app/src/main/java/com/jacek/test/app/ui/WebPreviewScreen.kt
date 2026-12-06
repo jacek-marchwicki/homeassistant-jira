@@ -28,7 +28,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import com.jacek.test.app.R
+import com.jacek.test.app.data.AppLocaleManager
 import com.jacek.test.app.data.ThemeMode
 import com.jacek.test.app.ui.components.ModernKioskWebView
 
@@ -40,13 +43,15 @@ fun WebPreviewScreen(
     injectStatusBarPadding: Boolean = false,
     statusBarHeightDp: Int = 0,
     themeMode: ThemeMode = ThemeMode.SYSTEM,
+    appLocaleTag: String = AppLocaleManager.LANG_EN,
     isUrlAllowed: (String) -> Boolean = { true },
     onBlockedUrl: (String) -> Unit = {},
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
     val isDark = themeMode.isDark(isSystemInDarkTheme())
-    var pageTitle by remember { mutableStateOf<String?>("Preview") }
+    val defaultPreviewTitle = stringResource(R.string.preview_default_title)
+    var pageTitle by remember { mutableStateOf<String?>(null) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
 
     Scaffold(
@@ -54,7 +59,7 @@ fun WebPreviewScreen(
             TopAppBar(
                 title = {
                     Text(
-                        text = pageTitle ?: url,
+                        text = pageTitle ?: defaultPreviewTitle,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.titleMedium
@@ -64,7 +69,7 @@ fun WebPreviewScreen(
                     IconButton(onClick = onBack) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back to Config"
+                            contentDescription = stringResource(R.string.preview_back_cd)
                         )
                     }
                 },
@@ -72,7 +77,7 @@ fun WebPreviewScreen(
                     IconButton(onClick = { webViewRef?.reload() }) {
                         Icon(
                             imageVector = Icons.Default.Refresh,
-                            contentDescription = "Reload"
+                            contentDescription = stringResource(R.string.kiosk_reload_cd)
                         )
                     }
                     IconButton(
@@ -83,7 +88,7 @@ fun WebPreviewScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Default.OpenInBrowser,
-                            contentDescription = "Open in External Browser"
+                            contentDescription = stringResource(R.string.preview_open_external_cd)
                         )
                     }
                 },
@@ -106,9 +111,14 @@ fun WebPreviewScreen(
                 injectStatusBarPadding = injectStatusBarPadding,
                 statusBarHeightDp = statusBarHeightDp,
                 isDark = isDark,
+                appLocaleTag = appLocaleTag,
                 isUrlAllowed = isUrlAllowed,
                 onBlockedUrl = { blocked ->
-                    Toast.makeText(context, "Blocked navigation to: $blocked", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.toast_navigation_blocked_preview, blocked),
+                        Toast.LENGTH_SHORT
+                    ).show()
                     onBlockedUrl(blocked)
                 },
                 modifier = Modifier.fillMaxSize(),

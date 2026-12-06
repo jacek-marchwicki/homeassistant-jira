@@ -21,6 +21,7 @@ import { JiraIssue } from '../types/jira.ts';
 import { BacklogIssueRow } from './BacklogIssueRow.tsx';
 import { BacklogList } from './BacklogList.tsx';
 import { filterIssues, handleBacklogDragEnd, splitIssuesByBacklog } from '../utils/boardUtils.ts';
+import { useTranslation } from '../i18n/index.ts';
 
 export function BacklogView() {
   const {
@@ -38,6 +39,7 @@ export function BacklogView() {
     moveToBacklog,
     rankIssueOptimistic,
   } = useBoardStore();
+  const { t, tp } = useTranslation();
 
   const effectiveNow = useMemo(() => new Date(), [currentDateKey]);
 
@@ -175,7 +177,7 @@ export function BacklogView() {
                 onClick={() => setIsSprintCollapsed(!isSprintCollapsed)}
                 className="p-1 rounded text-[var(--jira-text-secondary)] hover:text-[var(--jira-text-primary)] transition-colors cursor-pointer"
                 aria-expanded={!isSprintCollapsed}
-                aria-label={isSprintCollapsed ? 'Expand Sprint' : 'Collapse Sprint'}
+                aria-label={isSprintCollapsed ? t('backlog.expandSprint') : t('backlog.collapseSprint')}
               >
                 {isSprintCollapsed ? (
                   <ChevronDown className="w-4 h-4" />
@@ -191,13 +193,13 @@ export function BacklogView() {
               <div>
                 <div className="flex items-center gap-2">
                   <h2 className="text-sm font-bold text-[var(--jira-text-primary)]">
-                    {sprintName || 'Active Sprint'}
+                    {sprintName || t('backlog.activeSprint')}
                   </h2>
                   <span className="px-2 py-0.5 rounded-full text-2xs font-bold uppercase tracking-wider bg-emerald-500/15 border border-emerald-500/30 text-emerald-400">
-                    Active
+                    {t('backlog.activeBadge')}
                   </span>
                   <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-[var(--jira-canvas)] border border-[var(--jira-border-subtle)] text-[var(--jira-text-secondary)]">
-                    {boardIssues.length} {boardIssues.length === 1 ? 'issue' : 'issues'}
+                    {tp('plural.issue', boardIssues.length)}
                   </span>
                 </div>
               </div>
@@ -211,7 +213,7 @@ export function BacklogView() {
                 type="board"
                 issues={boardIssues}
                 now={effectiveNow}
-                emptyMessage="No issues in the active sprint. Drag issues from the Backlog to start sprint work."
+                emptyMessage={t('backlog.emptySprint')}
                 isHighlighted={overTarget === 'board'}
               />
             </div>
@@ -226,7 +228,7 @@ export function BacklogView() {
                 onClick={() => setIsBacklogCollapsed(!isBacklogCollapsed)}
                 className="p-1 rounded text-[var(--jira-text-secondary)] hover:text-[var(--jira-text-primary)] transition-colors cursor-pointer"
                 aria-expanded={!isBacklogCollapsed}
-                aria-label={isBacklogCollapsed ? 'Expand Backlog' : 'Collapse Backlog'}
+                aria-label={isBacklogCollapsed ? t('backlog.expandBacklog') : t('backlog.collapseBacklog')}
               >
                 {isBacklogCollapsed ? (
                   <ChevronDown className="w-4 h-4" />
@@ -241,9 +243,9 @@ export function BacklogView() {
 
               <div>
                 <div className="flex items-center gap-2">
-                  <h2 className="text-sm font-bold text-[var(--jira-text-primary)]">Backlog</h2>
+                  <h2 className="text-sm font-bold text-[var(--jira-text-primary)]">{t('header.backlog')}</h2>
                   <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-[var(--jira-canvas)] border border-[var(--jira-border-subtle)] text-[var(--jira-text-secondary)]">
-                    {backlogIssues.length} {backlogIssues.length === 1 ? 'issue' : 'issues'}
+                    {tp('plural.issue', backlogIssues.length)}
                   </span>
                 </div>
               </div>
@@ -257,7 +259,7 @@ export function BacklogView() {
                 type="backlog"
                 issues={backlogIssues}
                 now={effectiveNow}
-                emptyMessage="Your backlog is empty. Drag issues here or move tickets back from the sprint."
+                emptyMessage={t('backlog.emptyBacklog')}
                 isHighlighted={overTarget === 'backlog'}
               />
             </div>

@@ -1,4 +1,5 @@
 import { Smartphone, Apple, Monitor, X, ExternalLink } from 'lucide-react';
+import { useTranslation } from '../i18n/index.ts';
 
 interface InstallHelpModalProps {
   isOpen: boolean;
@@ -13,6 +14,8 @@ export function InstallHelpModal({
   isAndroid,
   isIOS,
 }: InstallHelpModalProps) {
+  const { t } = useTranslation();
+
   if (!isOpen) return null;
 
   return (
@@ -34,13 +37,13 @@ export function InstallHelpModal({
               <Smartphone className="w-5 h-5" />
             </div>
             <h2 id="install-modal-title" className="text-base font-bold">
-              Install Jira Dashboard
+              {t('pwa.installTitle')}
             </h2>
           </div>
           <button
             onClick={onClose}
             className="p-1.5 rounded-lg text-[var(--jira-text-secondary)] hover:text-[var(--jira-text-primary)] hover:bg-[var(--jira-canvas)] min-w-[36px] min-h-[36px] flex items-center justify-center cursor-pointer"
-            aria-label="Close"
+            aria-label={t('common.close')}
           >
             <X className="w-5 h-5" />
           </button>
@@ -52,17 +55,17 @@ export function InstallHelpModal({
             <div className="space-y-3">
               <div className="flex items-center gap-2 text-[var(--jira-primary)] font-semibold text-xs uppercase tracking-wider">
                 <Smartphone className="w-4 h-4" />
-                <span>Android (Chrome / Samsung Internet)</span>
+                <span>{t('pwa.androidHeader')}</span>
               </div>
               <ol className="list-decimal list-inside space-y-2 text-xs sm:text-sm text-[var(--jira-text-primary)]">
                 <li>
-                  Tap the browser menu <strong className="text-[var(--jira-primary)]">⋮</strong> (three vertical dots in the top-right corner).
+                  {t('pwa.androidStep1Prefix')} <strong className="text-[var(--jira-primary)]">⋮</strong> {t('pwa.androidStep1Suffix')}
                 </li>
                 <li>
-                  Select <strong className="text-[var(--jira-primary)]">Install app</strong> or <strong className="text-[var(--jira-primary)]">Add to Home screen</strong>.
+                  {t('pwa.androidStep2Prefix')} <strong className="text-[var(--jira-primary)]">{t('pwa.androidStep2Item1')}</strong> {t('pwa.androidStep2Or')} <strong className="text-[var(--jira-primary)]">{t('pwa.androidStep2Item2')}</strong>.
                 </li>
                 <li>
-                  Tap <strong className="text-[var(--jira-primary)]">Install</strong> to add Jira Dashboard to your app drawer and home screen.
+                  {t('pwa.androidStep3Prefix')} <strong className="text-[var(--jira-primary)]">{t('pwa.androidStep3Action')}</strong> {t('pwa.androidStep3Suffix')}
                 </li>
               </ol>
             </div>
@@ -70,17 +73,17 @@ export function InstallHelpModal({
             <div className="space-y-3">
               <div className="flex items-center gap-2 text-[var(--jira-primary)] font-semibold text-xs uppercase tracking-wider">
                 <Apple className="w-4 h-4" />
-                <span>Apple iOS (Safari)</span>
+                <span>{t('pwa.iosHeader')}</span>
               </div>
               <ol className="list-decimal list-inside space-y-2 text-xs sm:text-sm text-[var(--jira-text-primary)]">
                 <li>
-                  Tap the <strong className="text-[var(--jira-primary)]">Share</strong> button at the bottom of Safari.
+                  {t('pwa.iosStep1Prefix')} <strong className="text-[var(--jira-primary)]">{t('pwa.iosStep1Action')}</strong> {t('pwa.iosStep1Suffix')}
                 </li>
                 <li>
-                  Scroll down and tap <strong className="text-[var(--jira-primary)]">Add to Home Screen</strong>.
+                  {t('pwa.iosStep2Prefix')} <strong className="text-[var(--jira-primary)]">{t('pwa.iosStep2Action')}</strong>.
                 </li>
                 <li>
-                  Tap <strong className="text-[var(--jira-primary)]">Add</strong> in the top-right corner.
+                  {t('pwa.iosStep3Prefix')} <strong className="text-[var(--jira-primary)]">{t('pwa.iosStep3Action')}</strong> {t('pwa.iosStep3Suffix')}
                 </li>
               </ol>
             </div>
@@ -88,14 +91,14 @@ export function InstallHelpModal({
             <div className="space-y-3">
               <div className="flex items-center gap-2 text-[var(--jira-primary)] font-semibold text-xs uppercase tracking-wider">
                 <Monitor className="w-4 h-4" />
-                <span>Desktop Browser (Chrome / Edge / Brave)</span>
+                <span>{t('pwa.desktopHeader')}</span>
               </div>
               <ol className="list-decimal list-inside space-y-2 text-xs sm:text-sm text-[var(--jira-text-primary)]">
                 <li>
-                  Click the <strong className="text-[var(--jira-primary)]">Install</strong> icon in the browser address bar.
+                  {t('pwa.desktopStep1Prefix')} <strong className="text-[var(--jira-primary)]">{t('pwa.desktopStep1Action')}</strong> {t('pwa.desktopStep1Suffix')}
                 </li>
                 <li>
-                  Or open the browser menu and select <strong className="text-[var(--jira-primary)]">Install Jira Dashboard</strong>.
+                  {t('pwa.desktopStep2Prefix')} <strong className="text-[var(--jira-primary)]">{t('pwa.desktopStep2Action')}</strong>.
                 </li>
               </ol>
             </div>
@@ -104,7 +107,7 @@ export function InstallHelpModal({
           <div className="pt-2 text-2xs text-[var(--jira-text-muted)] flex items-center gap-1.5 border-t border-[var(--jira-border)]">
             <ExternalLink className="w-3.5 h-3.5 shrink-0" />
             <span>
-              Once installed, the app runs in full-screen standalone mode with offline app shell support.
+              {t('pwa.standaloneNote')}
             </span>
           </div>
         </div>
@@ -115,7 +118,7 @@ export function InstallHelpModal({
             onClick={onClose}
             className="px-4 py-2 rounded-lg bg-[var(--jira-primary)] hover:bg-[var(--jira-primary-hover)] text-white text-xs font-semibold cursor-pointer min-h-[40px]"
           >
-            Got it
+            {t('common.gotIt')}
           </button>
         </div>
       </div>

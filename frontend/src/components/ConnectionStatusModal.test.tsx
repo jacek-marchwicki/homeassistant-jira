@@ -174,7 +174,7 @@ describe('ConnectionStatusModal', () => {
     expect(text).toContain('In Progress');
     // Update details
     expect(text).toContain('Fix login button');
-    expect(text).toContain('high');
+    expect(text).toContain('High');
     expect(text).toContain('Done');
     // Create details
     expect(text).toContain('New offline story');

@@ -44,3 +44,11 @@ Object.defineProperty(globalThis, 'localStorage', {
   configurable: true,
   writable: true,
 });
+
+import { afterEach } from 'vitest';
+import { useI18nStore } from '../i18n/i18nStore.ts';
+
+afterEach(() => {
+  delete (window as unknown as Record<string, unknown>).__KIOSK_APP_LOCALE__;
+  useI18nStore.getState().resetForTesting();
+});

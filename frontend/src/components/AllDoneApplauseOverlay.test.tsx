@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { AllDoneApplauseOverlay } from './AllDoneApplauseOverlay.tsx';
 import { useBoardStore } from '../store/boardStore.ts';
 import * as celebrationEffects from '../utils/celebrationEffects.ts';
+import { useI18nStore } from '../i18n/index.ts';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -134,5 +135,36 @@ describe('AllDoneApplauseOverlay', () => {
       vi.advanceTimersByTime(5000);
     });
     expect(useBoardStore.getState().activeAllDoneCelebration).toBeNull();
+  });
+
+  it('renders localized Polish celebration copy when Polish locale is active', async () => {
+    vi.spyOn(celebrationEffects, 'triggerAllDoneApplause').mockReturnValue({
+      cancel: vi.fn(),
+    });
+
+    act(() => {
+      useI18nStore.getState().setPreference('pl');
+      useBoardStore.setState({
+        activeAllDoneCelebration: {
+          personName: 'Zosia',
+          issueKey: 'HOME-300',
+          mascotId: 'astro-unicorn',
+          triggeredAt: Date.now(),
+        },
+      });
+    });
+
+    await act(async () => {
+      root.render(<AllDoneApplauseOverlay />);
+    });
+
+    const overlay = container.querySelector('[data-testid="all-done-applause-overlay"]') as HTMLElement;
+    expect(overlay).not.toBeNull();
+    expect(overlay.textContent).toContain('Misja wykonana');
+    expect(overlay.textContent).toContain('Świetna robota, Zosia!');
+    expect(overlay.textContent).toContain('Wszystkie dzisiejsze zadania gotowe');
+    expect(overlay.textContent).toContain('Super!');
+    expect(overlay.textContent).not.toContain('Bravo');
+    expect(overlay.textContent).not.toContain('Hurray');
   });
 });

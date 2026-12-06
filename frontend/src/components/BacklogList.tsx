@@ -2,6 +2,7 @@ import { useDroppable } from '@dnd-kit/core';
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { JiraIssue } from '../types/jira.ts';
 import { BacklogIssueRow } from './BacklogIssueRow.tsx';
+import { useTranslation } from '../i18n/index.ts';
 
 interface BacklogListProps {
   id: string;
@@ -16,10 +17,12 @@ export function BacklogList({
   id,
   type,
   issues,
-  emptyMessage = 'No issues in this section',
+  emptyMessage,
   isHighlighted = false,
   now,
 }: BacklogListProps) {
+  const { t } = useTranslation();
+  const resolvedEmptyMessage = emptyMessage ?? t('backlog.listEmptyDefault');
   const { setNodeRef, isOver } = useDroppable({
     id,
     data: {
@@ -56,7 +59,7 @@ export function BacklogList({
               : 'border-[var(--jira-border-subtle)] text-[var(--jira-text-muted)]'
           }`}
         >
-          {shouldHighlight ? 'Release to drop issue here' : emptyMessage}
+          {shouldHighlight ? t('backlog.releaseToDrop') : resolvedEmptyMessage}
         </div>
       )}
     </div>

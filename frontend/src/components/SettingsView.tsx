@@ -8,16 +8,12 @@ import { CELEBRATION_MASCOTS } from '../utils/celebrationMascots.ts';
 import { getApiUrl } from '../utils/paths.ts';
 import { APP_VERSION } from '../utils/version.ts';
 import { buildHref, shouldHandleNavigation } from '../utils/navigation.ts';
-
-const ACCOUNT_TYPES: { value: AccountType; label: string }[] = [
-  { value: 'parent', label: 'Parent' },
-  { value: 'child', label: 'Child' },
-];
+import { LanguagePreference, useTranslation } from '../i18n/index.ts';
 
 /**
- * Dedicated full-screen Settings page. Currently lets the user mark each account
- * as "Parent" (default) or "Child". The choice is stored on the backend and shared
- * by every app member.
+ * Dedicated full-screen Settings page. Lets the user configure per-device language,
+ * mark each account as "Parent" (default) or "Child", inspect AI image status,
+ * and view app/backend version info.
  */
 export function SettingsView() {
   const {
@@ -38,8 +34,23 @@ export function SettingsView() {
     geminiConfigured,
     geminiStats,
   } = useBoardStore();
+  const { t, preference, systemLocale, setPreference } = useTranslation();
 
   const [backendVersion, setBackendVersion] = useState<string | null>(null);
+
+  const languageOptions: { value: LanguagePreference; label: string }[] = [
+    { value: 'system', label: t('language.system') },
+    { value: 'en', label: t('language.en') },
+    { value: 'pl', label: t('language.pl') },
+  ];
+
+  const accountTypeOptions: { value: AccountType; label: string }[] = [
+    { value: 'parent', label: t('settings.accountTypeParent') },
+    { value: 'child', label: t('settings.accountTypeChild') },
+  ];
+
+  const systemLanguageLabel =
+    systemLocale === 'pl' ? t('language.pl') : t('language.en');
 
   useEffect(() => {
     let isMounted = true;
@@ -65,7 +76,7 @@ export function SettingsView() {
 
   return (
     <div className="min-h-screen bg-[var(--jira-canvas)] text-[var(--jira-text-primary)]">
-      <main className="p-4 sm:p-6 pt-[calc(1rem+env(safe-area-inset-top,0px))] sm:pt-6 pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))] max-w-3xl w-full mx-auto" aria-label="Settings">
+      <main className="p-4 sm:p-6 pt-[calc(1rem+env(safe-area-inset-top,0px))] sm:pt-6 pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))] max-w-3xl w-full mx-auto" aria-label={t('settings.title')}>
       <div className="flex items-center gap-2">
         <a
           href={buildHref({ kind: 'view', view: currentView })}
@@ -77,12 +88,12 @@ export function SettingsView() {
             }
           }}
           className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg text-[var(--jira-text-secondary)] hover:text-[var(--jira-text-primary)] hover:bg-[var(--jira-surface-hover)] cursor-pointer select-none no-underline"
-          aria-label="Back to board"
-          title="Back"
+          aria-label={t('common.backToBoard')}
+          title={t('common.back')}
         >
           <ArrowLeft className="w-5 h-5" />
         </a>
-        <h1 className="text-lg font-bold text-[var(--jira-text-primary)]">Settings</h1>
+        <h1 className="text-lg font-bold text-[var(--jira-text-primary)]">{t('settings.title')}</h1>
       </div>
       {errorMessage && (
         <div role="alert" className="mt-3 text-xs text-red-400">
@@ -90,17 +101,63 @@ export function SettingsView() {
         </div>
       )}
 
-      <section className="mt-4" aria-labelledby="settings-accounts-heading">
+      <section className="mt-4" aria-labelledby="settings-language-heading">
+        <h2
+          id="settings-language-heading"
+          className="text-sm font-semibold text-[var(--jira-text-primary)]"
+        >
+          {t('settings.languageHeading')}
+        </h2>
+        <p className="text-xs text-[var(--jira-text-secondary)] mt-1">
+          {t('settings.languageDescription')}
+        </p>
+
+        <div className="mt-3 p-3 rounded-xl border border-[var(--jira-border)] bg-[var(--jira-surface)] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-xs text-[var(--jira-text-secondary)]">
+              {preference === 'system'
+                ? t('settings.languageActiveSystem', { language: systemLanguageLabel })
+                : preference === 'pl'
+                  ? t('language.pl')
+                  : t('language.en')}
+            </p>
+          </div>
+          <div
+            role="radiogroup"
+            aria-label={t('settings.languageGroupAria')}
+            data-testid="language-selector"
+            className="flex w-full sm:w-auto shrink-0 rounded-lg border border-[var(--jira-border)] overflow-hidden"
+          >
+            {languageOptions.map((opt) => (
+              <button
+                key={opt.value}
+                type="button"
+                role="radio"
+                data-testid={`language-option-${opt.value}`}
+                aria-checked={preference === opt.value}
+                onClick={() => setPreference(opt.value)}
+                className={`flex-1 sm:flex-initial min-h-[44px] min-w-[44px] px-3 text-xs font-medium cursor-pointer transition-colors ${
+                  preference === opt.value
+                    ? 'bg-[var(--jira-primary)] text-white font-semibold'
+                    : 'text-[var(--jira-text-secondary)] hover:text-[var(--jira-text-primary)]'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <section className="mt-6 pt-6 border-t border-[var(--jira-border)]" aria-labelledby="settings-accounts-heading">
         <h2
           id="settings-accounts-heading"
           className="text-sm font-semibold text-[var(--jira-text-primary)]"
         >
-          Account types
+          {t('settings.accountsHeading')}
         </h2>
         <p className="text-xs text-[var(--jira-text-secondary)] mt-1">
-          Children don&apos;t see unassigned tasks in &quot;Assigned to Me&quot; or on the People
-          board. Parents can reveal children&apos;s tasks with the &quot;Show child&quot; switch.
-          Shared with everyone using this app.
+          {t('settings.accountsDescription')}
         </p>
 
         <ul className="mt-3 divide-y divide-[var(--jira-border)] rounded-xl border border-[var(--jira-border)] bg-[var(--jira-surface)]">
@@ -122,10 +179,10 @@ export function SettingsView() {
                 </div>
                 <div
                   role="radiogroup"
-                  aria-label={`Account type for ${person.displayName}`}
+                  aria-label={t('settings.accountTypeGroupAria', { name: person.displayName })}
                   className="flex shrink-0 rounded-lg border border-[var(--jira-border)] overflow-hidden"
                 >
-                  {ACCOUNT_TYPES.map((opt) => (
+                  {accountTypeOptions.map((opt) => (
                     <button
                       key={opt.value}
                       type="button"
@@ -157,10 +214,10 @@ export function SettingsView() {
           id="settings-celebrations-heading"
           className="text-sm font-semibold text-[var(--jira-text-primary)]"
         >
-          Celebrations (This device)
+          {t('settings.celebrationsHeading')}
         </h2>
         <p className="text-xs text-[var(--jira-text-secondary)] mt-1">
-          Customize child task-completion celebrations. Saved only on this device.
+          {t('settings.celebrationsDescription')}
         </p>
 
         {/* Per-device Celebration Sound Switch */}
@@ -173,31 +230,31 @@ export function SettingsView() {
             )}
             <div className="min-w-0">
               <p className="text-sm font-medium text-[var(--jira-text-primary)]">
-                Celebration sound
+                {t('settings.celebrationSoundHeading')}
               </p>
               <p className="text-xs text-[var(--jira-text-secondary)]">
-                Play a short victory chime when all daily tasks are completed.
+                {t('settings.celebrationSoundDescription')}
               </p>
             </div>
           </div>
 
           <div
             role="radiogroup"
-            aria-label="Celebration sound"
+            aria-label={t('settings.celebrationSoundHeading')}
             className="flex shrink-0 rounded-lg border border-[var(--jira-border)] overflow-hidden"
           >
             {(
               [
-                { value: false, label: 'Off', testId: 'celebration-sound-off' },
-                { value: true, label: 'On', testId: 'celebration-sound-on' },
+                { value: false, label: t('settings.soundOff'), testId: 'celebration-sound-off' },
+                { value: true, label: t('settings.soundOn'), testId: 'celebration-sound-on' },
               ] as const
             ).map((opt) => (
               <button
-                key={opt.label}
+                key={opt.testId}
                 type="button"
                 role="radio"
                 aria-checked={celebrationSoundEnabled === opt.value}
-                aria-label={`Celebration sound ${opt.label}`}
+                aria-label={t('settings.celebrationSoundOptionAria', { state: opt.label })}
                 data-testid={opt.testId}
                 onClick={() => setCelebrationSoundEnabled(opt.value)}
                 className={`min-h-[44px] min-w-[44px] px-3 text-xs font-medium cursor-pointer transition-colors ${
@@ -215,11 +272,11 @@ export function SettingsView() {
         {/* Per-device Mascot Selector (Random Daily + All 12 Characters) */}
         <div className="mt-4">
           <p className="text-xs font-semibold text-[var(--jira-text-primary)] mb-2">
-            All-tasks-done character
+            {t('settings.celebrationCharacterHeading')}
           </p>
           <div
             role="radiogroup"
-            aria-label="Celebration character"
+            aria-label={t('settings.celebrationCharacterAria')}
             className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5"
           >
             {/* Random (Daily) Option */}
@@ -240,10 +297,10 @@ export function SettingsView() {
                 <Sparkles className="w-3.5 h-3.5 text-amber-400 absolute top-1.5 right-1.5" />
               </div>
               <span className="text-xs font-bold text-[var(--jira-text-primary)]">
-                Random (Daily)
+                {t('settings.mascotRandomTitle')}
               </span>
               <span className="text-[11px] text-[var(--jira-text-secondary)] leading-tight">
-                New character each day
+                {t('settings.mascotRandomSubtitle')}
               </span>
             </button>
 
@@ -266,7 +323,7 @@ export function SettingsView() {
                 >
                   <CartoonVictoryMascot mascotId={mascot.id} variant="idle" size={56} />
                   <span className="text-xs font-bold text-[var(--jira-text-primary)]">
-                    {mascot.name}
+                    {t(`mascot.${mascot.id}`)}
                   </span>
                 </button>
               );
@@ -278,7 +335,7 @@ export function SettingsView() {
       {authStatus?.authMode === 'gcp_oauth' && authStatus.user && (
         <section className="mt-6 pt-6 border-t border-[var(--jira-border)]" aria-labelledby="settings-account-heading">
           <h2 id="settings-account-heading" className="text-sm font-semibold text-[var(--jira-text-primary)]">
-            Signed in account
+            {t('settings.signedInHeading')}
           </h2>
           <div className="mt-3 p-3 rounded-xl border border-[var(--jira-border)] bg-[var(--jira-surface)] flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
@@ -307,7 +364,7 @@ export function SettingsView() {
               onClick={() => logout()}
               className="min-h-[36px] px-3 py-1.5 rounded-lg border border-red-500/30 text-red-400 hover:bg-red-500/10 text-xs font-semibold cursor-pointer shrink-0 transition-colors"
             >
-              Sign out
+              {t('settings.signOut')}
             </button>
           </div>
         </section>
@@ -315,14 +372,14 @@ export function SettingsView() {
 
       <section className="mt-6 pt-6 border-t border-[var(--jira-border)]" aria-labelledby="settings-gemini-heading">
         <h2 id="settings-gemini-heading" className="text-sm font-semibold text-[var(--jira-text-primary)]">
-          AI Image Generation (Gemini)
+          {t('settings.geminiHeading')}
         </h2>
         <p className="text-xs text-[var(--jira-text-secondary)] mt-1">
-          Contextual background illustrations for tasks using Google Gemini.
+          {t('settings.geminiDescription')}
         </p>
         <div className="mt-3 p-3 rounded-xl border border-[var(--jira-border)] bg-[var(--jira-surface)] space-y-2">
           <div className="flex items-center justify-between text-xs">
-            <span className="text-[var(--jira-text-secondary)]">Status</span>
+            <span className="text-[var(--jira-text-secondary)]">{t('settings.geminiStatus')}</span>
             <span
               data-testid="gemini-status"
               className={`font-semibold ${
@@ -331,20 +388,25 @@ export function SettingsView() {
                   : 'text-[var(--jira-text-secondary)]'
               }`}
             >
-              {geminiConfigured || geminiStats?.enabled ? 'Enabled' : 'Not configured'}
+              {geminiConfigured || geminiStats?.enabled
+                ? t('settings.geminiEnabled')
+                : t('settings.geminiNotConfigured')}
             </span>
           </div>
           {geminiStats && (
             <div className="flex items-center justify-between text-xs">
-              <span className="text-[var(--jira-text-secondary)]">Daily usage</span>
+              <span className="text-[var(--jira-text-secondary)]">{t('settings.geminiDailyUsage')}</span>
               <span data-testid="gemini-daily-usage" className="font-medium text-[var(--jira-text-primary)]">
-                {geminiStats.daily_count} / {geminiStats.daily_limit} images generated today
+                {t('settings.geminiDailyUsageValue', {
+                  count: geminiStats.daily_count,
+                  limit: geminiStats.daily_limit,
+                })}
               </span>
             </div>
           )}
           {geminiStats?.model && (
             <div className="flex items-center justify-between text-xs">
-              <span className="text-[var(--jira-text-secondary)]">Model</span>
+              <span className="text-[var(--jira-text-secondary)]">{t('settings.geminiModel')}</span>
               <span data-testid="gemini-model" className="font-mono text-2xs text-[var(--jira-text-secondary)]">
                 {geminiStats.model}
               </span>
@@ -355,12 +417,12 @@ export function SettingsView() {
 
       <section className="mt-6 pt-6 border-t border-[var(--jira-border)]" aria-labelledby="settings-about-heading">
         <h2 id="settings-about-heading" className="text-sm font-semibold text-[var(--jira-text-primary)]">
-          About
+          {t('settings.aboutHeading')}
         </h2>
         <div className="mt-3 p-3 rounded-xl border border-[var(--jira-border)] bg-[var(--jira-surface)] flex items-center justify-between gap-3">
           <div>
-            <p className="text-sm font-medium text-[var(--jira-text-primary)]">Jira Dashboard</p>
-            <p className="text-xs text-[var(--jira-text-secondary)]">Home Assistant Integration</p>
+            <p className="text-sm font-medium text-[var(--jira-text-primary)]">{t('app.title')}</p>
+            <p className="text-xs text-[var(--jira-text-secondary)]">{t('app.subtitle')}</p>
           </div>
           <div className="text-right">
             <span
@@ -374,7 +436,7 @@ export function SettingsView() {
                 data-testid="backend-version"
                 className="text-2xs text-[var(--jira-text-muted)] mt-1 font-mono"
               >
-                backend: v{backendVersion}
+                {t('settings.backendVersion', { version: backendVersion })}
               </p>
             )}
           </div>

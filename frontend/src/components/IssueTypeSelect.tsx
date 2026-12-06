@@ -3,6 +3,7 @@ import { ChevronDown, Check } from 'lucide-react';
 import { IssueTypeIcon } from './IssueTypeIcon.tsx';
 
 import { JiraIssueType } from '../types/jira.ts';
+import { useTranslation } from '../i18n/index.ts';
 
 export type IssueTypeValue = JiraIssueType;
 
@@ -14,13 +15,7 @@ export interface IssueTypeSelectProps {
   className?: string;
 }
 
-const ISSUE_TYPE_OPTIONS: { value: IssueTypeValue; label: string }[] = [
-  { value: 'story', label: 'Story' },
-  { value: 'task', label: 'Task' },
-  { value: 'bug', label: 'Bug' },
-  { value: 'epic', label: 'Epic' },
-  { value: 'subtask', label: 'Subtask' },
-];
+const ISSUE_TYPE_VALUES: IssueTypeValue[] = ['story', 'task', 'bug', 'epic', 'subtask'];
 
 export function IssueTypeSelect({
   id,
@@ -29,13 +24,19 @@ export function IssueTypeSelect({
   disabled = false,
   className = '',
 }: IssueTypeSelectProps) {
+  const { t, translateIssueType } = useTranslation();
   const generatedId = useId();
   const selectId = id || generatedId;
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
+  const issueTypeOptions = ISSUE_TYPE_VALUES.map((val) => ({
+    value: val,
+    label: translateIssueType(val),
+  }));
+
   const selectedOption =
-    ISSUE_TYPE_OPTIONS.find((opt) => opt.value === value) || ISSUE_TYPE_OPTIONS[1];
+    issueTypeOptions.find((opt) => opt.value === value) || issueTypeOptions[1];
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -61,12 +62,12 @@ export function IssueTypeSelect({
       setIsOpen(true);
     } else if (isOpen && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
       e.preventDefault();
-      const currentIndex = ISSUE_TYPE_OPTIONS.findIndex((opt) => opt.value === value);
+      const currentIndex = issueTypeOptions.findIndex((opt) => opt.value === value);
       const nextIndex =
         e.key === 'ArrowDown'
-          ? (currentIndex + 1) % ISSUE_TYPE_OPTIONS.length
-          : (currentIndex - 1 + ISSUE_TYPE_OPTIONS.length) % ISSUE_TYPE_OPTIONS.length;
-      onChange(ISSUE_TYPE_OPTIONS[nextIndex].value);
+          ? (currentIndex + 1) % issueTypeOptions.length
+          : (currentIndex - 1 + issueTypeOptions.length) % issueTypeOptions.length;
+      onChange(issueTypeOptions[nextIndex].value);
     }
   };
 
@@ -86,7 +87,7 @@ export function IssueTypeSelect({
         aria-hidden="true"
         disabled={disabled}
       >
-        {ISSUE_TYPE_OPTIONS.map((opt) => (
+        {issueTypeOptions.map((opt) => (
           <option key={opt.value} value={opt.value}>
             {opt.label}
           </option>
@@ -100,7 +101,7 @@ export function IssueTypeSelect({
         aria-disabled={disabled}
         aria-expanded={isOpen}
         aria-haspopup="listbox"
-        aria-label="Issue Type"
+        aria-label={t('common.issueType')}
         onClick={() => {
           if (!disabled) setIsOpen((prev) => !prev);
         }}
@@ -123,10 +124,10 @@ export function IssueTypeSelect({
       {isOpen && (
         <div
           role="listbox"
-          aria-label="Issue Type Options"
+          aria-label={t('select.issueTypeOptions')}
           className="absolute z-50 left-0 right-0 mt-1.5 bg-[var(--jira-surface)] border border-[var(--jira-border)] rounded-lg shadow-2xl py-1 overflow-hidden animate-in fade-in zoom-in-95 duration-100"
         >
-          {ISSUE_TYPE_OPTIONS.map((opt) => {
+          {issueTypeOptions.map((opt) => {
             const isSelected = opt.value === value;
             return (
               <div

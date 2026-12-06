@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { AllTasksDoneCard } from './AllTasksDoneCard.tsx';
 import * as celebrationEffects from '../utils/celebrationEffects.ts';
+import { useI18nStore } from '../i18n/index.ts';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -98,5 +99,41 @@ describe('AllTasksDoneCard', () => {
     expect(mascot?.getAttribute('data-variant')).toBe('static');
     expect(container.querySelector('[data-testid="all-done-mascot-button"]')).toBeNull();
     expect(sparkleSpy).not.toHaveBeenCalled();
+  });
+
+  it('renders localized Polish copy, mascot name, and pluralized task counts', async () => {
+    act(() => {
+      useI18nStore.getState().setPreference('pl');
+    });
+
+    await act(async () => {
+      root.render(
+        <AllTasksDoneCard
+          personName="Zosia"
+          completedCount={1}
+          mascotId="astro-cat"
+        />
+      );
+    });
+
+    let card = container.querySelector('[data-testid="all-tasks-done-card"]');
+    expect(card?.textContent).toContain('Wszystko zrobione na dziś!');
+    expect(card?.textContent).toContain('Świetna robota, Zosia!');
+    expect(card?.textContent).toContain('1/1 zadanie ukończone');
+    expect(card?.textContent).toContain('Dotknij Astro-Kot, żeby podskoczył!');
+
+    await act(async () => {
+      root.render(
+        <AllTasksDoneCard
+          personName="Zosia"
+          completedCount={5}
+          mascotId="cosmo-dragon"
+        />
+      );
+    });
+
+    card = container.querySelector('[data-testid="all-tasks-done-card"]');
+    expect(card?.textContent).toContain('5/5 zadań ukończonych');
+    expect(card?.textContent).toContain('Dotknij Gwiezdny Smok, żeby podskoczył!');
   });
 });

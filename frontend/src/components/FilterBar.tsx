@@ -3,6 +3,7 @@ import { Search, ChevronDown, Check, Sparkles, X } from 'lucide-react';
 import { useBoardStore } from '../store/boardStore.ts';
 import { AssigneeAvatar } from './AssigneeAvatar.tsx';
 import { getAssigneesFromBoard } from '../utils/boardUtils.ts';
+import { useTranslation } from '../i18n/index.ts';
 
 export function FilterBar() {
   const {
@@ -22,6 +23,7 @@ export function FilterBar() {
     hideImages,
     toggleHideImages,
   } = useBoardStore();
+  const { t } = useTranslation();
 
   const [isPickerOpen, setIsPickerOpen] = useState(false);
   const [isMobileSearchOpen, setIsMobileSearchOpen] = useState(false);
@@ -99,8 +101,8 @@ export function FilterBar() {
                   setIsMobileSearchOpen(false);
                 }
               }}
-              placeholder="Search key, summary, description..."
-              aria-label="Search issues by key, summary, or description"
+              placeholder={t('filter.searchPlaceholder')}
+              aria-label={t('filter.searchAria')}
               className="w-full h-8 text-xs pl-8 pr-7 rounded-lg bg-[var(--jira-surface-elevated)] border border-[var(--jira-border)] text-[var(--jira-text-primary)] placeholder-[var(--jira-text-muted)] focus:outline-none focus:border-[var(--jira-primary)]"
             />
             {searchQuery && (
@@ -108,7 +110,7 @@ export function FilterBar() {
                 type="button"
                 onClick={() => setSearchQuery('')}
                 className="absolute right-2 text-[var(--jira-text-muted)] hover:text-[var(--jira-text-primary)] p-0.5 cursor-pointer"
-                aria-label="Clear search"
+                aria-label={t('filter.clearSearch')}
               >
                 <X className="w-3 h-3" />
               </button>
@@ -118,7 +120,7 @@ export function FilterBar() {
             type="button"
             onClick={() => setIsMobileSearchOpen(false)}
             className="h-8 px-2.5 rounded-lg text-xs font-medium bg-[var(--jira-surface-elevated)] border border-[var(--jira-border)] text-[var(--jira-text-secondary)] hover:text-[var(--jira-text-primary)] inline-flex items-center justify-center cursor-pointer shrink-0"
-            aria-label="Close search"
+            aria-label={t('filter.closeSearch')}
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -156,8 +158,8 @@ export function FilterBar() {
                     ? 'ring-2 ring-[var(--jira-primary)] ring-offset-1 ring-offset-[var(--jira-surface-elevated)] scale-105 z-10'
                     : 'opacity-80 hover:opacity-100 hover:scale-105'
                 }`}
-                title={`Filter by ${user.displayName}`}
-                aria-label={`Filter by ${user.displayName}`}
+                title={t('filter.filterByUser', { name: user.displayName })}
+                aria-label={t('filter.filterByUser', { name: user.displayName })}
                 aria-pressed={isUserSelected}
               >
                 <AssigneeAvatar
@@ -173,8 +175,8 @@ export function FilterBar() {
             type="button"
             onClick={() => setIsPickerOpen((prev) => !prev)}
             className="h-5 sm:h-6 w-5 sm:w-6 inline-flex items-center justify-center rounded-full text-xs text-[var(--jira-text-secondary)] hover:text-[var(--jira-text-primary)] hover:bg-[var(--jira-surface-hover)] transition-colors cursor-pointer mr-0.5"
-            title="Change who is Me"
-            aria-label="Change who is Me"
+            title={t('filter.changeMe')}
+            aria-label={t('filter.changeMe')}
             aria-expanded={isPickerOpen}
             aria-haspopup="listbox"
           >
@@ -189,7 +191,7 @@ export function FilterBar() {
           {isPickerOpen && (
             <div
               role="listbox"
-              aria-label="Choose who is Me"
+              aria-label={t('filter.chooseMeAria')}
               style={
                 pickerPosition && pickerPosition.top > 0
                   ? { top: `${pickerPosition.top}px`, left: `${pickerPosition.left}px` }
@@ -200,7 +202,7 @@ export function FilterBar() {
               }`}
             >
               <div className="px-3 py-1.5 text-2xs font-bold uppercase tracking-wider text-[var(--jira-text-muted)] border-b border-[var(--jira-border)]">
-                Choose who is &quot;Me&quot;
+                {t('filter.chooseMeHeading')}
               </div>
               <div className="max-h-56 overflow-y-auto py-1">
                 {assignees.map((user) => {
@@ -250,7 +252,7 @@ export function FilterBar() {
               : 'bg-[var(--jira-surface-elevated)] border border-[var(--jira-border)] text-[var(--jira-text-secondary)] hover:text-[var(--jira-text-primary)]'
           }`}
         >
-          All Issues ({issues.length})
+          {t('filter.allIssues', { count: issues.length })}
         </button>
 
         {/* 3. Active */}
@@ -263,7 +265,7 @@ export function FilterBar() {
               : 'bg-[var(--jira-surface-elevated)] border border-[var(--jira-border)] text-[var(--jira-text-secondary)] hover:text-[var(--jira-text-primary)]'
           }`}
         >
-          Active
+          {t('filter.active')}
         </button>
 
         {/* 4. Hide Epics */}
@@ -275,9 +277,9 @@ export function FilterBar() {
               ? 'bg-[var(--jira-primary)] text-white shadow-xs font-semibold'
               : 'bg-[var(--jira-surface-elevated)] border border-[var(--jira-border)] text-[var(--jira-text-secondary)] hover:text-[var(--jira-text-primary)]'
           }`}
-          title="Toggle filter to hide Epics"
+          title={t('filter.hideEpicsTitle')}
         >
-          Hide Epics
+          {t('filter.hideEpics')}
         </button>
 
         {/* 5. Hide Images (Only available if Gemini token is provided) */}
@@ -290,10 +292,10 @@ export function FilterBar() {
                 ? 'bg-[var(--jira-primary)] text-white shadow-xs font-semibold'
                 : 'bg-[var(--jira-surface-elevated)] border border-[var(--jira-border)] text-[var(--jira-text-secondary)] hover:text-[var(--jira-text-primary)]'
             }`}
-            title="Toggle to hide AI background images"
+            title={t('filter.hideImagesTitle')}
             aria-pressed={hideImages}
           >
-            Hide Images
+            {t('filter.hideImages')}
           </button>
         )}
 
@@ -302,11 +304,17 @@ export function FilterBar() {
           <span
             data-testid="gemini-usage-badge"
             className="h-7 sm:h-8 px-2.5 sm:px-3 rounded-full text-xs font-medium inline-flex items-center gap-1.5 shrink-0 bg-[var(--jira-surface-elevated)] border border-[var(--jira-border)] text-[var(--jira-text-secondary)]"
-            title={`Gemini image generation: ${geminiStats.daily_count} of ${geminiStats.daily_limit} generated today`}
+            title={t('filter.geminiUsageTitle', {
+              count: geminiStats.daily_count,
+              limit: geminiStats.daily_limit,
+            })}
           >
             <Sparkles className="w-3.5 h-3.5 text-purple-400 shrink-0" />
             <span>
-              Gemini images: {geminiStats.daily_count} / {geminiStats.daily_limit}
+              {t('filter.geminiUsageLabel', {
+                count: geminiStats.daily_count,
+                limit: geminiStats.daily_limit,
+              })}
             </span>
           </span>
         )}
@@ -315,12 +323,12 @@ export function FilterBar() {
           type="button"
           role="switch"
           aria-checked={showChildren}
-          aria-label="Show child"
+          aria-label={t('filter.showChild')}
           onClick={toggleShowChildren}
-          title="Show tasks assigned to child accounts"
+          title={t('filter.showChildTitle')}
           className="h-7 sm:h-8 pl-2.5 sm:pl-3 pr-2 rounded-full text-xs font-medium inline-flex items-center gap-2 transition-colors cursor-pointer shrink-0 bg-[var(--jira-surface-elevated)] border border-[var(--jira-border)] text-[var(--jira-text-secondary)] hover:text-[var(--jira-text-primary)]"
         >
-          <span>Show child</span>
+          <span>{t('filter.showChild')}</span>
           <span
             aria-hidden="true"
             className={`relative inline-block w-7 h-4 rounded-full transition-colors ${
@@ -344,8 +352,8 @@ export function FilterBar() {
           type="text"
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
-          placeholder="Search key, summary, description..."
-          aria-label="Search issues by key, summary, or description"
+          placeholder={t('filter.searchPlaceholder')}
+          aria-label={t('filter.searchAria')}
           className="w-full h-7 sm:h-8 text-xs pl-8 pr-2.5 sm:pr-3 rounded-lg bg-[var(--jira-surface-elevated)] border border-[var(--jira-border)] text-[var(--jira-text-primary)] placeholder-[var(--jira-text-muted)] focus:outline-none focus:border-[var(--jira-primary)]"
         />
       </div>
@@ -359,8 +367,8 @@ export function FilterBar() {
             ? 'bg-[var(--jira-primary)]/15 border border-[var(--jira-primary)] text-[var(--jira-primary)]'
             : 'bg-[var(--jira-surface-elevated)] border border-[var(--jira-border)] text-[var(--jira-text-secondary)] hover:text-[var(--jira-text-primary)]'
         }`}
-        aria-label="Open search"
-        title="Search issues"
+        aria-label={t('filter.openSearch')}
+        title={t('filter.searchIssues')}
       >
         <Search className="w-3.5 h-3.5" />
       </button>

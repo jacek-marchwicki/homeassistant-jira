@@ -110,10 +110,10 @@ class ScreenStateService : Service() {
     private fun createNotificationChannel() {
         val channel = NotificationChannel(
             CHANNEL_ID,
-            "Kiosk Monitor Service",
+            getString(R.string.service_notification_channel_name),
             NotificationManager.IMPORTANCE_LOW
         ).apply {
-            description = "Maintains lockscreen monitoring for the kiosk web view"
+            description = getString(R.string.service_notification_channel_desc)
             setShowBadge(false)
         }
         val manager = getSystemService(NotificationManager::class.java)
@@ -131,13 +131,13 @@ class ScreenStateService : Service() {
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle("Kiosk Lockscreen Monitor")
-            .setContentText("Kiosk active: ${preferences.kioskUrl}")
+            .setContentTitle(getString(R.string.service_notification_title))
+            .setContentText(getString(R.string.service_notification_text, preferences.kioskUrl))
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setOngoing(true)
             .addAction(
                 android.R.drawable.ic_menu_view,
-                "Open Kiosk",
+                getString(R.string.service_notification_action_open),
                 pendingIntent
             )
             .build()

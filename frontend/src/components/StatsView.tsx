@@ -26,6 +26,7 @@ import {
   isCurrentPeriod,
   shiftAnchorDate,
 } from '../utils/statsUtils.ts';
+import { useTranslation } from '../i18n/index.ts';
 
 export interface StatsViewProps {
   /** Optional initial anchor date (YYYY-MM-DD), useful for deterministic testing. */
@@ -35,6 +36,7 @@ export interface StatsViewProps {
 }
 
 export function StatsView({ initialDate, today }: StatsViewProps = {}) {
+  const { t, tp, locale } = useTranslation();
   const getToday = useCallback(() => today ?? new Date(), [today]);
 
   const [period, setPeriod] = useState<StatsPeriod>('month');
@@ -76,7 +78,7 @@ export function StatsView({ initialDate, today }: StatsViewProps = {}) {
       if (typeof navigator !== 'undefined' && navigator.onLine === false) {
         setIsOnline(false);
         setIsLoading(false);
-        setError('You appear to be offline.');
+        setError(t('stats.offlineError'));
         return;
       }
 
@@ -96,7 +98,7 @@ export function StatsView({ initialDate, today }: StatsViewProps = {}) {
           signal,
         });
         if (!res.ok) {
-          let detail = `Server returned HTTP ${res.status}`;
+          let detail = t('stats.httpError', { status: res.status });
           try {
             const body = await res.json();
             if (body && typeof body.detail === 'string' && body.detail.trim()) {
@@ -121,12 +123,12 @@ export function StatsView({ initialDate, today }: StatsViewProps = {}) {
         const msg =
           err instanceof Error && err.message
             ? err.message
-            : 'Unable to connect to Jira to load statistics.';
+            : t('stats.connectError');
         setError(msg);
         setIsLoading(false);
       }
     },
-    [period, anchorDate, selectedAssigneeId]
+    [period, anchorDate, selectedAssigneeId, t]
   );
 
   useEffect(() => {
@@ -141,8 +143,8 @@ export function StatsView({ initialDate, today }: StatsViewProps = {}) {
   }, [fetchStats, isOnline, retryCounter]);
 
   const localPeriod = useMemo(
-    () => computeLocalPeriodRange(period, anchorDate),
-    [period, anchorDate]
+    () => computeLocalPeriodRange(period, anchorDate, locale),
+    [period, anchorDate, locale]
   );
 
   const referenceNow = getToday();
@@ -214,7 +216,7 @@ export function StatsView({ initialDate, today }: StatsViewProps = {}) {
   return (
     <main
       className="flex-1 w-full max-w-5xl mx-auto px-3 sm:px-6 py-4 sm:py-6 pb-[calc(2rem+env(safe-area-inset-bottom,0px))]"
-      aria-label="Task Statistics"
+      aria-label={t('stats.title')}
       data-testid="stats-view"
     >
       {/* Top Controls Card */}
@@ -228,18 +230,18 @@ export function StatsView({ initialDate, today }: StatsViewProps = {}) {
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
                 <h2 className="text-lg sm:text-xl font-bold text-[var(--jira-text-primary)] tracking-tight">
-                  Task Statistics
+                  {t('stats.title')}
                 </h2>
                 <span
                   className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-2xs font-medium border border-[var(--jira-border)] bg-[var(--jira-canvas)] text-[var(--jira-text-secondary)]"
-                  title="Statistics are queried live from Jira and require an online connection"
+                  title={t('stats.onlineOnlyTitle')}
                 >
                   <Wifi className="w-3 h-3 text-[var(--jira-primary)]" />
-                  <span>Online-only</span>
+                  <span>{t('stats.onlineOnly')}</span>
                 </span>
               </div>
               <p className="text-xs text-[var(--jira-text-secondary)] mt-0.5">
-                Completed tasks and recurring counts by period and person
+                {t('stats.subtitle')}
               </p>
             </div>
           </div>
@@ -248,7 +250,7 @@ export function StatsView({ initialDate, today }: StatsViewProps = {}) {
           <div
             className="inline-flex items-center p-1 rounded-lg border border-[var(--jira-border)] bg-[var(--jira-canvas)] shrink-0"
             role="group"
-            aria-label="Statistics period"
+            aria-label={t('stats.periodGroupAria')}
           >
             <button
               type="button"
@@ -261,7 +263,7 @@ export function StatsView({ initialDate, today }: StatsViewProps = {}) {
                   : 'text-[var(--jira-text-secondary)] hover:text-[var(--jira-text-primary)]'
               }`}
             >
-              Week
+              {t('stats.week')}
             </button>
             <button
               type="button"
@@ -274,7 +276,7 @@ export function StatsView({ initialDate, today }: StatsViewProps = {}) {
                   : 'text-[var(--jira-text-secondary)] hover:text-[var(--jira-text-primary)]'
               }`}
             >
-              Month
+              {t('stats.month')}
             </button>
           </div>
         </div>
@@ -285,8 +287,8 @@ export function StatsView({ initialDate, today }: StatsViewProps = {}) {
             <button
               type="button"
               onClick={handlePrevPeriod}
-              aria-label={`Previous ${period}`}
-              title={`Previous ${period}`}
+              aria-label={period === 'week' ? t('stats.prevWeek') : t('stats.prevMonth')}
+              title={period === 'week' ? t('stats.prevWeek') : t('stats.prevMonth')}
               data-testid="stats-prev-period"
               className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg border border-[var(--jira-border)] bg-[var(--jira-canvas)] text-[var(--jira-text-secondary)] hover:text-[var(--jira-text-primary)] hover:bg-[var(--jira-surface-hover)] transition-colors cursor-pointer"
             >
@@ -307,8 +309,16 @@ export function StatsView({ initialDate, today }: StatsViewProps = {}) {
               type="button"
               onClick={handleNextPeriod}
               disabled={!canGoNext}
-              aria-label={`Next ${period}`}
-              title={canGoNext ? `Next ${period}` : `Cannot navigate past current ${period}`}
+              aria-label={period === 'week' ? t('stats.nextWeek') : t('stats.nextMonth')}
+              title={
+                canGoNext
+                  ? period === 'week'
+                    ? t('stats.nextWeek')
+                    : t('stats.nextMonth')
+                  : period === 'week'
+                    ? t('stats.cannotNextWeek')
+                    : t('stats.cannotNextMonth')
+              }
               data-testid="stats-next-period"
               className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg border border-[var(--jira-border)] bg-[var(--jira-canvas)] text-[var(--jira-text-secondary)] hover:text-[var(--jira-text-primary)] hover:bg-[var(--jira-surface-hover)] transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-[var(--jira-canvas)] disabled:hover:text-[var(--jira-text-secondary)]"
             >
@@ -322,7 +332,7 @@ export function StatsView({ initialDate, today }: StatsViewProps = {}) {
                 data-testid="stats-current-period"
                 className="min-h-[44px] px-3 rounded-lg border border-[var(--jira-primary)]/40 bg-[var(--jira-primary)]/10 text-[var(--jira-primary)] hover:bg-[var(--jira-primary)] hover:text-white text-xs font-semibold transition-colors cursor-pointer"
               >
-                Current
+                {t('stats.current')}
               </button>
             )}
           </div>
@@ -331,7 +341,7 @@ export function StatsView({ initialDate, today }: StatsViewProps = {}) {
           <div
             className="inline-flex items-center p-1 rounded-lg border border-[var(--jira-border)] bg-[var(--jira-canvas)]"
             role="group"
-            aria-label="Task recurrence filter"
+            aria-label={t('stats.recurrenceGroupAria')}
           >
             <button
               type="button"
@@ -344,7 +354,7 @@ export function StatsView({ initialDate, today }: StatsViewProps = {}) {
                   : 'text-[var(--jira-text-secondary)] hover:text-[var(--jira-text-primary)]'
               }`}
             >
-              All tasks
+              {t('stats.allTasks')}
             </button>
             <button
               type="button"
@@ -358,7 +368,7 @@ export function StatsView({ initialDate, today }: StatsViewProps = {}) {
               }`}
             >
               <Repeat className="w-3.5 h-3.5" />
-              <span>Recurring only</span>
+              <span>{t('stats.recurringOnly')}</span>
             </button>
           </div>
         </div>
@@ -367,7 +377,7 @@ export function StatsView({ initialDate, today }: StatsViewProps = {}) {
         <div
           className="mt-3 pt-3 border-t border-[var(--jira-border)] flex items-center gap-2 overflow-x-auto no-scrollbar"
           role="group"
-          aria-label="Filter by person"
+          aria-label={t('stats.filterByPersonAria')}
         >
           <button
             type="button"
@@ -381,12 +391,12 @@ export function StatsView({ initialDate, today }: StatsViewProps = {}) {
             }`}
           >
             <Users className="w-4 h-4" />
-            <span>All People</span>
+            <span>{t('stats.allPeople')}</span>
           </button>
 
           {availableAssignees.map((person) => {
             const accId = person.account_id || person.accountId || '';
-            const name = person.display_name || person.displayName || 'Unknown';
+            const name = person.display_name || person.displayName || t('common.unknown');
             if (!accId) return null;
             const isSelected = selectedAssigneeId === accId;
             return (
@@ -420,7 +430,7 @@ export function StatsView({ initialDate, today }: StatsViewProps = {}) {
             }`}
           >
             <UserX className="w-4 h-4" />
-            <span>Unassigned</span>
+            <span>{t('common.unassigned')}</span>
           </button>
         </div>
       </section>
@@ -436,11 +446,10 @@ export function StatsView({ initialDate, today }: StatsViewProps = {}) {
             <WifiOff className="w-8 h-8" />
           </div>
           <h3 className="text-base sm:text-lg font-bold text-[var(--jira-text-primary)]">
-            Online connection required to view statistics
+            {t('stats.offlineTitle')}
           </h3>
           <p className="text-xs sm:text-sm text-[var(--jira-text-secondary)] max-w-md">
-            Task statistics are calculated directly from Jira online and are not cached for offline
-            synchronization.
+            {t('stats.offlineDescription')}
           </p>
           {error && isOnline && (
             <p className="text-xs text-red-400 max-w-md" data-testid="stats-error-detail">
@@ -450,12 +459,12 @@ export function StatsView({ initialDate, today }: StatsViewProps = {}) {
           <button
             type="button"
             onClick={handleRetry}
-            aria-label="Retry loading statistics"
+            aria-label={t('stats.retryAria')}
             data-testid="stats-retry-button"
             className="mt-2 min-h-[44px] px-5 rounded-lg bg-[var(--jira-primary)] hover:bg-[var(--jira-primary-hover)] text-white text-sm font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer shadow-sm"
           >
             <RefreshCw className="w-4 h-4" />
-            <span>Retry</span>
+            <span>{t('common.retry')}</span>
           </button>
         </section>
       ) : isLoading ? (
@@ -467,14 +476,14 @@ export function StatsView({ initialDate, today }: StatsViewProps = {}) {
         >
           <Loader2 className="w-8 h-8 animate-spin text-[var(--jira-primary)]" />
           <p className="text-sm font-medium text-[var(--jira-text-secondary)]">
-            Loading completed task statistics from Jira...
+            {t('stats.loading')}
           </p>
         </section>
       ) : stats ? (
         <div className="mt-5 space-y-5 relative">
           {/* Summary KPI Cards */}
           <section
-            aria-label="Summary metrics"
+            aria-label={t('stats.summaryMetricsAria')}
             className="grid grid-cols-1 sm:grid-cols-3 gap-3"
           >
             <div
@@ -483,7 +492,7 @@ export function StatsView({ initialDate, today }: StatsViewProps = {}) {
             >
               <div className="flex items-center justify-between">
                 <span className="text-xs font-medium text-[var(--jira-text-secondary)]">
-                  Total Done
+                  {t('stats.totalDone')}
                 </span>
                 <CheckCircle2 className="w-5 h-5 text-emerald-500" />
               </div>
@@ -505,7 +514,7 @@ export function StatsView({ initialDate, today }: StatsViewProps = {}) {
             >
               <div className="flex items-center justify-between">
                 <span className="text-xs font-medium text-[var(--jira-text-secondary)]">
-                  Recurring Done
+                  {t('stats.recurringDone')}
                 </span>
                 <Repeat className="w-5 h-5 text-[var(--jira-primary)]" />
               </div>
@@ -513,7 +522,7 @@ export function StatsView({ initialDate, today }: StatsViewProps = {}) {
                 {stats.recurring_completed}
               </div>
               <p className="mt-1 text-xs text-[var(--jira-text-secondary)]">
-                {recurringShare}% of completed tasks
+                {t('stats.percentOfCompleted', { percent: recurringShare })}
               </p>
             </div>
 
@@ -523,7 +532,7 @@ export function StatsView({ initialDate, today }: StatsViewProps = {}) {
             >
               <div className="flex items-center justify-between">
                 <span className="text-xs font-medium text-[var(--jira-text-secondary)]">
-                  One-off Done
+                  {t('stats.oneOffDone')}
                 </span>
                 <CheckSquare className="w-5 h-5 text-purple-400" />
               </div>
@@ -531,7 +540,7 @@ export function StatsView({ initialDate, today }: StatsViewProps = {}) {
                 {stats.one_off_completed}
               </div>
               <p className="mt-1 text-xs text-[var(--jira-text-secondary)]">
-                {oneOffShare}% of completed tasks
+                {t('stats.percentOfCompleted', { percent: oneOffShare })}
               </p>
             </div>
           </section>
@@ -548,10 +557,10 @@ export function StatsView({ initialDate, today }: StatsViewProps = {}) {
                   id="stats-by-person-heading"
                   className="text-sm sm:text-base font-bold text-[var(--jira-text-primary)]"
                 >
-                  Completed by Person
+                  {t('stats.completedByPerson')}
                 </h3>
                 <span className="text-xs text-[var(--jira-text-secondary)]">
-                  Tap a person to filter
+                  {t('stats.tapToFilter')}
                 </span>
               </div>
 
@@ -599,7 +608,7 @@ export function StatsView({ initialDate, today }: StatsViewProps = {}) {
                           </span>
                           {!recurringOnly && (
                             <span className="text-[var(--jira-text-secondary)] font-medium">
-                              +{person.one_off_completed} one-off
+                              {t('stats.oneOffCount', { count: person.one_off_completed })}
                             </span>
                           )}
                           <span className="text-sm font-bold text-[var(--jira-text-primary)] min-w-[2.25rem] text-right">
@@ -644,10 +653,12 @@ export function StatsView({ initialDate, today }: StatsViewProps = {}) {
                 id="stats-task-counts-heading"
                 className="text-sm sm:text-base font-bold text-[var(--jira-text-primary)]"
               >
-                {recurringOnly ? 'Recurring Tasks Completed' : 'Completed Tasks Breakdown'}
+                {recurringOnly
+                  ? t('stats.recurringTasksCompleted')
+                  : t('stats.completedTasksBreakdown')}
               </h3>
               <span className="text-xs font-medium text-[var(--jira-text-secondary)] tabular-nums">
-                {visibleTasks.length} {visibleTasks.length === 1 ? 'task' : 'tasks'}
+                {tp('plural.task', visibleTasks.length)}
               </span>
             </div>
 
@@ -658,13 +669,10 @@ export function StatsView({ initialDate, today }: StatsViewProps = {}) {
               >
                 <CheckCircle2 className="w-8 h-8 mx-auto text-[var(--jira-text-muted)]" />
                 <p className="mt-2 text-sm font-semibold text-[var(--jira-text-primary)]">
-                  {recurringOnly
-                    ? 'No recurring tasks completed in this period'
-                    : 'No completed tasks found for this period'}
+                  {recurringOnly ? t('stats.emptyRecurring') : t('stats.emptyAll')}
                 </p>
                 <p className="mt-1 text-xs text-[var(--jira-text-secondary)]">
-                  Try switching to another {period}, selecting &quot;All People&quot;, or showing
-                  all task types.
+                  {period === 'week' ? t('stats.emptyHintWeek') : t('stats.emptyHintMonth')}
                 </p>
               </div>
             ) : (
@@ -687,12 +695,13 @@ export function StatsView({ initialDate, today }: StatsViewProps = {}) {
                           >
                             <Repeat className="w-3 h-3" />
                             <span>
-                              Recurring{task.recreate_after ? ` · ${task.recreate_after}` : ''}
+                              {t('stats.recurringBadge')}
+                              {task.recreate_after ? ` · ${task.recreate_after}` : ''}
                             </span>
                           </span>
                         ) : (
                           <span className="inline-flex items-center px-2 py-0.5 rounded-md text-2xs font-medium bg-[var(--jira-canvas)] text-[var(--jira-text-secondary)] border border-[var(--jira-border)] shrink-0">
-                            One-off
+                            {t('stats.oneOffBadge')}
                           </span>
                         )}
                       </div>
@@ -735,7 +744,7 @@ export function StatsView({ initialDate, today }: StatsViewProps = {}) {
                           ? 'bg-[var(--jira-primary)] text-white shadow-xs'
                           : 'bg-[var(--jira-surface-elevated)] text-[var(--jira-text-primary)]'
                       }`}
-                      aria-label={`Completed ${task.count} ${task.count === 1 ? 'time' : 'times'}`}
+                      aria-label={tp('plural.completedTime', task.count)}
                     >
                       {task.count}×
                     </div>

@@ -14,6 +14,7 @@ import { useBoardStore } from '../store/boardStore.ts';
 import { AllTasksDoneCard } from './AllTasksDoneCard.tsx';
 import { AssigneeAvatar } from './AssigneeAvatar.tsx';
 import { IssueCard } from './IssueCard.tsx';
+import { useTranslation } from '../i18n/index.ts';
 
 interface PeopleColumnProps {
   person: AssigneePerson;
@@ -33,6 +34,7 @@ export function PeopleColumn({
   const accountTypes = useBoardStore((s) => s.accountTypes);
   const celebrationMascot = useBoardStore((s) => s.celebrationMascot);
   const searchQuery = useBoardStore((s) => s.searchQuery);
+  const { t } = useTranslation();
   const effectiveNow = useMemo(() => now ?? new Date(), [now, currentDateKey]);
   const columnId = person.accountId || person.displayName;
 
@@ -99,7 +101,7 @@ export function PeopleColumn({
               data-testid={`drop-badge-${columnId}`}
               className="text-2xs font-bold text-[var(--jira-primary)] bg-[var(--jira-primary)]/15 border border-[var(--jira-primary)]/30 px-2 py-0.5 rounded-full animate-pulse whitespace-nowrap"
             >
-              Assign here
+              {t('people.assignHere')}
             </span>
           )}
         </div>
@@ -130,7 +132,7 @@ export function PeopleColumn({
                   <div className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-rose-500/10 border border-rose-500/25">
                     <div className="flex items-center gap-1.5 text-xs font-bold text-rose-400">
                       <AlertCircle className="w-3.5 h-3.5" />
-                      <span>Overdue</span>
+                      <span>{t('people.sectionOverdue')}</span>
                     </div>
                     <span className="px-1.5 py-0.5 rounded-full text-2xs font-bold bg-rose-500/20 text-rose-300">
                       {overdue.length}
@@ -156,7 +158,7 @@ export function PeopleColumn({
                   <div className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-amber-500/10 border border-amber-500/25">
                     <div className="flex items-center gap-1.5 text-xs font-bold text-amber-400">
                       <Zap className="w-3.5 h-3.5" />
-                      <span>Expedited</span>
+                      <span>{t('people.sectionExpedited')}</span>
                     </div>
                     <span className="px-1.5 py-0.5 rounded-full text-2xs font-bold bg-amber-500/20 text-amber-300">
                       {expedited.length}
@@ -182,7 +184,7 @@ export function PeopleColumn({
                   <div className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-blue-500/10 border border-blue-500/25">
                     <div className="flex items-center gap-1.5 text-xs font-bold text-blue-400">
                       <PlayCircle className="w-3.5 h-3.5" />
-                      <span>In Progress</span>
+                      <span>{t('people.sectionInProgress')}</span>
                     </div>
                     <span className="px-1.5 py-0.5 rounded-full text-2xs font-bold bg-blue-500/20 text-blue-300">
                       {inProgress.length}
@@ -208,7 +210,7 @@ export function PeopleColumn({
                   <div className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-[var(--jira-surface-elevated)] border border-[var(--jira-border-subtle)]">
                     <div className="flex items-center gap-1.5 text-xs font-bold text-[var(--jira-text-secondary)]">
                       <CircleDot className="w-3.5 h-3.5" />
-                      <span>To Do</span>
+                      <span>{t('people.sectionToDo')}</span>
                     </div>
                     <span className="px-1.5 py-0.5 rounded-full text-2xs font-bold bg-[var(--jira-canvas)] text-[var(--jira-text-secondary)] border border-[var(--jira-border-subtle)]">
                       {other.length}
@@ -234,7 +236,7 @@ export function PeopleColumn({
                   <div className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/25">
                     <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-400">
                       <CheckCircle2 className="w-3.5 h-3.5" />
-                      <span>Done (last 24h)</span>
+                      <span>{t('people.sectionDone24h')}</span>
                     </div>
                     <span className="px-1.5 py-0.5 rounded-full text-2xs font-bold bg-emerald-500/20 text-emerald-300">
                       {done.length}
@@ -273,7 +275,7 @@ export function PeopleColumn({
                       : 'border-[var(--jira-border-subtle)] text-[var(--jira-text-secondary)]'
                   }`}
                 >
-                  {isOver ? 'Release to assign issue here' : 'No issues'}
+                  {isOver ? t('people.releaseToAssign') : t('people.noIssues')}
                 </div>
               )}
             </>

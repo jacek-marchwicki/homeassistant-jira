@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.12.0
+
+- feat: add online task completion statistics by week, month, and person with local date picker and header switcher (HOME-15718)
+- feat(backend): handle recurring task cloning on Done transitions via UI and MCP with preserved priority and top rank (HOME-15717)
+- feat(frontend): auto-refresh dashboard on midnight date rollover (HOME-15715)
+- feat(frontend): add Tomorrow quick-date option alongside Today (HOME-15690)
+- feat(android): auto-start kiosk app after device reboot (HOME-15721)
+- feat(android): add toggle for wake screen lock when charger is unplugged (HOME-15659)
+
 ## 0.11.3
 
 - feat(gemini): generate ai background images immediately for newly created tasks (HOME-15653)

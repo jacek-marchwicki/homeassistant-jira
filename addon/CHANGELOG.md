@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.14.1
+
+- fix(users): prune removed Jira users and deduplicate renamed users by accountId
+- feat(settings): move theme switcher from header to settings view
+
 ## 0.14.0
 
 - Added full multi-language support (English and Polish) across the Web Dashboard and Android Kiosk Companion app, defaulting to device system language

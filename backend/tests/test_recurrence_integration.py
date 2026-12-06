@@ -2,12 +2,15 @@
 
 Verifies:
 - UI HTTP transition (POST /api/issues/{key}/transition -> sync worker) clones repeating tasks
-  with Highest priority, top rank, calculated dates, storage persistence, and WebSocket broadcast.
+  preserving the original priority, placed at the top rank, with calculated dates, storage
+  persistence, and WebSocket broadcast.
 - UI HTTP PATCH update moving status to Done clones repeating tasks identically.
 - MCP home_tasks_transition_task and home_tasks_edit_task clone repeating tasks identically.
+- All priority levels (Lowest, Low, Medium, High, Highest) are preserved verbatim while
+  ranking strictly at the top of the board.
 - Non-Done transitions, already-Done re-transitions, missing/invalid recreate_after do NOT clone.
 - Webhook processor (JiraWebhookProcessor & POST /api/webhooks/jira) NEVER clones tasks.
-- JiraCloudClient mock HTTP test verifies exact POST /rest/api/3/issue payload (Highest priority,
+- JiraCloudClient mock HTTP test verifies exact POST /rest/api/3/issue payload (original priority,
   calculated customfield_10015 & duedate, customfield_10027) and PUT /rest/agile/1.0/issue/rank.
 - Transient cloning failures are logged and never break the Done transition itself.
 """
@@ -83,7 +86,7 @@ def _make_repeating_issue(
 
 
 def test_ui_http_transition_to_done_clones_repeating_task_and_broadcasts_ws() -> None:
-    """UI POST /api/issues/{key}/transition -> Done clones repeating task at top with Highest."""
+    """UI transition -> Done clones repeating task at top preserving original priority."""
     client = TestClient(app)
 
     repeating = _make_repeating_issue(
@@ -154,7 +157,7 @@ def test_ui_http_transition_to_done_clones_repeating_task_and_broadcasts_ws() ->
     assert cloned_key.startswith("HOME-")
     assert cloned_payload["summary"] == "Change water filter"
     assert cloned_payload["description"] == "Replace cartridge under sink"
-    assert cloned_payload["priority"] == "highest"
+    assert cloned_payload["priority"] == "low"
     assert cloned_payload["issue_type"] == "task"
     assert cloned_payload["status"]["category"] == "todo"
     assert cloned_payload["start_date"] == "2026-05-01"
@@ -168,7 +171,7 @@ def test_ui_http_transition_to_done_clones_repeating_task_and_broadcasts_ws() ->
     # Persisted in storage and displayed at the very top of GET /api/board
     stored_clone = main_mod.storage.get_issue(cloned_key)
     assert stored_clone is not None
-    assert stored_clone.priority == Priority.HIGHEST
+    assert stored_clone.priority == Priority.LOW
     assert stored_clone.rank is not None and stored_clone.rank < existing_top.rank
 
     board_after = client.get("/api/board").json()
@@ -212,14 +215,14 @@ def test_ui_http_patch_to_done_also_clones_repeating_task() -> None:
     )
     assert expected_dates is not None
     assert clone.summary == "Pay electricity bill"
-    assert clone.priority == Priority.HIGHEST
+    assert clone.priority == Priority.MEDIUM
     assert clone.start_date == expected_dates.start_date
     assert clone.due_date == expected_dates.due_date
     assert clone.rank is not None and clone.rank < repeating.rank
 
 
 def test_mcp_transition_task_to_done_clones_repeating_task() -> None:
-    """MCP home_tasks_transition_task -> done clones repeating task at top with Highest."""
+    """MCP home_tasks_transition_task -> done clones repeating task at top with same priority."""
     client = TestClient(app)
 
     top_task = _make_repeating_issue(
@@ -291,7 +294,7 @@ def test_mcp_transition_task_to_done_clones_repeating_task() -> None:
     assert recreated["key"] != "HOME-401"
     assert recreated["summary"] == "Mow the lawn"
     assert recreated["description"] == "Front and back yard"
-    assert recreated["priority"] == "highest"
+    assert recreated["priority"] == "low"
     assert recreated["start_date"] == "2026-04-11"
     assert recreated["due_date"] == "2026-04-13"
     assert recreated["recreate_after"] == "!10d"
@@ -314,6 +317,7 @@ def test_mcp_edit_task_to_done_clones_repeating_task() -> None:
     repeating = _make_repeating_issue(
         key="HOME-450",
         summary="Take vitamins",
+        priority=Priority.HIGH,
         start_date="2026-04-10",
         due_date=None,
         recreate_after="!1d",
@@ -338,9 +342,63 @@ def test_mcp_edit_task_to_done_clones_repeating_task() -> None:
     assert tool_result["status"]["category"] == "done"
     assert "recreated_task" in tool_result
     recreated = tool_result["recreated_task"]
-    assert recreated["priority"] == "highest"
+    assert recreated["priority"] == "high"
     assert recreated["start_date"] == "2026-04-11"
     assert recreated["due_date"] is None
+
+
+def test_clone_preserves_original_priority_for_all_levels_while_ranking_at_top() -> None:
+    """Every priority level (Lowest..Highest) must be preserved verbatim at top display order."""
+
+    async def _test() -> None:
+        for idx, prio in enumerate(
+            [
+                Priority.LOWEST,
+                Priority.LOW,
+                Priority.MEDIUM,
+                Priority.HIGH,
+                Priority.HIGHEST,
+            ],
+            start=1,
+        ):
+            storage = SQLiteStorage(":memory:")
+            storage.init_db()
+            top_issue = _make_repeating_issue(
+                key=f"HOME-{100 + idx}",
+                summary="Existing top task",
+                priority=Priority.HIGHEST,
+                recreate_after=None,
+                rank="0|i00002:",
+            )
+            prev_issue = _make_repeating_issue(
+                key=f"HOME-{200 + idx}",
+                summary=f"Repeat {prio.value}",
+                priority=prio,
+                start_date="2026-04-01",
+                due_date=None,
+                recreate_after="!1w",
+                rank="0|i00009:",
+            )
+            done_issue = prev_issue.model_copy(
+                update={"status": JiraStatus(id="4", name="Done", category=StatusCategory.DONE)}
+            )
+            fake_jira = FakeJiraClient(initial_issues=[top_issue, done_issue])
+            storage.save_issues([top_issue, done_issue])
+
+            cloned = await clone_recurring_issue_if_needed(
+                previous_issue=prev_issue,
+                transitioned_issue=done_issue,
+                jira_client=fake_jira,
+                storage=storage,
+                board_id="HOME",
+                today=date(2026, 4, 10),
+            )
+            assert cloned is not None
+            assert cloned.priority == prio
+            assert cloned.rank is not None
+            assert cloned.rank < top_issue.rank
+
+    asyncio.run(_test())
 
 
 def test_non_done_transition_does_not_clone() -> None:
@@ -537,8 +595,8 @@ def test_webhook_done_transition_never_clones_repeating_task() -> None:
 
 
 def test_jira_cloud_client_clone_payload_and_rank_to_top() -> None:
-    """Verify JiraCloudClient sends Highest priority, calculated dates, customfield_10027,
-    and ranks the cloned issue before the current top issue."""
+    """Verify JiraCloudClient preserves original priority, sends calculated dates &
+    customfield_10027, and ranks the cloned issue before the current top issue."""
 
     async def _test() -> None:
         recorded_requests: list[tuple[str, str, dict[str, Any] | None]] = []
@@ -599,7 +657,7 @@ def test_jira_cloud_client_clone_payload_and_rank_to_top() -> None:
                                 ],
                             },
                             "issuetype": {"name": "Task"},
-                            "priority": {"name": "Highest"},
+                            "priority": {"name": "Low"},
                             "status": {
                                 "id": "10003",
                                 "name": "Ready",
@@ -689,7 +747,7 @@ def test_jira_cloud_client_clone_payload_and_rank_to_top() -> None:
 
         assert cloned is not None
         assert cloned.key == "HOME-999"
-        assert cloned.priority == Priority.HIGHEST
+        assert cloned.priority == Priority.LOW
         assert cloned.start_date == "2026-07-01"
         assert cloned.due_date == "2026-07-05"
         assert cloned.recreate_after == "!3m"
@@ -703,7 +761,7 @@ def test_jira_cloud_client_clone_payload_and_rank_to_top() -> None:
         fields = create_reqs[0][2]["fields"]
         assert fields["summary"] == "Clean HVAC filter"
         assert fields["project"] == {"key": "HOME"}
-        assert fields["priority"] == {"name": "Highest"}
+        assert fields["priority"] == {"name": "Low"}
         assert fields["customfield_10015"] == "2026-07-01"
         assert fields["duedate"] == "2026-07-05"
         assert fields["customfield_10027"] == "!3m"

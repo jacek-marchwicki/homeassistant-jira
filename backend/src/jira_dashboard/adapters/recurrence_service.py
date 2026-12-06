@@ -17,7 +17,6 @@ from jira_dashboard.adapters.jira_client import JiraClientProtocol
 from jira_dashboard.adapters.storage_protocol import StorageProtocol
 from jira_dashboard.domain import (
     JiraIssue,
-    Priority,
     StatusCategory,
     calculate_recurrence_dates,
     compute_top_rank_and_before_key,
@@ -86,7 +85,7 @@ async def clone_recurring_issue_if_needed(
     base_url: str = "",
     today: date | None = None,
 ) -> JiraIssue | None:
-    """Clone a recurring task into a new Highest-priority, top-ranked issue on Done.
+    """Clone a recurring task preserving its original priority and ranking it at the top on Done.
 
     Returns the newly created ``JiraIssue`` if a clone was created, or ``None`` if
     the transition does not qualify for recurrence or if creation failed (errors are
@@ -128,7 +127,7 @@ async def clone_recurring_issue_if_needed(
             summary=source_issue.summary,
             description=source_issue.description,
             issue_type=source_issue.issue_type,
-            priority=Priority.HIGHEST,
+            priority=source_issue.priority,
             status_category=StatusCategory.TODO,
             status_name=initial_status_name,
             assignee_name=source_issue.assignee.display_name if source_issue.assignee else None,

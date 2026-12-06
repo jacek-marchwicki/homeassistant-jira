@@ -2071,4 +2071,124 @@ describe('URL navigation', () => {
       expect(useBoardStore.getState().editingIssue?.summary).toBe('Remote Linked Issue');
     });
   });
+
+  describe('handleDateRollover (midnight auto-refresh)', () => {
+    it('updates currentDateKey and triggers a silent background board refresh when online', async () => {
+      useBoardStore.setState({
+        currentDateKey: '2026-06-10',
+        pendingRolloverRefresh: false,
+        isAuthRequired: false,
+        offlineOutbox: [],
+        boardName: 'Home Tasks',
+        issues: [mockIssue],
+        errorMessage: null,
+      });
+
+      const fetchMock = vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          board_name: 'Home Tasks',
+          sprint_name: 'Sprint 2',
+          columns: DEFAULT_COLUMNS,
+          issues: [mockIssue],
+        }),
+      });
+      global.fetch = fetchMock;
+
+      await useBoardStore.getState().handleDateRollover('2026-06-11');
+
+      expect(useBoardStore.getState().currentDateKey).toBe('2026-06-11');
+      expect(useBoardStore.getState().pendingRolloverRefresh).toBe(false);
+      expect(useBoardStore.getState().errorMessage).toBeNull();
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.stringContaining('/api/board'),
+        expect.objectContaining({ credentials: 'include' })
+      );
+    });
+
+    it('keeps existing board without error banner when silent midnight refresh returns HTTP 503', async () => {
+      useBoardStore.setState({
+        currentDateKey: '2026-06-10',
+        pendingRolloverRefresh: false,
+        isAuthRequired: false,
+        offlineOutbox: [],
+        boardName: 'Home Tasks',
+        issues: [mockIssue],
+        errorMessage: null,
+      });
+
+      global.fetch = vi.fn().mockResolvedValue({
+        ok: false,
+        status: 503,
+        json: async () => ({ detail: 'Service Unavailable' }),
+      });
+
+      await useBoardStore.getState().handleDateRollover('2026-06-11');
+
+      expect(useBoardStore.getState().currentDateKey).toBe('2026-06-11');
+      expect(useBoardStore.getState().errorMessage).toBeNull();
+      expect(useBoardStore.getState().pendingRolloverRefresh).toBe(true);
+      expect(useBoardStore.getState().issues).toHaveLength(1);
+    });
+
+    it('updates currentDateKey and defers network refresh when offlineOutbox has unsynced mutations', async () => {
+      useBoardStore.setState({
+        currentDateKey: '2026-06-10',
+        pendingRolloverRefresh: false,
+        isAuthRequired: false,
+        offlineOutbox: [
+          {
+            id: 'tx-1',
+            action: 'update_issue',
+            issueKey: 'PROJ-101',
+            payload: { summary: 'Local edit' },
+            createdAt: Date.now(),
+          },
+        ],
+        boardName: 'Home Tasks',
+        issues: [mockIssue],
+      });
+
+      const fetchMock = vi.fn();
+      global.fetch = fetchMock;
+
+      await useBoardStore.getState().handleDateRollover('2026-06-11');
+
+      expect(useBoardStore.getState().currentDateKey).toBe('2026-06-11');
+      expect(useBoardStore.getState().pendingRolloverRefresh).toBe(true);
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('replays deferred midnight board refresh when coming back online', async () => {
+      useBoardStore.setState({
+        currentDateKey: '2026-06-11',
+        pendingRolloverRefresh: true,
+        isAuthRequired: false,
+        offlineOutbox: [],
+        syncStatus: 'offline',
+        boardName: 'Home Tasks',
+        issues: [mockIssue],
+      });
+
+      const fetchMock = vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          board_name: 'Home Tasks',
+          sprint_name: 'Active Sprint',
+          columns: DEFAULT_COLUMNS,
+          issues: [mockIssue],
+        }),
+      });
+      global.fetch = fetchMock;
+
+      window.dispatchEvent(new Event('online'));
+      await new Promise((r) => setTimeout(r, 20));
+
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.stringContaining('/api/board'),
+        expect.objectContaining({ credentials: 'include' })
+      );
+      expect(useBoardStore.getState().pendingRolloverRefresh).toBe(false);
+    });
+  });
 });

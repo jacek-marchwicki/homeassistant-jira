@@ -9,6 +9,7 @@ interface BacklogListProps {
   issues: JiraIssue[];
   emptyMessage?: string;
   isHighlighted?: boolean;
+  now?: Date;
 }
 
 export function BacklogList({
@@ -17,6 +18,7 @@ export function BacklogList({
   issues,
   emptyMessage = 'No issues in this section',
   isHighlighted = false,
+  now,
 }: BacklogListProps) {
   const { setNodeRef, isOver } = useDroppable({
     id,
@@ -42,7 +44,7 @@ export function BacklogList({
     >
       <SortableContext items={issueKeys} strategy={verticalListSortingStrategy}>
         {issues.map((issue) => (
-          <BacklogIssueRow key={issue.key} issue={issue} />
+          <BacklogIssueRow key={issue.key} issue={issue} now={now} />
         ))}
       </SortableContext>
 

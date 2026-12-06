@@ -35,7 +35,7 @@ interface PeopleBoardProps {
   now?: Date;
 }
 
-export function PeopleBoard({ now = new Date() }: PeopleBoardProps) {
+export function PeopleBoard({ now }: PeopleBoardProps) {
   const {
     issues,
     columns,
@@ -46,11 +46,14 @@ export function PeopleBoard({ now = new Date() }: PeopleBoardProps) {
     activeFilters,
     activeFilter,
     searchQuery,
+    currentDateKey,
     updateIssueOptimistic,
     rankIssueOptimistic,
     moveToBacklog,
     moveToBoard,
   } = useBoardStore();
+
+  const effectiveNow = useMemo(() => now ?? new Date(), [now, currentDateKey]);
 
   const [activeIssue, setActiveIssue] = useState<JiraIssue | null>(null);
   const [overTargetId, setOverTargetId] = useState<string | null>(null);
@@ -74,8 +77,8 @@ export function PeopleBoard({ now = new Date() }: PeopleBoardProps) {
 
   // Separate Backlog issues from Active Board issues
   const { boardIssues, backlogIssues } = useMemo(
-    () => splitIssuesByBacklog(issues, columns, 1, now),
-    [issues, columns, now]
+    () => splitIssuesByBacklog(issues, columns, 1, effectiveNow),
+    [issues, columns, effectiveNow]
   );
 
   // Extract all team members / assignees
@@ -193,7 +196,7 @@ export function PeopleBoard({ now = new Date() }: PeopleBoardProps) {
               activeFilters,
               activeFilter,
               searchQuery,
-              now,
+              now: effectiveNow,
               accountTypes,
               showChildren,
             });
@@ -204,7 +207,7 @@ export function PeopleBoard({ now = new Date() }: PeopleBoardProps) {
                 key={colId}
                 person={person}
                 issues={personIssues}
-                now={now}
+                now={effectiveNow}
                 isHighlighted={overTargetId === `people-column-${colId}`}
               />
             );
@@ -214,6 +217,7 @@ export function PeopleBoard({ now = new Date() }: PeopleBoardProps) {
         {/* Backlog Displayed Separately at Bottom */}
         <BacklogPanel
           issues={backlogIssues}
+          now={effectiveNow}
           isHighlighted={overTargetId === 'backlog'}
         />
       </main>
@@ -221,9 +225,9 @@ export function PeopleBoard({ now = new Date() }: PeopleBoardProps) {
       <DragOverlay>
         {activeIssue ? (
           isBacklogIssue(activeIssue, columns) ? (
-            <BacklogIssueRow issue={activeIssue} isDragOverlay />
+            <BacklogIssueRow issue={activeIssue} now={effectiveNow} isDragOverlay />
           ) : (
-            <IssueCard issue={activeIssue} isDragOverlay />
+            <IssueCard issue={activeIssue} now={effectiveNow} isDragOverlay />
           )
         ) : null}
       </DragOverlay>

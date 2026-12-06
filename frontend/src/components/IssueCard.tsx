@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import {
@@ -27,6 +27,7 @@ interface IssueCardProps {
   isDragOverlay?: boolean;
   sortableId?: string;
   sourceColumnId?: string;
+  now?: Date;
 }
 
 export function IssueCard({
@@ -34,13 +35,16 @@ export function IssueCard({
   isDragOverlay = false,
   sortableId,
   sourceColumnId,
+  now,
 }: IssueCardProps) {
-  const { columns, markIssueDoneWithUndo, setEditingIssue, accountTypes } = useBoardStore();
+  const { columns, markIssueDoneWithUndo, setEditingIssue, accountTypes, currentDateKey } =
+    useBoardStore();
+  const effectiveNow = useMemo(() => now ?? new Date(), [now, currentDateKey]);
   const currentColumn = getColumnForIssue(issue, columns);
   const isDone = (currentColumn?.category || issue.status.category) === 'done';
   const dueDateStr = issue.due_date ?? issue.dueDate;
-  const isOverdue = isIssueOverdue(issue);
-  const isExpedited = isIssueExpedited(issue);
+  const isOverdue = isIssueOverdue(issue, effectiveNow);
+  const isExpedited = isIssueExpedited(issue, effectiveNow);
   const itemId = sortableId || issue.key;
 
   const {

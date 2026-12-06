@@ -23,6 +23,7 @@ import {
   pushRoute,
   replaceRoute,
 } from '../utils/navigation.ts';
+import { getLocalDateKey } from '../utils/useMidnightRefresh.ts';
 
 const CATEGORY_TITLES: Record<JiraStatusCategory, string> = {
   todo: 'To Do',
@@ -310,10 +311,16 @@ export interface BoardStoreState {
   availableUsers: JiraUser[];
   authStatus: AuthStatus | null;
   isAuthRequired: boolean;
+  /** Current local calendar date key (YYYY-MM-DD), updated reactively on midnight rollover. */
+  currentDateKey: string;
+  /** True when a midnight rollover occurred while offline/queued and still needs a background board refresh. */
+  pendingRolloverRefresh: boolean;
 
   // Actions
   setTheme: (theme: ThemeMode) => void;
   setWsConnected: (connected: boolean) => void;
+  setCurrentDateKey: (dateKey: string) => void;
+  handleDateRollover: (newDateKey?: string) => Promise<void>;
   checkAuthStatus: () => Promise<AuthStatus | null>;
   logout: () => Promise<void>;
   setActiveFilters: (filters: string[]) => void;
@@ -342,7 +349,7 @@ export interface BoardStoreState {
   resolveRouteTask: () => void;
   moveToBacklog: (issueKey: string) => Promise<void>;
   moveToBoard: (issueKey: string) => Promise<void>;
-  loadBoard: () => Promise<void>;
+  loadBoard: (options?: { silent?: boolean }) => Promise<void>;
   fetchUsers: () => Promise<void>;
   fetchGeminiStats: () => Promise<void>;
   transitionIssueOptimistic: (
@@ -512,6 +519,8 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
   availableUsers: initialCache?.availableUsers || [],
   authStatus: null,
   isAuthRequired: false,
+  currentDateKey: getLocalDateKey(),
+  pendingRolloverRefresh: false,
 
   checkAuthStatus: async () => {
     try {
@@ -1007,7 +1016,39 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
     set({ errorMessage: msg });
   },
 
-  loadBoard: async () => {
+  setCurrentDateKey: (dateKey: string) => {
+    if (dateKey && dateKey !== get().currentDateKey) {
+      set({ currentDateKey: dateKey });
+    }
+  },
+
+  handleDateRollover: async (newDateKey?: string) => {
+    const resolvedKey = newDateKey || getLocalDateKey();
+    if (resolvedKey !== get().currentDateKey) {
+      set({ currentDateKey: resolvedKey });
+    }
+
+    if (get().isAuthRequired) {
+      return;
+    }
+
+    // If explicitly offline or local offline mutations are queued, defer network refresh
+    if (
+      (typeof navigator !== 'undefined' && navigator.onLine === false) ||
+      get().offlineOutbox.length > 0
+    ) {
+      set({ pendingRolloverRefresh: true });
+      return;
+    }
+
+    await get().loadBoard({ silent: true });
+    if (get().syncStatus === 'offline') {
+      set({ pendingRolloverRefresh: true });
+    }
+  },
+
+  loadBoard: async (options?: { silent?: boolean }) => {
+    const silent = Boolean(options?.silent);
     const hasExistingData = get().issues.length > 0 || Boolean(get().boardName);
     if (!hasExistingData) {
       set({ isLoading: true });
@@ -1044,6 +1085,8 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
           isSyncing: false,
           initialSyncCompleted: true,
           isAuthRequired: false,
+          pendingRolloverRefresh: false,
+          ...(get().offlineOutbox.length === 0 ? { syncStatus: 'synced' as const } : {}),
         });
         void get().resolveRouteTask();
       } else {
@@ -1060,10 +1103,14 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
           return;
         }
         set({
-          errorMessage: err.detail || `Failed to load board (HTTP ${res.status})`,
+          errorMessage:
+            silent && hasExistingData
+              ? get().errorMessage
+              : err.detail || `Failed to load board (HTTP ${res.status})`,
           isLoading: false,
           isSyncing: false,
           initialSyncCompleted: true,
+          ...(silent ? { pendingRolloverRefresh: true } : {}),
         });
         void get().resolveRouteTask();
       }
@@ -1075,6 +1122,7 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
         isSyncing: false,
         initialSyncCompleted: true,
         syncStatus: 'offline',
+        ...(silent ? { pendingRolloverRefresh: true } : {}),
       });
       void get().resolveRouteTask();
     }
@@ -2264,8 +2312,21 @@ function persistCurrentBoardState(get: () => BoardStoreState): void {
 
 if (typeof window !== 'undefined' && window.addEventListener) {
   window.addEventListener('online', () => {
+    const state = useBoardStore.getState();
+    const refreshIfRolloverPending = () => {
+      const after = useBoardStore.getState();
+      if (
+        after.pendingRolloverRefresh &&
+        after.offlineOutbox.length === 0 &&
+        !after.isAuthRequired
+      ) {
+        void after.loadBoard({ silent: true });
+      }
+    };
     if (!(window as any).__DISABLE_AUTO_FLUSH__) {
-      void useBoardStore.getState().flushOfflineQueue();
+      void Promise.resolve(state.flushOfflineQueue()).then(refreshIfRolloverPending);
+    } else {
+      refreshIfRolloverPending();
     }
   });
 }

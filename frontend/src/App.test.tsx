@@ -321,3 +321,276 @@ describe('App component loading indicator & board rendering', () => {
     }
   });
 });
+
+describe('App midnight / day-rollover auto-refresh (HOME-15715)', () => {
+  let container: HTMLDivElement;
+  let root: ReturnType<typeof createRoot>;
+  const originalWebSocket = global.WebSocket;
+
+  const futureStartIssue: JiraIssue = {
+    id: '201',
+    key: 'HOME-201',
+    summary: 'Task starting tomorrow morning',
+    priority: 'medium',
+    status: { id: 'col-todo', name: 'To Do', category: 'todo' },
+    assignee: { displayName: 'Jacek Marchwicki', accountId: 'usr-jacek' },
+    start_date: '2026-06-11',
+    updated_at: '2026-06-10T10:00:00Z',
+  };
+
+  const dueTodayIssue: JiraIssue = {
+    id: '202',
+    key: 'HOME-202',
+    summary: 'Task due June 10 becoming overdue',
+    priority: 'medium',
+    status: { id: 'col-todo', name: 'To Do', category: 'todo' },
+    assignee: { displayName: 'Jacek Marchwicki', accountId: 'usr-jacek' },
+    due_date: '2026-06-10',
+    updated_at: '2026-06-10T10:00:00Z',
+  };
+
+  const dueTomorrowIssue: JiraIssue = {
+    id: '203',
+    key: 'HOME-203',
+    summary: 'Task due June 11 becoming expedited',
+    priority: 'medium',
+    status: { id: 'col-todo', name: 'To Do', category: 'todo' },
+    assignee: { displayName: 'Jacek Marchwicki', accountId: 'usr-jacek' },
+    due_date: '2026-06-11',
+    updated_at: '2026-06-10T10:00:00Z',
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    class StubWebSocket {
+      onopen: (() => void) | null = null;
+      onmessage: ((event: any) => void) | null = null;
+      onclose: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      close = vi.fn();
+    }
+    global.WebSocket = StubWebSocket as any;
+    window.history.replaceState(null, '', '/people');
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+  });
+
+  afterEach(async () => {
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+    global.WebSocket = originalWebSocket;
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it('automatically updates date-dependent filtering, sections, and refreshes board at local midnight', async () => {
+    vi.setSystemTime(new Date(2026, 5, 10, 23, 59, 50, 0));
+
+    const boardPayload = {
+      board_name: 'Home Tasks',
+      sprint_name: 'Active Sprint',
+      columns: [
+        { id: 'col-todo', name: 'To Do', category: 'todo', status_ids: ['1'] },
+        { id: 'col-done', name: 'Done', category: 'done', status_ids: ['3'] },
+      ],
+      issues: [futureStartIssue, dueTodayIssue, dueTomorrowIssue],
+    };
+
+    const fetchMock = vi.fn().mockImplementation((url: string) => {
+      if (String(url).includes('/api/auth/config')) {
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({ authMode: 'none', googleClientId: null, authenticated: true, user: null }),
+        });
+      }
+      if (String(url).includes('/api/users')) {
+        return Promise.resolve({ ok: true, json: async () => [] });
+      }
+      if (String(url).includes('/api/account-types')) {
+        return Promise.resolve({ ok: true, json: async () => ({ account_types: {} }) });
+      }
+      return Promise.resolve({
+        ok: true,
+        json: async () => boardPayload,
+      });
+    });
+    global.fetch = fetchMock;
+
+    act(() => {
+      useBoardStore.setState({
+        isLoading: false,
+        boardName: 'Home Tasks',
+        sprintName: 'Active Sprint',
+        currentView: 'people',
+        currentUser: 'Jacek Marchwicki',
+        activeFilters: ['my', 'active', 'hide_epics'],
+        activeFilter: 'my,active,hide_epics',
+        issues: [futureStartIssue, dueTodayIssue, dueTomorrowIssue],
+        offlineOutbox: [],
+        pendingRolloverRefresh: false,
+        errorMessage: null,
+        isAuthRequired: false,
+        editingIssue: null,
+        routeTaskKey: null,
+      });
+    });
+
+    await act(async () => {
+      root.render(<App />);
+    });
+
+    // Before midnight (June 10 23:59:50):
+    expect(useBoardStore.getState().currentDateKey).toBe('2026-06-10');
+    expect(container.textContent).not.toContain('Task starting tomorrow morning');
+    expect(container.querySelector('[data-testid="people-section-overdue"]')).toBeNull();
+    expect(
+      container.querySelector('[data-testid="people-section-expedited"]')?.textContent
+    ).toContain('Task due June 10 becoming overdue');
+    expect(
+      container.querySelector('[data-testid="people-section-other"]')?.textContent
+    ).toContain('Task due June 11 becoming expedited');
+
+    const boardCallsBefore = fetchMock.mock.calls.filter(([u]) =>
+      String(u).includes('/api/board')
+    ).length;
+
+    // Cross midnight into June 11 00:00:01
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(11_000);
+    });
+
+    // After midnight (June 11 00:00:01):
+    expect(useBoardStore.getState().currentDateKey).toBe('2026-06-11');
+    // 1. Future start_date task now appears immediately
+    expect(container.textContent).toContain('Task starting tomorrow morning');
+    // 2. Task due June 10 moved from Expedited -> Overdue
+    expect(
+      container.querySelector('[data-testid="people-section-overdue"]')?.textContent
+    ).toContain('Task due June 10 becoming overdue');
+    // 3. Task due June 11 moved from To Do -> Expedited
+    expect(
+      container.querySelector('[data-testid="people-section-expedited"]')?.textContent
+    ).toContain('Task due June 11 becoming expedited');
+    // 4. Silent background /api/board refresh was triggered
+    const boardCallsAfter = fetchMock.mock.calls.filter(([u]) =>
+      String(u).includes('/api/board')
+    ).length;
+    expect(boardCallsAfter).toBeGreaterThan(boardCallsBefore);
+  });
+
+  it('re-evaluates task visibility and overdue badges at midnight even while offline without crashing or showing errors', async () => {
+    vi.setSystemTime(new Date(2026, 5, 10, 23, 59, 50, 0));
+
+    // All network requests fail (offline)
+    global.fetch = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'));
+
+    act(() => {
+      useBoardStore.setState({
+        isLoading: false,
+        boardName: 'Home Tasks',
+        sprintName: 'Active Sprint',
+        currentView: 'people',
+        currentUser: 'Jacek Marchwicki',
+        activeFilters: ['my', 'active', 'hide_epics'],
+        activeFilter: 'my,active,hide_epics',
+        issues: [futureStartIssue, dueTodayIssue],
+        offlineOutbox: [],
+        pendingRolloverRefresh: false,
+        errorMessage: null,
+        isAuthRequired: false,
+        editingIssue: null,
+        routeTaskKey: null,
+      });
+    });
+
+    await act(async () => {
+      root.render(<App />);
+    });
+
+    expect(container.textContent).not.toContain('Task starting tomorrow morning');
+    expect(container.querySelector('[data-testid="people-section-overdue"]')).toBeNull();
+
+    // Advance across midnight while offline
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(11_000);
+    });
+
+    // UI still immediately reflects June 11 even though fetch rejected
+    expect(useBoardStore.getState().currentDateKey).toBe('2026-06-11');
+    expect(container.textContent).toContain('Task starting tomorrow morning');
+    expect(
+      container.querySelector('[data-testid="people-section-overdue"]')?.textContent
+    ).toContain('Task due June 10 becoming overdue');
+    // No disruptive error banner shown
+    expect(useBoardStore.getState().errorMessage).toBeNull();
+    expect(useBoardStore.getState().pendingRolloverRefresh).toBe(true);
+  });
+
+  it('catches missed midnight rollover when waking from sleep via visibilitychange', async () => {
+    vi.setSystemTime(new Date(2026, 5, 10, 22, 0, 0, 0));
+
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        board_name: 'Home Tasks',
+        sprint_name: 'Active Sprint',
+        columns: [
+          { id: 'col-todo', name: 'To Do', category: 'todo', status_ids: ['1'] },
+          { id: 'col-done', name: 'Done', category: 'done', status_ids: ['3'] },
+        ],
+        issues: [futureStartIssue, dueTodayIssue],
+      }),
+    });
+    global.fetch = fetchMock;
+
+    act(() => {
+      useBoardStore.setState({
+        isLoading: false,
+        boardName: 'Home Tasks',
+        sprintName: 'Active Sprint',
+        currentView: 'people',
+        currentUser: 'Jacek Marchwicki',
+        activeFilters: ['my', 'active', 'hide_epics'],
+        activeFilter: 'my,active,hide_epics',
+        issues: [futureStartIssue, dueTodayIssue],
+        offlineOutbox: [],
+        pendingRolloverRefresh: false,
+        errorMessage: null,
+        isAuthRequired: false,
+        editingIssue: null,
+        routeTaskKey: null,
+      });
+    });
+
+    await act(async () => {
+      root.render(<App />);
+    });
+
+    expect(container.textContent).not.toContain('Task starting tomorrow morning');
+    const boardCallsBefore = fetchMock.mock.calls.filter(([u]) =>
+      String(u).includes('/api/board')
+    ).length;
+
+    // Simulate tablet sleeping overnight and waking at 07:15 next morning
+    vi.setSystemTime(new Date(2026, 5, 11, 7, 15, 0, 0));
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => 'visible',
+    });
+
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+      await Promise.resolve();
+    });
+
+    expect(useBoardStore.getState().currentDateKey).toBe('2026-06-11');
+    expect(container.textContent).toContain('Task starting tomorrow morning');
+    const boardCallsAfter = fetchMock.mock.calls.filter(([u]) =>
+      String(u).includes('/api/board')
+    ).length;
+    expect(boardCallsAfter).toBeGreaterThan(boardCallsBefore);
+  });
+});

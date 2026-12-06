@@ -15,6 +15,7 @@ import { UndoSnackbar } from './components/UndoSnackbar.tsx';
 import { useBoardStore } from './store/boardStore.ts';
 import { getCurrentRoute } from './utils/navigation.ts';
 import { getWsUrl } from './utils/paths.ts';
+import { getLocalDateKey, useMidnightRefresh } from './utils/useMidnightRefresh.ts';
 import { usePwaInstall } from './utils/usePwaInstall.ts';
 
 const RECONNECT_DELAY_MS = 3000;
@@ -42,6 +43,8 @@ export default function App() {
     isAuthRequired,
     checkAuthStatus,
     boardId,
+    setCurrentDateKey,
+    handleDateRollover,
   } = useBoardStore();
   const {
     canInstall,
@@ -69,9 +72,17 @@ export default function App() {
 
   // 1. Check Authentication Status & Initial Load of Board State
   useEffect(() => {
+    setCurrentDateKey(getLocalDateKey());
     checkAuthStatus();
     loadBoard();
-  }, [checkAuthStatus, loadBoard]);
+  }, [checkAuthStatus, loadBoard, setCurrentDateKey]);
+
+  // 1b. Auto-refresh UI and board data on local midnight date rollover (24/7 wallboards & kiosks)
+  useMidnightRefresh({
+    onDateRollover: (newDateKey) => {
+      void handleDateRollover(newDateKey);
+    },
+  });
 
   // 2. Establish Resilient WebSocket Connection for Real-Time State Sync
   useEffect(() => {

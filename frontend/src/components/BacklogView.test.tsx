@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BacklogView } from './BacklogView.tsx';
@@ -156,5 +156,68 @@ describe('BacklogView component', () => {
     await act(async () => {
       root.unmount();
     });
+  });
+
+  it('re-evaluates active start_date filter and due date badges immediately when currentDateKey rolls over', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date(2026, 5, 10, 23, 59, 55, 0));
+
+      const rollingIssues: JiraIssue[] = [
+        {
+          id: '10',
+          key: 'HOME-10',
+          summary: 'Starts on June 11',
+          priority: 'medium',
+          status: { id: 'col-todo', name: 'To Do', category: 'todo' },
+          assignee: { displayName: 'Jacek Marchwicki' },
+          start_date: '2026-06-11',
+        },
+        {
+          id: '11',
+          key: 'HOME-11',
+          summary: 'Due on June 10',
+          priority: 'medium',
+          status: { id: '0', name: 'Backlog', category: 'todo' },
+          assignee: { displayName: 'Jacek Marchwicki' },
+          due_date: '2026-06-10',
+        },
+      ];
+
+      act(() => {
+        useBoardStore.setState({
+          issues: rollingIssues,
+          activeFilters: ['active'],
+          activeFilter: 'active',
+          currentDateKey: '2026-06-10',
+        });
+      });
+
+      const container = document.createElement('div');
+      const root = createRoot(container);
+
+      await act(async () => {
+        root.render(<BacklogView />);
+      });
+
+      // Before midnight: HOME-10 is hidden, HOME-11 is not yet Overdue
+      expect(container.textContent).not.toContain('Starts on June 11');
+      expect(container.querySelector('[title*="Overdue"]')).toBeNull();
+
+      // Roll clock & currentDateKey to June 11
+      vi.setSystemTime(new Date(2026, 5, 11, 0, 0, 1, 0));
+      await act(async () => {
+        useBoardStore.getState().setCurrentDateKey('2026-06-11');
+      });
+
+      expect(container.textContent).toContain('Starts on June 11');
+      expect(container.querySelector('[title="Due date: 2026-06-10 (Overdue)"]')).not.toBeNull();
+
+      await act(async () => {
+        root.unmount();
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -751,7 +751,7 @@ This document details the architectural phases, delivered features, and evolutio
 
 ---
 
-### Phase 20: Quick "Tomorrow" Date Selection (HOME-15690)
+### Phase 22: Quick "Tomorrow" Date Selection (HOME-15690)
 
 - **Overview**:
   Added a one-tap **"Tomorrow"** quick-select option alongside **"Today"** in the interactive `DatePicker` popover so users can schedule task Start Dates and Due Dates for tomorrow in both Create Issue and Edit Issue dialogs with zero perceptual latency and full offline outbox support.
@@ -764,7 +764,26 @@ This document details the architectural phases, delivered features, and evolutio
   - Unit tests in `frontend/src/utils/boardUtils.test.ts`, `frontend/src/components/DatePicker.test.tsx`, `frontend/src/components/CreateIssueModal.test.tsx`, and `frontend/src/components/EditIssueModal.test.tsx`.
   - Offline reactivity test in `frontend/src/store/offlineReactivity.test.ts` verifying optimistic tomorrow scheduling, `localStorage` outbox persistence, and clean flush on reconnect.
   - Full-stack Playwright E2E integration test in `frontend/tests/integration/fullstack_e2e.spec.ts` verifying "Tomorrow" selection and backend PATCH persistence.
-  - 100% green local CI verification via `./scripts/run_ci_locally.py --skip-android`.
+  - 100% green local CI verification via `./scripts/run_ci_locally.py`.
+
+---
+
+### Phase 23: Midnight / Day-Rollover Auto-Refresh for Always-On Dashboards (HOME-15715)
+
+- **Overview**:
+  Implemented automatic local-midnight date rollover detection and dashboard refresh so 24/7 Home Assistant wallboards, tablets, and Android kiosks automatically update date-dependent task visibility, overdue/expedited sections, due-date badges, and backend data when the calendar day changes without manual reloads.
+- **Key Enhancements**:
+  - **DST-Safe Self-Rescheduling Midnight Hook (`useMidnightRefresh`)**:
+    - Added [`frontend/src/utils/useMidnightRefresh.ts`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/utils/useMidnightRefresh.ts) with `getLocalDateKey` (`YYYY-MM-DD` local calendar key) and `getMsUntilNextMidnight` targeting `00:00:01` local time dynamically across DST transitions, month/year boundaries, and consecutive days.
+    - Handles sleep/background wakeups via `visibilitychange` (when visible), `window` `focus`, `online`, and a lightweight 60-second drift check interval with per-day callback deduplication and clean unmount teardown.
+  - **Reactive Date State & Offline-Safe Background Refresh**:
+    - Added reactive `currentDateKey`, `pendingRolloverRefresh`, `setCurrentDateKey`, and `handleDateRollover` to [`frontend/src/store/boardStore.ts`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/store/boardStore.ts), along with silent background board refresh support (`loadBoard({ silent: true })`).
+    - Wired `currentDateKey` into all date-dependent views and components (`PeopleBoard`, `PeopleColumn`, `IssueCard`, `BacklogView`, `BacklogPanel`, `BacklogList`, `BacklogIssueRow`, `Header`, and `DatePicker`) so future `start_date` tasks become active, yesterday's due tasks move to Overdue, today's due tasks become Expedited, and >24h Done items clear immediately — even while offline without showing disruptive error banners.
+    - Deferred rollovers that occur offline or while offline mutations are queued automatically replay their silent board refresh when connectivity returns (`online` event).
+- **Testing & Verification**:
+  - Unit tests in `frontend/src/utils/useMidnightRefresh.test.tsx` (10 tests covering local date formatting, DST-safe midnight delay math, multi-day rescheduling, `visibilitychange`/`focus`/`online`/drift-check recovery, and unmount cleanup).
+  - Store and component integration tests in `frontend/src/store/boardStore.test.ts`, `frontend/src/App.test.tsx`, and `frontend/src/components/BacklogView.test.tsx` covering midnight rollover, offline resilience, wake-from-sleep recovery, and immediate UI re-filtering.
+  - 100% green local CI verification via `./scripts/run_ci_locally.py`.
 
 
 

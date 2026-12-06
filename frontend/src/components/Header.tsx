@@ -40,6 +40,7 @@ export function Header({ canInstall = false, onInstall }: HeaderProps) {
     openSettings,
     issues,
     columns,
+    currentDateKey,
     setCreateModalOpen,
     setConnectionModalOpen,
   } = useBoardStore();
@@ -93,10 +94,14 @@ export function Header({ canInstall = false, onInstall }: HeaderProps) {
     };
   }, [isThemeMenuOpen]);
 
-  const { boardIssues, backlogIssues } = splitIssuesByBacklog(issues, columns);
+  const effectiveNow = useMemo(() => new Date(), [currentDateKey]);
+  const { boardIssues, backlogIssues } = useMemo(
+    () => splitIssuesByBacklog(issues, columns, 2, effectiveNow),
+    [issues, columns, effectiveNow]
+  );
   const peopleIssuesCount = useMemo(() => {
-    return boardIssues.filter((i) => isDoneIssueWithinDays(i, 1)).length;
-  }, [boardIssues]);
+    return boardIssues.filter((i) => isDoneIssueWithinDays(i, 1, effectiveNow)).length;
+  }, [boardIssues, effectiveNow]);
 
   return (
     <header className="flex flex-nowrap items-center justify-between gap-2 sm:gap-3 px-3 sm:px-4 pb-2 sm:pb-3 pt-[calc(0.5rem+env(safe-area-inset-top,0px))] sm:pt-3 border-b border-[var(--jira-border)] bg-[var(--jira-surface)] sticky top-0 z-30">

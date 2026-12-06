@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { useDroppable } from '@dnd-kit/core';
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { AlertCircle, CheckCircle2, CircleDot, PlayCircle, Zap } from 'lucide-react';
@@ -17,10 +18,12 @@ interface PeopleColumnProps {
 export function PeopleColumn({
   person,
   issues,
-  now = new Date(),
+  now,
   isHighlighted = false,
 }: PeopleColumnProps) {
   const columns = useBoardStore((s) => s.columns);
+  const currentDateKey = useBoardStore((s) => s.currentDateKey);
+  const effectiveNow = useMemo(() => now ?? new Date(), [now, currentDateKey]);
   const columnId = person.accountId || person.displayName;
 
   const { setNodeRef, isOver: isDroppableOver } = useDroppable({
@@ -38,7 +41,7 @@ export function PeopleColumn({
 
   const { overdue, expedited, inProgress, other, done } = splitReadyAndDoneIssues(
     issues,
-    now,
+    effectiveNow,
     columns,
     1 // Done within 24h (1 day)
   );
@@ -114,6 +117,7 @@ export function PeopleColumn({
                         issue={issue}
                         sortableId={`${columnId}:${issue.key}`}
                         sourceColumnId={columnId}
+                        now={effectiveNow}
                       />
                     ))}
                   </div>
@@ -139,6 +143,7 @@ export function PeopleColumn({
                         issue={issue}
                         sortableId={`${columnId}:${issue.key}`}
                         sourceColumnId={columnId}
+                        now={effectiveNow}
                       />
                     ))}
                   </div>
@@ -164,6 +169,7 @@ export function PeopleColumn({
                         issue={issue}
                         sortableId={`${columnId}:${issue.key}`}
                         sourceColumnId={columnId}
+                        now={effectiveNow}
                       />
                     ))}
                   </div>
@@ -189,6 +195,7 @@ export function PeopleColumn({
                         issue={issue}
                         sortableId={`${columnId}:${issue.key}`}
                         sourceColumnId={columnId}
+                        now={effectiveNow}
                       />
                     ))}
                   </div>
@@ -214,6 +221,7 @@ export function PeopleColumn({
                         issue={issue}
                         sortableId={`${columnId}:${issue.key}`}
                         sourceColumnId={columnId}
+                        now={effectiveNow}
                       />
                     ))}
                   </div>
@@ -228,6 +236,7 @@ export function PeopleColumn({
                   issue={issue}
                   sortableId={`${columnId}:${issue.key}`}
                   sourceColumnId={columnId}
+                  now={effectiveNow}
                 />
               ))}
               {issues.length === 0 && (

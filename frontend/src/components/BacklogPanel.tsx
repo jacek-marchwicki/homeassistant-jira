@@ -7,9 +7,10 @@ import { buildHref, shouldHandleNavigation } from '../utils/navigation.ts';
 interface BacklogPanelProps {
   issues: JiraIssue[];
   isHighlighted?: boolean;
+  now?: Date;
 }
 
-export function BacklogPanel({ issues, isHighlighted = false }: BacklogPanelProps) {
+export function BacklogPanel({ issues, isHighlighted = false, now }: BacklogPanelProps) {
   const { isBacklogExpandedOnBoard, toggleBacklogExpandedOnBoard, setCurrentView } =
     useBoardStore();
 
@@ -85,6 +86,7 @@ export function BacklogPanel({ issues, isHighlighted = false }: BacklogPanelProp
             id="panel-backlog-list"
             type="backlog"
             issues={issues}
+            now={now}
             emptyMessage="No issues in the backlog. Use 'To Backlog' on any card to move it here."
             isHighlighted={isHighlighted}
           />

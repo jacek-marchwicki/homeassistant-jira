@@ -33,10 +33,13 @@ export function BacklogView() {
     currentUser,
     accountTypes,
     showChildren,
+    currentDateKey,
     moveToBoard,
     moveToBacklog,
     rankIssueOptimistic,
   } = useBoardStore();
+
+  const effectiveNow = useMemo(() => new Date(), [currentDateKey]);
 
   const [activeIssue, setActiveIssue] = useState<JiraIssue | null>(null);
   const [overTarget, setOverTarget] = useState<'board' | 'backlog' | null>(null);
@@ -59,20 +62,34 @@ export function BacklogView() {
     })
   );
 
-  // Filter issues based on active filter and search query
+  // Filter issues based on active filter, search query, and current calendar date
   const filteredIssues = useMemo(
-    () => filterIssues(issues, {
+    () =>
+      filterIssues(issues, {
         activeFilters,
         activeFilter,
         searchQuery,
         currentUser,
         accountTypes,
         showChildren,
+        now: effectiveNow,
       }),
-    [issues, activeFilters, activeFilter, searchQuery, currentUser, accountTypes, showChildren]
+    [
+      issues,
+      activeFilters,
+      activeFilter,
+      searchQuery,
+      currentUser,
+      accountTypes,
+      showChildren,
+      effectiveNow,
+    ]
   );
 
-  const { boardIssues, backlogIssues } = splitIssuesByBacklog(filteredIssues, columns);
+  const { boardIssues, backlogIssues } = useMemo(
+    () => splitIssuesByBacklog(filteredIssues, columns, 2, effectiveNow),
+    [filteredIssues, columns, effectiveNow]
+  );
 
   const collisionDetectionStrategy: CollisionDetection = (args) => {
     const pointerCollisions = pointerWithin(args);
@@ -193,6 +210,7 @@ export function BacklogView() {
                 id="backlog-view-sprint-list"
                 type="board"
                 issues={boardIssues}
+                now={effectiveNow}
                 emptyMessage="No issues in the active sprint. Drag issues from the Backlog to start sprint work."
                 isHighlighted={overTarget === 'board'}
               />
@@ -238,6 +256,7 @@ export function BacklogView() {
                 id="backlog-view-backlog-list"
                 type="backlog"
                 issues={backlogIssues}
+                now={effectiveNow}
                 emptyMessage="Your backlog is empty. Drag issues here or move tickets back from the sprint."
                 isHighlighted={overTarget === 'backlog'}
               />
@@ -247,7 +266,9 @@ export function BacklogView() {
       </main>
 
       <DragOverlay>
-        {activeIssue ? <BacklogIssueRow issue={activeIssue} isDragOverlay /> : null}
+        {activeIssue ? (
+          <BacklogIssueRow issue={activeIssue} now={effectiveNow} isDragOverlay />
+        ) : null}
       </DragOverlay>
     </DndContext>
   );

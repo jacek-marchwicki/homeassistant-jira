@@ -1,6 +1,7 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { Calendar, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, X } from 'lucide-react';
+import { useBoardStore } from '../store/boardStore.ts';
 
 export interface DatePickerProps {
   id?: string;
@@ -78,10 +79,11 @@ export function DatePicker({
     return parseIsoDate(value || '') || new Date();
   });
 
-  const todayStr = (() => {
+  const currentDateKey = useBoardStore((s) => s.currentDateKey);
+  const todayStr = useMemo(() => {
     const now = new Date();
     return formatDateToIso(now.getFullYear(), now.getMonth(), now.getDate());
-  })();
+  }, [currentDateKey]);
 
   const updatePosition = useCallback(() => {
     if (!containerRef.current) return;

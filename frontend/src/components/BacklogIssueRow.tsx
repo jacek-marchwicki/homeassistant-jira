@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import {
@@ -26,11 +26,19 @@ import { buildHref, shouldHandleNavigation } from '../utils/navigation.ts';
 interface BacklogIssueRowProps {
   issue: JiraIssue;
   isDragOverlay?: boolean;
+  now?: Date;
 }
 
-export function BacklogIssueRow({ issue, isDragOverlay = false }: BacklogIssueRowProps) {
-  const { columns, transitionIssueOptimistic, moveToBoard, moveToBacklog, setEditingIssue } =
-    useBoardStore();
+export function BacklogIssueRow({ issue, isDragOverlay = false, now }: BacklogIssueRowProps) {
+  const {
+    columns,
+    transitionIssueOptimistic,
+    moveToBoard,
+    moveToBacklog,
+    setEditingIssue,
+    currentDateKey,
+  } = useBoardStore();
+  const effectiveNow = useMemo(() => now ?? new Date(), [now, currentDateKey]);
   const isBacklog = isBacklogIssue(issue, columns);
   const statusColorVar = getCategoryColorVar(issue.status.category);
   const statusOptions = getAvailableStatuses(columns);
@@ -155,8 +163,8 @@ export function BacklogIssueRow({ issue, isDragOverlay = false }: BacklogIssueRo
         {/* Due Date */}
         {(issue.due_date || issue.dueDate) && (() => {
           const dueDateStr = issue.due_date ?? issue.dueDate;
-          const isOverdue = isIssueOverdue(issue);
-          const isExpedited = isIssueExpedited(issue);
+          const isOverdue = isIssueOverdue(issue, effectiveNow);
+          const isExpedited = isIssueExpedited(issue, effectiveNow);
           return (
             <span
               className={`flex items-center gap-1 text-2xs font-semibold px-1.5 py-0.5 rounded border ${

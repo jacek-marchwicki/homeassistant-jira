@@ -7,6 +7,7 @@ import {
   getTomorrowIsoDate,
 } from '../utils/boardUtils.ts';
 import { useBoardStore } from '../store/boardStore.ts';
+import { TranslationKey, useTranslation } from '../i18n/index.ts';
 
 export interface DatePickerProps {
   id?: string;
@@ -18,22 +19,30 @@ export interface DatePickerProps {
   'aria-label'?: string;
 }
 
-const MONTH_NAMES = [
-  'January',
-  'February',
-  'March',
-  'April',
-  'May',
-  'June',
-  'July',
-  'August',
-  'September',
-  'October',
-  'November',
-  'December',
+const MONTH_KEYS: TranslationKey[] = [
+  'date.month.0',
+  'date.month.1',
+  'date.month.2',
+  'date.month.3',
+  'date.month.4',
+  'date.month.5',
+  'date.month.6',
+  'date.month.7',
+  'date.month.8',
+  'date.month.9',
+  'date.month.10',
+  'date.month.11',
 ];
 
-const WEEK_DAYS = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'];
+const WEEK_DAY_KEYS: TranslationKey[] = [
+  'date.weekday.0',
+  'date.weekday.1',
+  'date.weekday.2',
+  'date.weekday.3',
+  'date.weekday.4',
+  'date.weekday.5',
+  'date.weekday.6',
+];
 
 function parseIsoDate(val: string): Date | null {
   if (!val || !/^\d{4}-\d{2}-\d{2}$/.test(val)) return null;
@@ -57,6 +66,7 @@ export function DatePicker({
   className = '',
   'aria-label': ariaLabel,
 }: DatePickerProps) {
+  const { t } = useTranslation();
   const [inputValue, setInputValue] = useState(value || '');
   const [isOpen, setIsOpen] = useState(false);
   const [popoverCoords, setPopoverCoords] = useState<{ top: number; left: number }>({
@@ -321,9 +331,9 @@ export function DatePicker({
             <button
               type="button"
               onClick={handleClear}
-              aria-label="Clear date"
+              aria-label={t('date.clearAria')}
               className="p-1 rounded text-[var(--jira-text-muted)] hover:text-[var(--jira-text-primary)] hover:bg-[var(--jira-surface-hover)] transition-colors cursor-pointer"
-              title="Clear date"
+              title={t('date.clearAria')}
             >
               <X className="w-4 h-4 shrink-0" />
             </button>
@@ -333,9 +343,9 @@ export function DatePicker({
             type="button"
             onClick={toggleCalendar}
             disabled={disabled}
-            aria-label="Open calendar"
+            aria-label={t('date.openCalendarAria')}
             className="p-1.5 rounded text-[var(--jira-text-muted)] hover:text-[var(--jira-primary)] hover:bg-[var(--jira-surface-hover)] transition-colors cursor-pointer"
-            title="Open date picker"
+            title={t('date.openPickerTitle')}
           >
             <Calendar className="w-4 h-4 shrink-0" />
           </button>
@@ -350,7 +360,7 @@ export function DatePicker({
             ref={popoverRef}
             data-testid="date-picker-popover"
             role="dialog"
-            aria-label="Calendar date picker"
+            aria-label={t('date.dialogAria')}
             style={{
               position: 'fixed',
               top: `${popoverCoords.top}px`,
@@ -365,8 +375,8 @@ export function DatePicker({
                 <button
                   type="button"
                   onClick={handlePrevYear}
-                  aria-label="Previous year"
-                  title="Previous year"
+                  aria-label={t('date.prevYear')}
+                  title={t('date.prevYear')}
                   className="p-1 rounded text-[var(--jira-text-muted)] hover:text-[var(--jira-text-primary)] hover:bg-[var(--jira-surface-hover)] transition-colors cursor-pointer"
                 >
                   <ChevronsLeft className="w-3.5 h-3.5" />
@@ -374,8 +384,8 @@ export function DatePicker({
                 <button
                   type="button"
                   onClick={handlePrevMonth}
-                  aria-label="Previous month"
-                  title="Previous month"
+                  aria-label={t('date.prevMonth')}
+                  title={t('date.prevMonth')}
                   className="p-1 rounded text-[var(--jira-text-muted)] hover:text-[var(--jira-text-primary)] hover:bg-[var(--jira-surface-hover)] transition-colors cursor-pointer"
                 >
                   <ChevronLeft className="w-3.5 h-3.5" />
@@ -384,7 +394,7 @@ export function DatePicker({
 
               <div className="flex items-center gap-1">
                 <select
-                  aria-label="Select month"
+                  aria-label={t('date.selectMonth')}
                   value={viewMonth}
                   onChange={(e) => {
                     const m = Number(e.target.value);
@@ -392,19 +402,19 @@ export function DatePicker({
                   }}
                   className="text-xs font-bold text-[var(--jira-text-primary)] bg-transparent hover:bg-[var(--jira-surface-hover)] border border-transparent hover:border-[var(--jira-border)] rounded px-1 py-0.5 cursor-pointer focus:outline-none"
                 >
-                  {MONTH_NAMES.map((name, i) => (
+                  {MONTH_KEYS.map((monthKey, i) => (
                     <option
-                      key={name}
+                      key={monthKey}
                       value={i}
                       className="bg-[var(--jira-surface)] text-[var(--jira-text-primary)]"
                     >
-                      {name}
+                      {t(monthKey)}
                     </option>
                   ))}
                 </select>
 
                 <select
-                  aria-label="Select year"
+                  aria-label={t('date.selectYear')}
                   data-testid="date-picker-year-select"
                   value={viewYear}
                   onChange={(e) => {
@@ -429,8 +439,8 @@ export function DatePicker({
                 <button
                   type="button"
                   onClick={handleNextMonth}
-                  aria-label="Next month"
-                  title="Next month"
+                  aria-label={t('date.nextMonth')}
+                  title={t('date.nextMonth')}
                   className="p-1 rounded text-[var(--jira-text-muted)] hover:text-[var(--jira-text-primary)] hover:bg-[var(--jira-surface-hover)] transition-colors cursor-pointer"
                 >
                   <ChevronRight className="w-3.5 h-3.5" />
@@ -438,8 +448,8 @@ export function DatePicker({
                 <button
                   type="button"
                   onClick={handleNextYear}
-                  aria-label="Next year"
-                  title="Next year"
+                  aria-label={t('date.nextYear')}
+                  title={t('date.nextYear')}
                   className="p-1 rounded text-[var(--jira-text-muted)] hover:text-[var(--jira-text-primary)] hover:bg-[var(--jira-surface-hover)] transition-colors cursor-pointer"
                 >
                   <ChevronsRight className="w-3.5 h-3.5" />
@@ -449,9 +459,9 @@ export function DatePicker({
 
             {/* Weekday Labels */}
             <div className="grid grid-cols-7 gap-1 text-center mb-1">
-              {WEEK_DAYS.map((wd) => (
-                <span key={wd} className="text-2xs font-bold text-[var(--jira-text-muted)]">
-                  {wd}
+              {WEEK_DAY_KEYS.map((wdKey) => (
+                <span key={wdKey} className="text-2xs font-bold text-[var(--jira-text-muted)]">
+                  {t(wdKey)}
                 </span>
               ))}
             </div>
@@ -468,7 +478,7 @@ export function DatePicker({
                     type="button"
                     data-date={dateStr}
                     onClick={() => handleSelectDate(dateStr)}
-                    aria-label={`Select ${dateStr}`}
+                    aria-label={t('date.selectDateAria', { date: dateStr })}
                     className={`h-7 w-7 mx-auto rounded-md text-xs font-medium flex items-center justify-center transition-colors cursor-pointer ${
                       isSelected
                         ? 'bg-[var(--jira-primary)] text-white font-bold'
@@ -492,20 +502,20 @@ export function DatePicker({
                   type="button"
                   data-testid="date-picker-today"
                   onClick={handleSelectToday}
-                  aria-label="Select today"
+                  aria-label={t('date.selectTodayAria')}
                   className="min-h-[44px] min-w-[44px] px-2.5 py-1.5 inline-flex items-center justify-center rounded-md text-[var(--jira-primary)] hover:bg-[var(--jira-primary)]/10 font-semibold transition-colors cursor-pointer"
                 >
-                  Today
+                  {t('date.today')}
                 </button>
 
                 <button
                   type="button"
                   data-testid="date-picker-tomorrow"
                   onClick={handleSelectTomorrow}
-                  aria-label="Select tomorrow"
+                  aria-label={t('date.selectTomorrowAria')}
                   className="min-h-[44px] min-w-[44px] px-2.5 py-1.5 inline-flex items-center justify-center rounded-md text-[var(--jira-primary)] hover:bg-[var(--jira-primary)]/10 font-semibold transition-colors cursor-pointer"
                 >
-                  Tomorrow
+                  {t('date.tomorrow')}
                 </button>
               </div>
 
@@ -513,10 +523,10 @@ export function DatePicker({
                 type="button"
                 data-testid="date-picker-clear"
                 onClick={handleClearPicker}
-                aria-label="Clear date from picker"
+                aria-label={t('date.clearPickerAria')}
                 className="min-h-[44px] min-w-[44px] px-2.5 py-1.5 inline-flex items-center justify-center rounded-md text-[var(--jira-text-muted)] hover:text-red-400 hover:bg-red-500/10 transition-colors cursor-pointer"
               >
-                Clear
+                {t('date.clear')}
               </button>
             </div>
           </div>,

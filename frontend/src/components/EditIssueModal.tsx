@@ -27,13 +27,14 @@ import { DatePicker } from './DatePicker.tsx';
 import { LinkedIssuesSection } from './LinkedIssuesSection.tsx';
 import { useTaskBackground, getCardBackgroundStyle } from '../utils/useTaskBackground.ts';
 import { useMobileViewport, getMobileModalStyles } from '../utils/useMobileViewport.ts';
+import { useTranslation } from '../i18n/index.ts';
 
-function formatDateTime(isoString?: string | null): string | null {
+function formatDateTime(isoString: string | null | undefined, intlLocale: string): string | null {
   if (!isoString) return null;
   try {
     const d = new Date(isoString);
     if (isNaN(d.getTime())) return isoString;
-    return d.toLocaleDateString(undefined, {
+    return d.toLocaleDateString(intlLocale, {
       month: 'short',
       day: 'numeric',
       year: 'numeric',
@@ -68,6 +69,7 @@ export function EditIssueModal({ issue, taskKey, isOpen, onClose }: EditIssueMod
     errorMessage,
     loadBoard,
   } = useBoardStore();
+  const { t, intlLocale } = useTranslation();
 
 
   const { backgroundUrl, hasBackground } = useTaskBackground(issue?.key);
@@ -106,8 +108,8 @@ export function EditIssueModal({ issue, taskKey, isOpen, onClose }: EditIssueMod
 
   const createdDate = issue?.created_at ?? issue?.createdAt;
   const updatedDate = issue?.updated_at ?? issue?.updatedAt;
-  const createdFormatted = formatDateTime(createdDate);
-  const updatedFormatted = formatDateTime(updatedDate);
+  const createdFormatted = formatDateTime(createdDate, intlLocale);
+  const updatedFormatted = formatDateTime(updatedDate, intlLocale);
 
   useEffect(() => {
     if (issue) {
@@ -142,7 +144,7 @@ export function EditIssueModal({ issue, taskKey, isOpen, onClose }: EditIssueMod
   if (!isOpen) return null;
 
   if (!issue) {
-    const currentKey = taskKey || routeTaskKey || 'Task';
+    const currentKey = taskKey || routeTaskKey || t('modal.taskDefault');
     const isError =
       routeTaskStatus === 'error' ||
       (!routeTaskStatus && Boolean(routeTaskError || errorMessage));
@@ -178,20 +180,24 @@ export function EditIssueModal({ issue, taskKey, isOpen, onClose }: EditIssueMod
                 <button
                   type="button"
                   onClick={onClose}
-                  aria-label="Back to board"
+                  aria-label={t('common.backToBoard')}
                   className="p-2 -ml-2 text-[var(--jira-text-secondary)] hover:text-[var(--jira-text-primary)] hover:bg-[var(--jira-surface-hover)] rounded-lg min-h-[44px] min-w-[44px] flex items-center justify-center transition-colors cursor-pointer"
                 >
                   <ArrowLeft className="w-5 h-5" />
                 </button>
               )}
               <h2 id="task-dialog-title" className="text-base font-semibold text-[var(--jira-text-primary)]">
-                {isError ? 'Sync Error' : isNotFound ? 'Task Not Found' : `Task ${currentKey}`}
+                {isError
+                  ? t('modal.syncErrorTitle')
+                  : isNotFound
+                    ? t('modal.notFoundTitle')
+                    : t('modal.taskTitle', { key: currentKey })}
               </h2>
             </div>
             <button
               type="button"
               onClick={onClose}
-              aria-label="Close modal"
+              aria-label={t('modal.closeModal')}
               className="p-2 text-[var(--jira-text-secondary)] hover:text-[var(--jira-text-primary)] hover:bg-[var(--jira-surface-hover)] rounded-lg min-h-[44px] min-w-[44px] flex items-center justify-center transition-colors cursor-pointer"
             >
               <X className="w-5 h-5" />
@@ -204,10 +210,10 @@ export function EditIssueModal({ issue, taskKey, isOpen, onClose }: EditIssueMod
               <div data-testid="task-sync-error" className="flex flex-col items-center max-w-sm">
                 <AlertCircle className="w-12 h-12 text-red-500 mb-3" />
                 <h3 className="text-lg font-bold text-[var(--jira-text-primary)] mb-1">
-                  Sync could not be completed
+                  {t('modal.syncErrorHeading')}
                 </h3>
                 <p className="text-sm text-[var(--jira-text-secondary)] mb-6">
-                  {routeTaskError || errorMessage || 'Unable to sync task data. Please check your connection.'}
+                  {routeTaskError || errorMessage || t('modal.syncErrorFallback')}
                 </p>
                 <div className="flex items-center gap-3">
                   <button
@@ -218,7 +224,7 @@ export function EditIssueModal({ issue, taskKey, isOpen, onClose }: EditIssueMod
                     }}
                     className="px-4 py-2 text-sm font-semibold text-white bg-[var(--jira-primary)] hover:bg-[var(--jira-primary-hover)] rounded-lg min-h-[44px] min-w-[44px] flex items-center justify-center transition-colors cursor-pointer shadow-xs active:scale-95"
                   >
-                    Retry Sync
+                    {t('modal.retrySync')}
                   </button>
                   <button
                     type="button"
@@ -226,7 +232,7 @@ export function EditIssueModal({ issue, taskKey, isOpen, onClose }: EditIssueMod
                     onClick={onClose}
                     className="px-4 py-2 text-sm font-semibold text-[var(--jira-text-primary)] hover:bg-[var(--jira-surface-hover)] border border-[var(--jira-border)] rounded-lg min-h-[44px] min-w-[44px] flex items-center justify-center transition-colors cursor-pointer"
                   >
-                    Back to board
+                    {t('common.backToBoard')}
                   </button>
                 </div>
               </div>
@@ -234,10 +240,10 @@ export function EditIssueModal({ issue, taskKey, isOpen, onClose }: EditIssueMod
               <div data-testid="task-not-found" className="flex flex-col items-center max-w-sm">
                 <SearchX className="w-12 h-12 text-[var(--jira-text-secondary)] mb-3" />
                 <h3 className="text-lg font-bold text-[var(--jira-text-primary)] mb-1">
-                  Task Not Found
+                  {t('modal.notFoundTitle')}
                 </h3>
                 <p className="text-sm text-[var(--jira-text-secondary)] mb-6">
-                  Task <strong className="text-[var(--jira-text-primary)]">{currentKey}</strong> could not be found. It may have been deleted or does not exist.
+                  {t('modal.notFoundBody', { key: currentKey })}
                 </p>
                 <button
                   type="button"
@@ -245,17 +251,17 @@ export function EditIssueModal({ issue, taskKey, isOpen, onClose }: EditIssueMod
                   onClick={onClose}
                   className="px-4 py-2 text-sm font-semibold text-white bg-[var(--jira-primary)] hover:bg-[var(--jira-primary-hover)] rounded-lg min-h-[44px] min-w-[44px] flex items-center justify-center transition-colors cursor-pointer shadow-xs active:scale-95"
                 >
-                  Back to board
+                  {t('common.backToBoard')}
                 </button>
               </div>
             ) : (
               <div data-testid="task-sync-loading" className="flex flex-col items-center max-w-sm">
                 <Loader2 className="w-10 h-10 text-[var(--jira-primary)] animate-spin mb-4" />
                 <h3 className="text-base font-semibold text-[var(--jira-text-primary)] mb-1">
-                  Loading task {currentKey}...
+                  {t('modal.loadingTask', { key: currentKey })}
                 </h3>
                 <p className="text-xs text-[var(--jira-text-secondary)]">
-                  Syncing task details with Jira...
+                  {t('modal.loadingTaskSubtitle')}
                 </p>
               </div>
             )}
@@ -268,7 +274,7 @@ export function EditIssueModal({ issue, taskKey, isOpen, onClose }: EditIssueMod
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!summary.trim()) {
-      setValidationError('Summary is required.');
+      setValidationError(t('modal.summaryRequired'));
       return;
     }
 
@@ -350,7 +356,7 @@ export function EditIssueModal({ issue, taskKey, isOpen, onClose }: EditIssueMod
       onClick={onClose}
       role="dialog"
       aria-modal="true"
-      aria-label={`Edit Issue ${issue.key}`}
+      aria-label={t('modal.editAria', { key: issue.key })}
     >
       <div
         style={dialogStyle}
@@ -373,8 +379,8 @@ export function EditIssueModal({ issue, taskKey, isOpen, onClose }: EditIssueMod
                 type="button"
                 onClick={onClose}
                 className="w-8 h-8 flex items-center justify-center rounded-full bg-red-500/20 text-red-600 dark:text-red-400 hover:bg-red-500/30 hover:text-red-700 dark:hover:text-red-300 transition-colors cursor-pointer shrink-0"
-                aria-label="Cancel changes"
-                title="Cancel changes"
+                aria-label={t('modal.cancelChanges')}
+                title={t('modal.cancelChanges')}
               >
                 <X className="w-5 h-5" />
               </button>
@@ -384,8 +390,8 @@ export function EditIssueModal({ issue, taskKey, isOpen, onClose }: EditIssueMod
                 type="button"
                 onClick={onClose}
                 className="w-8 h-8 flex items-center justify-center rounded-md text-[var(--jira-text-muted)] hover:text-[var(--jira-text-primary)] hover:bg-[var(--jira-surface-hover)] transition-colors cursor-pointer shrink-0"
-                aria-label="Close edit dialog"
-                title="Close"
+                aria-label={t('modal.closeEdit')}
+                title={t('common.close')}
               >
                 <ArrowLeft className="w-5 h-5" />
               </button>
@@ -394,7 +400,7 @@ export function EditIssueModal({ issue, taskKey, isOpen, onClose }: EditIssueMod
             <h2 id="edit-issue-title" className={`text-lg font-bold text-[var(--jira-text-primary)] flex items-center gap-2 min-w-0 ${
               hasBackground ? 'drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]' : ''
             }`}>
-              <span className="truncate">Edit Issue</span>
+              <span className="truncate">{t('modal.editTitle')}</span>
               <a
                 href={issueUrl}
                 target="_blank"
@@ -402,8 +408,8 @@ export function EditIssueModal({ issue, taskKey, isOpen, onClose }: EditIssueMod
                 className={`font-mono text-[var(--jira-primary)] hover:underline inline-flex items-center gap-1 cursor-pointer shrink-0 ${
                   hasBackground ? 'drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]' : ''
                 }`}
-                title={`Open ${issue.key} in Jira`}
-                aria-label={`Open ${issue.key} in Jira`}
+                title={t('issue.openInJira', { key: issue.key })}
+                aria-label={t('issue.openInJira', { key: issue.key })}
               >
                 <span>{issue.key}</span>
                 <ExternalLink className="w-4 h-4 shrink-0" />
@@ -419,7 +425,7 @@ export function EditIssueModal({ issue, taskKey, isOpen, onClose }: EditIssueMod
               className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-[var(--jira-primary)] hover:bg-[var(--jira-primary-hover)] text-white shadow-xs transition-colors cursor-pointer"
             >
               <Save className="w-3.5 h-3.5" />
-              <span>Save</span>
+              <span>{t('common.save')}</span>
             </button>
           </div>
         </div>
@@ -445,7 +451,7 @@ export function EditIssueModal({ issue, taskKey, isOpen, onClose }: EditIssueMod
               htmlFor="edit-summary"
               className="block text-xs font-semibold text-[var(--jira-text-secondary)] mb-1"
             >
-              Summary <span className="text-red-400">*</span>
+              {t('common.summary')} <span className="text-red-400">*</span>
             </label>
             <input
               id="edit-summary"
@@ -453,7 +459,7 @@ export function EditIssueModal({ issue, taskKey, isOpen, onClose }: EditIssueMod
               value={summary}
               onChange={(e) => setSummary(e.target.value)}
               className="w-full h-10 px-3 text-sm rounded-lg bg-[var(--jira-canvas)] border border-[var(--jira-border)] text-[var(--jira-text-primary)] focus:outline-none focus:border-[var(--jira-primary)]"
-              placeholder="What needs to be done?"
+              placeholder={t('modal.summaryPlaceholder')}
             />
           </div>
 
@@ -463,14 +469,14 @@ export function EditIssueModal({ issue, taskKey, isOpen, onClose }: EditIssueMod
               htmlFor="edit-description"
               className="block text-xs font-semibold text-[var(--jira-text-secondary)] mb-1"
             >
-              Description
+              {t('common.description')}
             </label>
             <RichTextEditor
               key={issue.key}
               id="edit-description"
               value={description}
               onChange={setDescription}
-              placeholder="Add more details about this issue, rich text formatting, or markdown..."
+              placeholder={t('modal.descriptionPlaceholderEdit')}
               rows={3}
               defaultTab="preview"
             />
@@ -482,7 +488,7 @@ export function EditIssueModal({ issue, taskKey, isOpen, onClose }: EditIssueMod
               htmlFor="edit-assignee"
               className="block text-xs font-semibold text-[var(--jira-text-secondary)] mb-1"
             >
-              Assignee
+              {t('common.assignee')}
             </label>
             <AssigneeSelect
               id="edit-assignee"
@@ -502,7 +508,7 @@ export function EditIssueModal({ issue, taskKey, isOpen, onClose }: EditIssueMod
                 htmlFor="edit-status"
                 className="block text-xs font-semibold text-[var(--jira-text-secondary)] mb-1"
               >
-                Status
+                {t('common.status')}
               </label>
               <StatusSelect
                 id="edit-status"
@@ -518,7 +524,7 @@ export function EditIssueModal({ issue, taskKey, isOpen, onClose }: EditIssueMod
                 htmlFor="edit-priority"
                 className="block text-xs font-semibold text-[var(--jira-text-secondary)] mb-1"
               >
-                Priority
+                {t('common.priority')}
               </label>
               <PrioritySelect
                 id="edit-priority"
@@ -535,7 +541,7 @@ export function EditIssueModal({ issue, taskKey, isOpen, onClose }: EditIssueMod
                 htmlFor="edit-start-date"
                 className="block text-xs font-semibold text-[var(--jira-text-secondary)] mb-1"
               >
-                Start Date
+                {t('common.startDate')}
               </label>
               <DatePicker
                 id="edit-start-date"
@@ -549,7 +555,7 @@ export function EditIssueModal({ issue, taskKey, isOpen, onClose }: EditIssueMod
                 htmlFor="edit-due-date"
                 className="block text-xs font-semibold text-[var(--jira-text-secondary)] mb-1"
               >
-                Due Date
+                {t('common.dueDate')}
               </label>
               <DatePicker
                 id="edit-due-date"
@@ -565,25 +571,25 @@ export function EditIssueModal({ issue, taskKey, isOpen, onClose }: EditIssueMod
               htmlFor="edit-recreate-after"
               className="block text-xs font-semibold text-[var(--jira-text-secondary)] mb-1"
             >
-              Recreate after
+              {t('common.recreateAfter')}
             </label>
             <input
               id="edit-recreate-after"
               type="text"
               value={recreateAfter}
               onChange={(e) => setRecreateAfter(e.target.value)}
-              placeholder="e.g. 1d, 1w, 1y, 2y!"
+              placeholder={t('modal.recreatePlaceholder')}
               className="w-full h-10 px-3 text-sm rounded-lg bg-[var(--jira-canvas)] border border-[var(--jira-border)] text-[var(--jira-text-primary)] focus:outline-none focus:border-[var(--jira-primary)]"
             />
             <div className="mt-1 flex items-center flex-wrap gap-1.5 text-2xs text-[var(--jira-text-muted)]">
-              <span>Hint: e.g.</span>
+              <span>{t('modal.recreateHint')}</span>
               {(['1d', '1w', '1y', '2y!'] as const).map((val) => (
                 <button
                   key={val}
                   type="button"
                   onClick={() => setRecreateAfter(val)}
                   className="px-1.5 py-0.5 rounded bg-[var(--jira-canvas)] border border-[var(--jira-border)] text-[var(--jira-text-secondary)] hover:text-[var(--jira-primary)] hover:border-[var(--jira-primary)]/50 transition-colors font-mono cursor-pointer"
-                  title={`Set recreate after to ${val}`}
+                  title={t('modal.recreateSetTitle', { value: val })}
                 >
                   {val}
                 </button>
@@ -597,7 +603,7 @@ export function EditIssueModal({ issue, taskKey, isOpen, onClose }: EditIssueMod
               htmlFor="edit-type"
               className="block text-xs font-semibold text-[var(--jira-text-secondary)] mb-1"
             >
-              Issue Type
+              {t('common.issueType')}
             </label>
             <IssueTypeSelect
               id="edit-type"
@@ -613,11 +619,11 @@ export function EditIssueModal({ issue, taskKey, isOpen, onClose }: EditIssueMod
               onClick={handleClone}
               data-testid="clone-issue-button"
               className="inline-flex items-center gap-2 px-3 py-2 text-xs font-medium rounded-lg bg-[var(--jira-canvas)] hover:bg-[var(--jira-surface-hover)] text-[var(--jira-text-secondary)] hover:text-[var(--jira-text-primary)] border border-[var(--jira-border)] transition-colors cursor-pointer min-h-[44px]"
-              title="Clone this task"
-              aria-label="Clone this task"
+              title={t('modal.cloneTaskTitle')}
+              aria-label={t('modal.cloneTaskTitle')}
             >
               <Copy className="w-4 h-4 text-[var(--jira-text-muted)]" />
-              <span>Clone task</span>
+              <span>{t('modal.cloneTask')}</span>
             </button>
 
             {isConfirmingDelete ? (
@@ -625,27 +631,27 @@ export function EditIssueModal({ issue, taskKey, isOpen, onClose }: EditIssueMod
                 className="inline-flex items-center gap-2 p-1 rounded-lg bg-red-500/10 border border-red-500/30 min-h-[44px]"
                 data-testid="delete-confirm-container"
               >
-                <span className="text-xs font-medium text-red-300 pl-2">Delete task?</span>
+                <span className="text-xs font-medium text-red-300 pl-2">{t('modal.deleteConfirmPrompt')}</span>
                 <button
                   type="button"
                   onClick={handleConfirmDelete}
                   data-testid="confirm-delete-button"
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md bg-red-600 hover:bg-red-500 text-white transition-colors cursor-pointer min-h-[36px]"
-                  title="Confirm delete this task"
-                  aria-label="Confirm delete this task"
+                  title={t('modal.confirmDeleteTitle')}
+                  aria-label={t('modal.confirmDeleteTitle')}
                 >
                   <Trash2 className="w-3.5 h-3.5" />
-                  <span>Delete</span>
+                  <span>{t('common.delete')}</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setIsConfirmingDelete(false)}
                   data-testid="cancel-delete-button"
                   className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium rounded-md bg-[var(--jira-canvas)] hover:bg-[var(--jira-surface-hover)] text-[var(--jira-text-secondary)] hover:text-[var(--jira-text-primary)] border border-[var(--jira-border)] transition-colors cursor-pointer min-h-[36px]"
-                  title="Cancel delete"
-                  aria-label="Cancel delete"
+                  title={t('modal.cancelDeleteTitle')}
+                  aria-label={t('modal.cancelDeleteTitle')}
                 >
-                  <span>Cancel</span>
+                  <span>{t('common.cancel')}</span>
                 </button>
               </div>
             ) : (
@@ -654,11 +660,11 @@ export function EditIssueModal({ issue, taskKey, isOpen, onClose }: EditIssueMod
                 onClick={() => setIsConfirmingDelete(true)}
                 data-testid="delete-issue-button"
                 className="inline-flex items-center gap-2 px-3 py-2 text-xs font-medium rounded-lg bg-[var(--jira-canvas)] hover:bg-red-500/10 text-red-400 hover:text-red-300 border border-red-500/30 hover:border-red-500/50 transition-colors cursor-pointer min-h-[44px]"
-                title="Delete this task"
-                aria-label="Delete this task"
+                title={t('modal.deleteTaskTitle')}
+                aria-label={t('modal.deleteTaskTitle')}
               >
                 <Trash2 className="w-4 h-4 text-red-400" />
-                <span>Delete task</span>
+                <span>{t('modal.deleteTask')}</span>
               </button>
             )}
           </div>
@@ -679,18 +685,18 @@ export function EditIssueModal({ issue, taskKey, isOpen, onClose }: EditIssueMod
               data-testid="edit-issue-dates"
             >
               {createdFormatted && (
-                <div className="flex items-center gap-1.5" title={`Created: ${createdDate}`}>
+                <div className="flex items-center gap-1.5" title={t('modal.createdTitle', { date: createdDate ?? '' })}>
                   <Calendar className="w-3.5 h-3.5 text-[var(--jira-text-muted)] shrink-0" />
                   <span>
-                    Created: <strong className="text-[var(--jira-text-secondary)] font-medium">{createdFormatted}</strong>
+                    {t('modal.createdLabel')} <strong className="text-[var(--jira-text-secondary)] font-medium">{createdFormatted}</strong>
                   </span>
                 </div>
               )}
               {updatedFormatted && (
-                <div className="flex items-center gap-1.5" title={`Updated: ${updatedDate}`}>
+                <div className="flex items-center gap-1.5" title={t('modal.updatedTitle', { date: updatedDate ?? '' })}>
                   <Clock className="w-3.5 h-3.5 text-[var(--jira-text-muted)] shrink-0" />
                   <span>
-                    Updated: <strong className="text-[var(--jira-text-secondary)] font-medium">{updatedFormatted}</strong>
+                    {t('modal.updatedLabel')} <strong className="text-[var(--jira-text-secondary)] font-medium">{updatedFormatted}</strong>
                   </span>
                 </div>
               )}

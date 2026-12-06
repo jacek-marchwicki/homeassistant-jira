@@ -1,5 +1,6 @@
 import { Circle, Clock, Eye, CheckCircle2, AlertCircle, Inbox } from 'lucide-react';
 import { JiraStatusCategory } from '../types/jira.ts';
+import { useTranslation } from '../i18n/index.ts';
 
 export interface StatusIconProps {
   category?: JiraStatusCategory | string;
@@ -8,15 +9,17 @@ export interface StatusIconProps {
 }
 
 export function StatusIcon({ category, statusName, className }: StatusIconProps) {
+  const { t } = useTranslation();
   const normCat = (category || '').toLowerCase();
   const normName = (statusName || '').toLowerCase();
 
   if (normCat === 'done' || normName.includes('done') || normName.includes('complete') || normName.includes('closed')) {
+    const label = t('status.iconLabel', { status: t('status.done') });
     return (
-      <span title="Status: Done" className="inline-flex items-center shrink-0">
+      <span title={label} className="inline-flex items-center shrink-0">
         <CheckCircle2
           className={className || 'w-3.5 h-3.5 text-[var(--jira-status-done)] shrink-0'}
-          aria-label="Status: Done"
+          aria-label={label}
         />
       </span>
     );
@@ -28,11 +31,12 @@ export function StatusIcon({ category, statusName, className }: StatusIconProps)
     normName.includes('review') ||
     normName.includes('qa')
   ) {
+    const label = t('status.iconLabel', { status: t('status.inReview') });
     return (
-      <span title="Status: In Review" className="inline-flex items-center shrink-0">
+      <span title={label} className="inline-flex items-center shrink-0">
         <Eye
           className={className || 'w-3.5 h-3.5 text-[var(--jira-status-inreview)] shrink-0'}
-          aria-label="Status: In Review"
+          aria-label={label}
         />
       </span>
     );
@@ -44,43 +48,47 @@ export function StatusIcon({ category, statusName, className }: StatusIconProps)
     normName.includes('working') ||
     normName.includes('doing')
   ) {
+    const label = t('status.iconLabel', { status: t('status.inProgress') });
     return (
-      <span title="Status: In Progress" className="inline-flex items-center shrink-0">
+      <span title={label} className="inline-flex items-center shrink-0">
         <Clock
           className={className || 'w-3.5 h-3.5 text-[var(--jira-status-inprogress)] shrink-0'}
-          aria-label="Status: In Progress"
+          aria-label={label}
         />
       </span>
     );
   }
 
   if (normCat === 'blocked' || normName.includes('blocked') || normName.includes('halted')) {
+    const label = t('status.iconLabel', { status: t('status.blocked') });
     return (
-      <span title="Status: Blocked" className="inline-flex items-center shrink-0">
+      <span title={label} className="inline-flex items-center shrink-0">
         <AlertCircle
           className={className || 'w-3.5 h-3.5 text-[var(--jira-status-blocked)] shrink-0'}
-          aria-label="Status: Blocked"
+          aria-label={label}
         />
       </span>
     );
   }
 
   if (normName.includes('backlog')) {
+    const label = t('status.iconLabel', { status: t('status.backlog') });
     return (
-      <span title="Status: Backlog" className="inline-flex items-center shrink-0">
+      <span title={label} className="inline-flex items-center shrink-0">
         <Inbox
           className={className || 'w-3.5 h-3.5 text-[var(--jira-status-todo)] shrink-0'}
-          aria-label="Status: Backlog"
+          aria-label={label}
         />
       </span>
     );
   }
 
+  const label = t('status.iconLabel', { status: t('status.todo') });
   return (
-    <span title="Status: To Do" className="inline-flex items-center shrink-0">
+    <span title={label} className="inline-flex items-center shrink-0">
       <Circle
         className={className || 'w-3.5 h-3.5 text-[var(--jira-status-todo)] shrink-0'}
-        aria-label="Status: To Do"
+        aria-label={label}
       />
     </span>
   );

@@ -7,6 +7,7 @@ import { StatusIcon } from './StatusIcon.tsx';
 import { useBoardStore } from '../store/boardStore.ts';
 import { getJiraIssueUrl } from '../utils/boardUtils.ts';
 import { buildHref, shouldHandleNavigation } from '../utils/navigation.ts';
+import { useTranslation } from '../i18n/index.ts';
 
 interface LinkedIssuesSectionProps {
   issue: JiraIssue;
@@ -15,6 +16,7 @@ interface LinkedIssuesSectionProps {
 
 export function LinkedIssuesSection({ issue, onSelectIssue }: LinkedIssuesSectionProps) {
   const { jiraUrl } = useBoardStore();
+  const { t, translateStatus } = useTranslation();
 
   const links: JiraIssueLink[] =
     issue.issue_links || issue.issueLinks || [];
@@ -28,7 +30,7 @@ export function LinkedIssuesSection({ issue, onSelectIssue }: LinkedIssuesSectio
       <div className="flex items-center justify-between text-xs font-semibold text-[var(--jira-text-secondary)]">
         <div className="flex items-center gap-1.5">
           <Link2 className="w-3.5 h-3.5 text-[var(--jira-primary)]" />
-          <span>Linked tasks</span>
+          <span>{t('links.title')}</span>
         </div>
         <span className="px-1.5 py-0.5 text-2xs font-medium rounded-full bg-[var(--jira-surface)] border border-[var(--jira-border)] text-[var(--jira-text-muted)]">
           {links.length}
@@ -39,7 +41,7 @@ export function LinkedIssuesSection({ issue, onSelectIssue }: LinkedIssuesSectio
         {links.map((link) => {
           const linked = link.issue;
           const targetKey = linked.key;
-          const targetSummary = linked.summary || 'Untitled issue';
+          const targetSummary = linked.summary || t('issue.untitled');
           const targetStatus = linked.status;
           const targetCategory = targetStatus?.category || 'todo';
           const targetPriority = linked.priority;
@@ -64,7 +66,7 @@ export function LinkedIssuesSection({ issue, onSelectIssue }: LinkedIssuesSectio
                   }
                 }}
                 className="flex items-center gap-2 min-w-0 flex-1 no-underline cursor-pointer select-none"
-                aria-label={`Open linked task ${targetKey}: ${targetSummary}`}
+                aria-label={t('links.openAria', { key: targetKey, summary: targetSummary })}
               >
                 {/* Relationship pill */}
                 <span className="shrink-0 px-2 py-0.5 rounded text-2xs font-semibold tracking-wide uppercase bg-[var(--jira-surface)] border border-[var(--jira-border)] text-[var(--jira-text-secondary)]">
@@ -111,7 +113,7 @@ export function LinkedIssuesSection({ issue, onSelectIssue }: LinkedIssuesSectio
                       statusName={targetStatus.name}
                       className="w-3 h-3 shrink-0"
                     />
-                    <span>{targetStatus.name}</span>
+                    <span>{translateStatus(targetStatus.name)}</span>
                   </span>
                 )}
 
@@ -122,8 +124,8 @@ export function LinkedIssuesSection({ issue, onSelectIssue }: LinkedIssuesSectio
                     rel="noopener noreferrer"
                     onClick={(e) => e.stopPropagation()}
                     className="p-1 rounded hover:bg-[var(--jira-surface)] text-[var(--jira-text-muted)] hover:text-[var(--jira-text-primary)] transition-colors min-w-[28px] min-h-[28px] inline-flex items-center justify-center cursor-pointer"
-                    title={`Open ${targetKey} in Jira`}
-                    aria-label={`Open ${targetKey} in Jira`}
+                    title={t('issue.openInJira', { key: targetKey })}
+                    aria-label={t('issue.openInJira', { key: targetKey })}
                   >
                     <ExternalLink className="w-3.5 h-3.5" />
                   </a>

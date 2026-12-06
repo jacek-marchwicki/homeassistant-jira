@@ -18,6 +18,7 @@ import { getCurrentRoute } from './utils/navigation.ts';
 import { getWsUrl } from './utils/paths.ts';
 import { getLocalDateKey, useMidnightRefresh } from './utils/useMidnightRefresh.ts';
 import { usePwaInstall } from './utils/usePwaInstall.ts';
+import { t as translateImperative, useTranslation } from './i18n/index.ts';
 
 const RECONNECT_DELAY_MS = 3000;
 
@@ -56,6 +57,7 @@ export default function App() {
     isAndroid,
     isIOS,
   } = usePwaInstall();
+  const { t } = useTranslation();
   const wsRef = useRef<WebSocket | null>(null);
 
   // 0. URL is the source of truth for navigation: sync on back/forward and normalize root URL
@@ -133,9 +135,10 @@ export default function App() {
           lastDisconnectedAt: Date.now(),
           lastError:
             details.lastError ??
-            `Connection closed (code ${event?.code ?? 'unknown'}${
-              event?.reason ? `: ${event.reason}` : ''
-            })`,
+            translateImperative('app.wsClosed', {
+              code: event?.code ?? translateImperative('common.unknown').toLowerCase(),
+              reason: event?.reason ? `: ${event.reason}` : '',
+            }),
           nextRetryAt: Date.now() + RECONNECT_DELAY_MS,
           retryAttempt: details.retryAttempt + 1,
         });
@@ -145,7 +148,7 @@ export default function App() {
 
       socket.onerror = () => {
         useBoardStore.getState().setConnectionDetails({
-          lastError: 'WebSocket connection failed',
+          lastError: translateImperative('app.wsFailed'),
         });
         socket.close();
       };
@@ -179,10 +182,10 @@ export default function App() {
           </div>
           <div>
             <h2 className="text-lg font-bold tracking-tight text-[var(--jira-text-primary)]">
-              Loading board data...
+              {t('app.loadingTitle')}
             </h2>
             <p className="text-xs text-[var(--jira-text-secondary)] mt-1">
-              Connecting to Jira and fetching active sprint issues...
+              {t('app.loadingSubtitle')}
             </p>
           </div>
         </div>
@@ -198,14 +201,14 @@ export default function App() {
             <AlertCircle className="w-10 h-10" />
           </div>
           <div>
-            <h2 className="text-lg font-bold text-[var(--jira-text-primary)]">Failed to load board</h2>
+            <h2 className="text-lg font-bold text-[var(--jira-text-primary)]">{t('app.loadErrorTitle')}</h2>
             <p className="text-xs text-red-400 mt-1">{errorMessage}</p>
           </div>
           <button
             onClick={() => loadBoard()}
             className="mt-2 px-4 py-2 bg-[var(--jira-primary)] hover:bg-[var(--jira-primary-hover)] text-white text-xs font-semibold rounded-lg cursor-pointer"
           >
-            Retry
+            {t('common.retry')}
           </button>
         </div>
       </div>

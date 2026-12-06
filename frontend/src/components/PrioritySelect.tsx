@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect, useId } from 'react';
 import { ChevronDown, Check } from 'lucide-react';
 import { JiraPriority } from '../types/jira.ts';
 import { PriorityIcon } from './PriorityIcon.tsx';
+import { useTranslation } from '../i18n/index.ts';
 
 export interface PrioritySelectProps {
   id?: string;
@@ -11,13 +12,7 @@ export interface PrioritySelectProps {
   className?: string;
 }
 
-const PRIORITY_OPTIONS: { value: JiraPriority; label: string }[] = [
-  { value: 'highest', label: 'Highest' },
-  { value: 'high', label: 'High' },
-  { value: 'medium', label: 'Medium' },
-  { value: 'low', label: 'Low' },
-  { value: 'lowest', label: 'Lowest' },
-];
+const PRIORITY_VALUES: JiraPriority[] = ['highest', 'high', 'medium', 'low', 'lowest'];
 
 export function PrioritySelect({
   id,
@@ -26,13 +21,19 @@ export function PrioritySelect({
   disabled = false,
   className = '',
 }: PrioritySelectProps) {
+  const { t, translatePriority } = useTranslation();
   const generatedId = useId();
   const selectId = id || generatedId;
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
+  const priorityOptions = PRIORITY_VALUES.map((val) => ({
+    value: val,
+    label: translatePriority(val),
+  }));
+
   const selectedOption =
-    PRIORITY_OPTIONS.find((opt) => opt.value === value) || PRIORITY_OPTIONS[2];
+    priorityOptions.find((opt) => opt.value === value) || priorityOptions[2];
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -58,12 +59,12 @@ export function PrioritySelect({
       setIsOpen(true);
     } else if (isOpen && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
       e.preventDefault();
-      const currentIndex = PRIORITY_OPTIONS.findIndex((opt) => opt.value === value);
+      const currentIndex = priorityOptions.findIndex((opt) => opt.value === value);
       const nextIndex =
         e.key === 'ArrowDown'
-          ? (currentIndex + 1) % PRIORITY_OPTIONS.length
-          : (currentIndex - 1 + PRIORITY_OPTIONS.length) % PRIORITY_OPTIONS.length;
-      onChange(PRIORITY_OPTIONS[nextIndex].value);
+          ? (currentIndex + 1) % priorityOptions.length
+          : (currentIndex - 1 + priorityOptions.length) % priorityOptions.length;
+      onChange(priorityOptions[nextIndex].value);
     }
   };
 
@@ -83,7 +84,7 @@ export function PrioritySelect({
         aria-hidden="true"
         disabled={disabled}
       >
-        {PRIORITY_OPTIONS.map((opt) => (
+        {priorityOptions.map((opt) => (
           <option key={opt.value} value={opt.value}>
             {opt.label}
           </option>
@@ -97,7 +98,7 @@ export function PrioritySelect({
         aria-disabled={disabled}
         aria-expanded={isOpen}
         aria-haspopup="listbox"
-        aria-label="Priority"
+        aria-label={t('common.priority')}
         onClick={() => {
           if (!disabled) setIsOpen((prev) => !prev);
         }}
@@ -120,10 +121,10 @@ export function PrioritySelect({
       {isOpen && (
         <div
           role="listbox"
-          aria-label="Priority Options"
+          aria-label={t('select.priorityOptions')}
           className="absolute z-50 left-0 right-0 mt-1.5 bg-[var(--jira-surface)] border border-[var(--jira-border)] rounded-lg shadow-2xl py-1 overflow-hidden animate-in fade-in zoom-in-95 duration-100"
         >
-          {PRIORITY_OPTIONS.map((opt) => {
+          {priorityOptions.map((opt) => {
             const isSelected = opt.value === value;
             return (
               <div

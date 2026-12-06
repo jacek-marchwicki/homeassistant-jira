@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
 import { CheckCircle2, Undo2 } from 'lucide-react';
 import { useBoardStore } from '../store/boardStore.ts';
+import { useTranslation } from '../i18n/index.ts';
 
 export function UndoSnackbar() {
   const { pendingQuickDone, undoQuickDone } = useBoardStore();
+  const { t, translateStatus } = useTranslation();
   const [progress, setProgress] = useState(100);
 
   useEffect(() => {
@@ -27,7 +29,7 @@ export function UndoSnackbar() {
   }
 
   const { issueKey, targetStatus } = pendingQuickDone;
-  const statusLabel = targetStatus || 'Done';
+  const statusLabel = translateStatus(targetStatus || 'Done');
 
   return (
     <aside
@@ -39,7 +41,8 @@ export function UndoSnackbar() {
       <div className="flex items-center gap-2.5 min-w-0">
         <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
         <span className="text-xs font-medium text-[var(--jira-text-primary)] truncate">
-          Marked <strong className="font-bold text-[var(--jira-text-primary)]">{issueKey}</strong> as {statusLabel}
+          {t('undo.markedPrefix')} <strong className="font-bold text-[var(--jira-text-primary)]">{issueKey}</strong>{' '}
+          {t('undo.markedMiddle', { status: statusLabel })}
         </span>
       </div>
 
@@ -48,10 +51,10 @@ export function UndoSnackbar() {
           type="button"
           onClick={undoQuickDone}
           className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-[var(--jira-primary)] hover:bg-[var(--jira-primary-hover)] rounded-lg min-h-[44px] cursor-pointer touch-manipulation active:scale-95 transition-all shadow-xs"
-          aria-label={`Undo marking ${issueKey} as ${statusLabel}`}
+          aria-label={t('undo.aria', { key: issueKey, status: statusLabel })}
         >
           <Undo2 className="w-3.5 h-3.5" />
-          <span>Undo</span>
+          <span>{t('common.undo')}</span>
         </button>
       </div>
 

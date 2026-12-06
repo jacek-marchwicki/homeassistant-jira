@@ -21,6 +21,7 @@ import { triggerDoneCelebration } from '../utils/celebrationEffects.ts';
 import { useTaskBackground, getCardBackgroundStyle } from '../utils/useTaskBackground.ts';
 import { getViewTransitionName, runWithViewTransition } from '../utils/viewTransition.ts';
 import { buildHref, shouldHandleNavigation } from '../utils/navigation.ts';
+import { useTranslation } from '../i18n/index.ts';
 
 interface IssueCardProps {
   issue: JiraIssue;
@@ -39,6 +40,7 @@ export function IssueCard({
 }: IssueCardProps) {
   const { columns, markIssueDoneWithUndo, setEditingIssue, accountTypes, currentDateKey } =
     useBoardStore();
+  const { t, formatTime, translatePriority } = useTranslation();
   const effectiveNow = useMemo(() => now ?? new Date(), [now, currentDateKey]);
   const currentColumn = getColumnForIssue(issue, columns);
   const isDone = (currentColumn?.category || issue.status.category) === 'done';
@@ -120,7 +122,7 @@ export function IssueCard({
             }
           }}
           className="flex items-center gap-1.5 shrink-0 no-underline cursor-pointer group-hover:underline"
-          title={`Open ${issue.key}`}
+          title={t('issue.openKey', { key: issue.key })}
         >
           <IssueTypeIcon type={issue.issue_type || issue.issueType} className="w-3.5 h-3.5 shrink-0" />
           <span
@@ -138,18 +140,18 @@ export function IssueCard({
             <button
               onClick={handleQuickDone}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-bold text-[var(--jira-action-done-text)] bg-[var(--jira-action-done-bg)] hover:bg-[var(--jira-action-done-hover)] border border-[var(--jira-action-done-border)] shadow-xs transition-all min-h-[38px] cursor-pointer touch-manipulation active:scale-95"
-              title="Quick Action: Mark as Done"
-              aria-label={`Mark ${issue.key} as Done`}
+              title={t('issue.quickDoneTitle')}
+              aria-label={t('issue.quickDoneAria', { key: issue.key })}
             >
               <CheckCircle2 className="w-4 h-4 shrink-0" />
-              <span>Done</span>
+              <span>{t('common.done')}</span>
             </button>
           )}
         </div>
       </div>
 
       <p
-        title={`Click to edit ${issue.key}`}
+        title={t('issue.clickToEdit', { key: issue.key })}
         className={`text-sm font-medium mb-3 line-clamp-2 ${
           hasBackground ? 'drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]' : ''
         } ${
@@ -177,7 +179,7 @@ export function IssueCard({
         <div className="flex items-center gap-1.5">
           <PriorityIcon priority={issue.priority} />
           <span className="text-2xs font-bold uppercase text-[var(--jira-text-secondary)]">
-            {issue.priority}
+            {translatePriority(issue.priority)}
           </span>
         </div>
 
@@ -191,7 +193,14 @@ export function IssueCard({
                   ? 'bg-amber-500/15 text-amber-400 border-amber-500/30 font-bold'
                   : 'bg-[var(--jira-canvas)] text-[var(--jira-text-secondary)] border-[var(--jira-border-subtle)]'
               }`}
-              title={`Due date: ${dueDateStr}${isOverdue ? ' (Overdue)' : isExpedited ? ' (Expedited)' : ''}`}
+              title={t('issue.dueDateTitle', {
+                date: dueDateStr,
+                suffix: isOverdue
+                  ? t('issue.dueDateOverdueSuffix')
+                  : isExpedited
+                    ? t('issue.dueDateExpeditedSuffix')
+                    : '',
+              })}
             >
               <Calendar className="w-3 h-3 shrink-0" />
               <span>{dueDateStr}</span>
@@ -201,7 +210,9 @@ export function IssueCard({
           {(issue.recreate_after ?? issue.recreateAfter) && (
             <span
               className="flex items-center gap-1 text-2xs font-semibold px-1.5 py-0.5 rounded border bg-[var(--jira-canvas)] text-[var(--jira-text-secondary)] border-[var(--jira-border-subtle)]"
-              title={`Recreate after: ${issue.recreate_after ?? issue.recreateAfter}`}
+              title={t('issue.recreateAfterTitle', {
+                value: issue.recreate_after ?? issue.recreateAfter ?? '',
+              })}
             >
               <RotateCw className="w-3 h-3 shrink-0" />
               <span>{issue.recreate_after ?? issue.recreateAfter}</span>
@@ -213,12 +224,12 @@ export function IssueCard({
             try {
               const d = new Date(dateStr!);
               const timeStr = !isNaN(d.getTime())
-                ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                ? formatTime(d, { hour: '2-digit', minute: '2-digit' })
                 : dateStr;
               return (
                 <span
                   className="flex items-center gap-1 text-2xs font-semibold px-1.5 py-0.5 rounded border bg-emerald-500/10 text-emerald-400 border-emerald-500/25"
-                  title={`Done: Updated at ${dateStr}`}
+                  title={t('issue.doneUpdatedAt', { date: dateStr ?? '' })}
                 >
                   <CheckCircle2 className="w-3 h-3 shrink-0" />
                   <span>{timeStr}</span>

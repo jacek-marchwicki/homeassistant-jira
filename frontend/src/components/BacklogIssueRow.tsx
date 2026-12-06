@@ -22,6 +22,7 @@ import {
   isIssueOverdue,
 } from '../utils/boardUtils.ts';
 import { buildHref, shouldHandleNavigation } from '../utils/navigation.ts';
+import { useTranslation } from '../i18n/index.ts';
 
 interface BacklogIssueRowProps {
   issue: JiraIssue;
@@ -38,6 +39,7 @@ export function BacklogIssueRow({ issue, isDragOverlay = false, now }: BacklogIs
     setEditingIssue,
     currentDateKey,
   } = useBoardStore();
+  const { t, translatePriority, translateStatus } = useTranslation();
   const effectiveNow = useMemo(() => now ?? new Date(), [now, currentDateKey]);
   const isBacklog = isBacklogIssue(issue, columns);
   const statusColorVar = getCategoryColorVar(issue.status.category);
@@ -103,8 +105,8 @@ export function BacklogIssueRow({ issue, isDragOverlay = false, now }: BacklogIs
         <div
           {...listeners}
           className="cursor-grab active:cursor-grabbing p-1 -ml-1 text-[var(--jira-text-muted)] hover:text-[var(--jira-text-primary)] transition-colors touch-none"
-          title="Drag to reorder or move between Backlog and Board"
-          aria-label={`Drag handle for ${issue.key}`}
+          title={t('backlog.dragHandleTitle')}
+          aria-label={t('backlog.dragHandleAria', { key: issue.key })}
         >
           <GripVertical className="w-4 h-4" />
         </div>
@@ -123,8 +125,8 @@ export function BacklogIssueRow({ issue, isDragOverlay = false, now }: BacklogIs
             }
           }}
           className="font-mono font-bold text-xs text-[var(--jira-text-secondary)] hover:text-[var(--jira-primary)] hover:underline shrink-0 cursor-pointer"
-          title={`Open ${issue.key}`}
-          aria-label={`Open ${issue.key}`}
+          title={t('issue.openKey', { key: issue.key })}
+          aria-label={t('issue.openKey', { key: issue.key })}
         >
           {issue.key}
         </a>
@@ -139,7 +141,7 @@ export function BacklogIssueRow({ issue, isDragOverlay = false, now }: BacklogIs
               setEditingIssue(issue);
             }
           }}
-          title={`Click to edit ${issue.key}`}
+          title={t('issue.clickToEdit', { key: issue.key })}
           className={`truncate font-medium text-xs cursor-pointer hover:underline ${
             isDone
               ? 'line-through text-[var(--jira-text-secondary)] opacity-75'
@@ -156,7 +158,7 @@ export function BacklogIssueRow({ issue, isDragOverlay = false, now }: BacklogIs
         onPointerDown={(e) => e.stopPropagation()}
       >
         {/* Priority Icon */}
-        <div className="flex items-center" title={`Priority: ${issue.priority}`}>
+        <div className="flex items-center" title={t('issue.priorityLabel', { priority: translatePriority(issue.priority) })}>
           <PriorityIcon priority={issue.priority} />
         </div>
 
@@ -174,7 +176,14 @@ export function BacklogIssueRow({ issue, isDragOverlay = false, now }: BacklogIs
                   ? 'bg-amber-500/15 text-amber-400 border-amber-500/30 font-bold'
                   : 'bg-[var(--jira-canvas)] text-[var(--jira-text-secondary)] border-[var(--jira-border-subtle)]'
               }`}
-              title={`Due date: ${dueDateStr}${isOverdue ? ' (Overdue)' : isExpedited ? ' (Expedited)' : ''}`}
+              title={t('issue.dueDateTitle', {
+                date: dueDateStr ?? '',
+                suffix: isOverdue
+                  ? t('issue.dueDateOverdueSuffix')
+                  : isExpedited
+                    ? t('issue.dueDateExpeditedSuffix')
+                    : '',
+              })}
             >
               <Calendar className="w-3 h-3 shrink-0" />
               <span>{dueDateStr}</span>
@@ -193,7 +202,7 @@ export function BacklogIssueRow({ issue, isDragOverlay = false, now }: BacklogIs
             color: statusColorVar,
           }}
         >
-          {issue.status.name}
+          {translateStatus(issue.status.name)}
         </span>
 
         {/* Assignee Avatar */}
@@ -211,8 +220,8 @@ export function BacklogIssueRow({ issue, isDragOverlay = false, now }: BacklogIs
             }
           }}
           className="p-1 rounded text-[var(--jira-text-muted)] hover:text-[var(--jira-text-primary)] hover:bg-[var(--jira-surface-hover)] transition-colors min-h-[36px] min-w-[36px] flex items-center justify-center cursor-pointer"
-          title={`Edit ${issue.key}`}
-          aria-label={`Edit ${issue.key}`}
+          title={t('issue.editKey', { key: issue.key })}
+          aria-label={t('issue.editKey', { key: issue.key })}
         >
           <Pencil className="w-3.5 h-3.5" />
         </a>
@@ -225,18 +234,22 @@ export function BacklogIssueRow({ issue, isDragOverlay = false, now }: BacklogIs
               ? 'text-[var(--jira-primary)] bg-[var(--jira-primary)]/10 hover:bg-[var(--jira-primary)]/20 border border-[var(--jira-primary)]/25'
               : 'text-[var(--jira-text-secondary)] bg-[var(--jira-canvas)] hover:bg-[var(--jira-surface-hover)] border border-[var(--jira-border)]'
           }`}
-          title={isBacklog ? 'Move to Board (To Do)' : 'Move to Backlog'}
-          aria-label={isBacklog ? `Move ${issue.key} to Board` : `Move ${issue.key} to Backlog`}
+          title={isBacklog ? t('backlog.toBoardTitle') : t('backlog.toBacklogTitle')}
+          aria-label={
+            isBacklog
+              ? t('backlog.toBoardAria', { key: issue.key })
+              : t('backlog.toBacklogAria', { key: issue.key })
+          }
         >
           {isBacklog ? (
             <>
               <ArrowUpRight className="w-3.5 h-3.5" />
-              <span>To Board</span>
+              <span>{t('backlog.toBoard')}</span>
             </>
           ) : (
             <>
               <Inbox className="w-3.5 h-3.5" />
-              <span>To Backlog</span>
+              <span>{t('backlog.toBacklog')}</span>
             </>
           )}
         </button>
@@ -248,8 +261,8 @@ export function BacklogIssueRow({ issue, isDragOverlay = false, now }: BacklogIs
           onChange={handleStatusSelect}
           options={statusOptions}
           size="sm"
-          ariaLabel={`Change status for ${issue.key}`}
-          title="Change Status"
+          ariaLabel={t('issue.changeStatusFor', { key: issue.key })}
+          title={t('issue.changeStatus')}
         />
       </div>
     </article>

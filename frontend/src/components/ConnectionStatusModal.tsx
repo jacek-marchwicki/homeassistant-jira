@@ -3,23 +3,20 @@ import { CloudOff, RefreshCw, RotateCcw, Trash2, Wifi, WifiOff, X } from 'lucide
 import { useBoardStore } from '../store/boardStore.ts';
 import type { OfflineOutboxItem } from '../store/boardStore.ts';
 import type { JiraUser } from '../types/jira.ts';
+import { TranslationKey, useTranslation, UseTranslationResult } from '../i18n/index.ts';
 
 interface ConnectionStatusModalProps {
   isOpen: boolean;
   onClose: () => void;
 }
 
-const ACTION_LABELS: Record<OfflineOutboxItem['action'], string> = {
-  create_issue: 'Create issue',
-  update_issue: 'Update issue',
-  transition_issue: 'Transition issue',
-  rank_issue: 'Reorder issue',
-  delete_issue: 'Delete issue',
+const ACTION_LABEL_KEYS: Record<OfflineOutboxItem['action'], TranslationKey> = {
+  create_issue: 'connection.actionCreate',
+  update_issue: 'connection.actionUpdate',
+  transition_issue: 'connection.actionTransition',
+  rank_issue: 'connection.actionRank',
+  delete_issue: 'connection.actionDelete',
 };
-
-function formatTime(ts: number | null): string {
-  return ts ? new Date(ts).toLocaleTimeString() : '—';
-}
 
 function Row({ label, value }: { label: string; value: string }) {
   return (
@@ -30,49 +27,83 @@ function Row({ label, value }: { label: string; value: string }) {
   );
 }
 
-function renderTransactionDetails(item: OfflineOutboxItem, users: JiraUser[]) {
+function renderTransactionDetails(
+  item: OfflineOutboxItem,
+  users: JiraUser[],
+  i18n: Pick<UseTranslationResult, 't' | 'translatePriority' | 'translateIssueType' | 'translateStatus'>
+) {
+  const { t, translatePriority, translateIssueType, translateStatus } = i18n;
   const p = item.payload || {};
   const details: string[] = [];
 
   if (item.action === 'transition_issue') {
     const target = p.target_status || p.target_category;
     if (target) {
-      details.push(`Status: ${target}`);
+      details.push(t('connection.detailStatus', { value: translateStatus(String(target)) }));
     }
   } else if (item.action === 'update_issue') {
-    if (p.summary) details.push(`Summary: "${p.summary}"`);
+    if (p.summary) details.push(t('connection.detailSummary', { value: String(p.summary) }));
     if (p.status_name || p.status_category) {
-      details.push(`Status: ${p.status_name || p.status_category}`);
+      details.push(
+        t('connection.detailStatus', {
+          value: translateStatus(String(p.status_name || p.status_category)),
+        })
+      );
     }
-    if (p.priority) details.push(`Priority: ${p.priority}`);
-    if (p.issue_type) details.push(`Type: ${p.issue_type}`);
+    if (p.priority) {
+      details.push(t('connection.detailPriority', { value: translatePriority(String(p.priority)) }));
+    }
+    if (p.issue_type) {
+      details.push(t('connection.detailType', { value: translateIssueType(String(p.issue_type)) }));
+    }
     if (p.assignee_id !== undefined) {
       const user = users.find((u) => u.accountId === p.assignee_id);
-      details.push(`Assignee: ${user ? user.displayName : p.assignee_id || 'Unassigned'}`);
+      details.push(
+        t('connection.detailAssignee', {
+          value: user?.displayName || user?.display_name || String(p.assignee_id || t('common.unassigned')),
+        })
+      );
     }
-    if (p.description !== undefined) details.push('Description updated');
-    if (p.start_date !== undefined) details.push(`Start date: ${p.start_date || 'None'}`);
-    if (p.due_date !== undefined) details.push(`Due date: ${p.due_date || 'None'}`);
+    if (p.description !== undefined) details.push(t('connection.detailDescriptionUpdated'));
+    if (p.start_date !== undefined) {
+      details.push(t('connection.detailStartDate', { value: p.start_date || t('common.none') }));
+    }
+    if (p.due_date !== undefined) {
+      details.push(t('connection.detailDueDate', { value: p.due_date || t('common.none') }));
+    }
   } else if (item.action === 'create_issue') {
-    if (p.summary) details.push(`Summary: "${p.summary}"`);
-    if (p.issue_type) details.push(`Type: ${p.issue_type}`);
-    if (p.priority) details.push(`Priority: ${p.priority}`);
+    if (p.summary) details.push(t('connection.detailSummary', { value: String(p.summary) }));
+    if (p.issue_type) {
+      details.push(t('connection.detailType', { value: translateIssueType(String(p.issue_type)) }));
+    }
+    if (p.priority) {
+      details.push(t('connection.detailPriority', { value: translatePriority(String(p.priority)) }));
+    }
     if (p.assignee_id) {
       const user = users.find((u) => u.accountId === p.assignee_id);
-      details.push(`Assignee: ${user ? user.displayName : p.assignee_id}`);
+      details.push(
+        t('connection.detailAssignee', {
+          value: user?.displayName || user?.display_name || String(p.assignee_id),
+        })
+      );
     }
   } else if (item.action === 'rank_issue') {
     if (p.rank_before_key && p.rank_after_key) {
-      details.push(`Reorder between ${p.rank_after_key} and ${p.rank_before_key}`);
+      details.push(
+        t('connection.detailReorderBetween', {
+          after: String(p.rank_after_key),
+          before: String(p.rank_before_key),
+        })
+      );
     } else if (p.rank_before_key) {
-      details.push(`Move before ${p.rank_before_key}`);
+      details.push(t('connection.detailMoveBefore', { key: String(p.rank_before_key) }));
     } else if (p.rank_after_key) {
-      details.push(`Move after ${p.rank_after_key}`);
+      details.push(t('connection.detailMoveAfter', { key: String(p.rank_after_key) }));
     } else {
-      details.push('Reorder position');
+      details.push(t('connection.detailReorderPosition'));
     }
   } else if (item.action === 'delete_issue') {
-    details.push(`Delete task ${item.issueKey || ''}`.trim());
+    details.push(t('connection.detailDeleteTask', { key: item.issueKey || '' }).trim());
   }
 
   if (details.length === 0) {
@@ -103,6 +134,11 @@ export function ConnectionStatusModal({ isOpen, onClose }: ConnectionStatusModal
   const removePendingTransaction = useBoardStore((s) => s.removePendingTransaction);
   const clearLocalDataAndRefetch = useBoardStore((s) => s.clearLocalDataAndRefetch);
   const flushOfflineQueue = useBoardStore((s) => s.flushOfflineQueue);
+  const i18n = useTranslation();
+  const { t, formatTime: formatLocalizedTime } = i18n;
+
+  const formatTime = (ts: number | null): string =>
+    ts ? formatLocalizedTime(new Date(ts)) : '—';
 
   const [now, setNow] = useState(() => Date.now());
   const [isClearing, setIsClearing] = useState(false);
@@ -165,13 +201,13 @@ export function ConnectionStatusModal({ isOpen, onClose }: ConnectionStatusModal
               <StatusIcon className="w-5 h-5" />
             </div>
             <h2 id="connection-modal-title" className="text-base sm:text-lg font-bold">
-              {wsConnected ? 'Connected' : 'Reconnecting'}
+              {wsConnected ? t('connection.connected') : t('connection.reconnecting')}
             </h2>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close"
+            aria-label={t('common.close')}
             className="p-1.5 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-[var(--jira-text-secondary)] hover:text-[var(--jira-text-primary)] hover:bg-[var(--jira-surface-hover)] transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
@@ -180,34 +216,34 @@ export function ConnectionStatusModal({ isOpen, onClose }: ConnectionStatusModal
 
         <section className="mt-4">
           <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--jira-text-secondary)]">
-            Live connection
+            {t('connection.liveHeading')}
           </h3>
           <p className="text-xs mt-1.5 text-[var(--jira-text-secondary)]">
             {wsConnected
-              ? 'Real-time updates from Jira are streaming normally.'
-              : 'Real-time updates are paused. Your changes are kept locally and will sync once the connection is restored.'}
+              ? t('connection.liveOnlineDesc')
+              : t('connection.liveOfflineDesc')}
           </p>
           <dl className="mt-2 divide-y divide-[var(--jira-border)]">
             {!wsConnected && (
               <Row
-                label="Next attempt"
+                label={t('connection.nextAttempt')}
                 value={
                   retrySeconds === null
-                    ? 'Connecting…'
+                    ? t('connection.connecting')
                     : retrySeconds === 0
-                      ? 'Retrying now…'
-                      : `Retrying in ${retrySeconds}s`
+                      ? t('connection.retryingNow')
+                      : t('connection.retryingIn', { seconds: retrySeconds })
                 }
               />
             )}
             {!wsConnected && details.retryAttempt > 0 && (
-              <Row label="Failed attempts" value={String(details.retryAttempt)} />
+              <Row label={t('connection.failedAttempts')} value={String(details.retryAttempt)} />
             )}
             {!wsConnected && (
-              <Row label="Cause" value={details.lastError ?? 'Unknown'} />
+              <Row label={t('connection.cause')} value={details.lastError ?? t('common.unknown')} />
             )}
-            <Row label="Last connected" value={formatTime(details.lastConnectedAt)} />
-            <Row label="Last disconnected" value={formatTime(details.lastDisconnectedAt)} />
+            <Row label={t('connection.lastConnected')} value={formatTime(details.lastConnectedAt)} />
+            <Row label={t('connection.lastDisconnected')} value={formatTime(details.lastDisconnectedAt)} />
           </dl>
         </section>
 
@@ -218,10 +254,12 @@ export function ConnectionStatusModal({ isOpen, onClose }: ConnectionStatusModal
             ) : syncStatus === 'offline' ? (
               <CloudOff className="w-3.5 h-3.5 text-amber-500" />
             ) : null}
-            Pending to send ({outbox.length})
+            {t('connection.pendingHeading', { count: outbox.length })}
           </h3>
           {syncError && (
-            <p className="text-xs mt-1.5 text-amber-500">Last sync error: {syncError}</p>
+            <p className="text-xs mt-1.5 text-amber-500">
+              {t('connection.lastSyncError', { error: syncError })}
+            </p>
           )}
           {outbox.length > 0 && (
             <button
@@ -232,12 +270,16 @@ export function ConnectionStatusModal({ isOpen, onClose }: ConnectionStatusModal
               className="mt-2 flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-lg text-xs font-semibold bg-[var(--jira-surface-hover)] border border-[var(--jira-border)] hover:bg-[var(--jira-border)] transition-colors cursor-pointer disabled:opacity-50 min-h-[36px]"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${syncStatus === 'syncing' ? 'animate-spin' : ''}`} />
-              <span>{syncStatus === 'syncing' ? 'Syncing…' : 'Sync pending changes now'}</span>
+              <span>
+                {syncStatus === 'syncing'
+                  ? t('connection.syncingEllipsis')
+                  : t('connection.syncNow')}
+              </span>
             </button>
           )}
           {outbox.length === 0 ? (
             <p className="text-xs mt-1.5 text-[var(--jira-text-secondary)]">
-              Nothing pending — all changes are synced.
+              {t('connection.nothingPending')}
             </p>
           ) : (
             <ul className="mt-2 space-y-2">
@@ -249,18 +291,18 @@ export function ConnectionStatusModal({ isOpen, onClose }: ConnectionStatusModal
                   <div className="flex items-start justify-between gap-2 text-xs">
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <span className="font-semibold">{ACTION_LABELS[item.action]}</span>
+                        <span className="font-semibold">{t(ACTION_LABEL_KEYS[item.action])}</span>
                         <span className="text-[var(--jira-text-secondary)]">
-                          {item.issueKey ?? 'new issue'} · {formatTime(item.createdAt)}
+                          {item.issueKey ?? t('connection.newIssue')} · {formatTime(item.createdAt)}
                         </span>
                       </div>
-                      {renderTransactionDetails(item, availableUsers)}
+                      {renderTransactionDetails(item, availableUsers, i18n)}
                     </div>
                     <button
                       type="button"
                       onClick={() => removePendingTransaction(item.id)}
-                      aria-label={`Remove transaction ${item.id}`}
-                      title="Remove transaction"
+                      aria-label={t('connection.removeTxAria', { id: item.id })}
+                      title={t('connection.removeTxTitle')}
                       className="p-1.5 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-md text-[var(--jira-text-secondary)] hover:text-red-400 hover:bg-red-500/10 transition-colors cursor-pointer shrink-0"
                     >
                       <Trash2 className="w-4 h-4" />
@@ -274,10 +316,10 @@ export function ConnectionStatusModal({ isOpen, onClose }: ConnectionStatusModal
 
         <section className="mt-6 pt-4 border-t border-[var(--jira-border)]">
           <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--jira-text-secondary)]">
-            Reset & Re-sync
+            {t('connection.resetHeading')}
           </h3>
           <p className="text-xs mt-1 text-[var(--jira-text-secondary)]">
-            Clear local cached data and unsent offline transactions, then reload fresh state directly from Jira.
+            {t('connection.resetDescription')}
           </p>
           <button
             type="button"
@@ -291,7 +333,9 @@ export function ConnectionStatusModal({ isOpen, onClose }: ConnectionStatusModal
             ) : (
               <RotateCcw className="w-4 h-4" />
             )}
-            <span>{isClearing ? 'Clearing and fetching…' : 'Clear local data & re-fetch'}</span>
+            <span>
+              {isClearing ? t('connection.clearing') : t('connection.clearAndRefetch')}
+            </span>
           </button>
         </section>
       </div>

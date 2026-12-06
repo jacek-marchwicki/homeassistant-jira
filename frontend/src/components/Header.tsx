@@ -20,6 +20,7 @@ import {
 import { useBoardStore } from '../store/boardStore.ts';
 import { isDoneIssueWithinDays, splitIssuesByBacklog } from '../utils/boardUtils.ts';
 import { buildHref, shouldHandleNavigation } from '../utils/navigation.ts';
+import { useTranslation } from '../i18n/index.ts';
 
 export interface HeaderProps {
   canInstall?: boolean;
@@ -47,6 +48,7 @@ export function Header({ canInstall = false, onInstall }: HeaderProps) {
     setCreateModalOpen,
     setConnectionModalOpen,
   } = useBoardStore();
+  const { t } = useTranslation();
 
   const [isThemeMenuOpen, setIsThemeMenuOpen] = useState(false);
   const [themeMenuPos, setThemeMenuPos] = useState<{ top: number; left: number } | null>(null);
@@ -144,12 +146,12 @@ export function Header({ canInstall = false, onInstall }: HeaderProps) {
                 ? 'bg-[var(--jira-primary)] text-white shadow-xs font-semibold'
                 : 'text-[var(--jira-text-secondary)] hover:text-[var(--jira-text-primary)]'
             }`}
-            title="People View (Grouped by Assignee)"
-            aria-label="People View"
+            title={t('header.peopleTitle')}
+            aria-label={t('header.peopleAria')}
             aria-current={!isStatsOpen && currentView === 'people' ? 'page' : undefined}
           >
             <Users className="w-3.5 h-3.5 shrink-0" />
-            <span className="hidden sm:inline">People</span>
+            <span className="hidden sm:inline">{t('header.people')}</span>
             <span
               className={`ml-0.5 px-1.5 py-0.5 rounded-full text-2xs font-bold ${
                 !isStatsOpen && currentView === 'people'
@@ -175,12 +177,12 @@ export function Header({ canInstall = false, onInstall }: HeaderProps) {
                 ? 'bg-[var(--jira-primary)] text-white shadow-xs font-semibold'
                 : 'text-[var(--jira-text-secondary)] hover:text-[var(--jira-text-primary)]'
             }`}
-            title="Backlog View (List of Issues)"
-            aria-label="Backlog View"
+            title={t('header.backlogTitle')}
+            aria-label={t('header.backlogAria')}
             aria-current={!isStatsOpen && currentView === 'backlog' ? 'page' : undefined}
           >
             <ListTodo className="w-3.5 h-3.5 shrink-0" />
-            <span className="hidden sm:inline">Backlog</span>
+            <span className="hidden sm:inline">{t('header.backlog')}</span>
             <span
               className={`ml-0.5 px-1.5 py-0.5 rounded-full text-2xs font-bold ${
                 !isStatsOpen && currentView === 'backlog'
@@ -206,13 +208,13 @@ export function Header({ canInstall = false, onInstall }: HeaderProps) {
                 ? 'bg-[var(--jira-primary)] text-white shadow-xs font-semibold'
                 : 'text-[var(--jira-text-secondary)] hover:text-[var(--jira-text-primary)]'
             }`}
-            title="Task Statistics (Online-only)"
-            aria-label="Task Statistics"
+            title={t('header.statsTitle')}
+            aria-label={t('header.statsAria')}
             aria-current={isStatsOpen ? 'page' : undefined}
             data-testid="stats-nav-button"
           >
             <BarChart3 className="w-3.5 h-3.5 shrink-0" />
-            <span className="hidden sm:inline">Stats</span>
+            <span className="hidden sm:inline">{t('header.stats')}</span>
           </a>
         </div>
 
@@ -227,20 +229,22 @@ export function Header({ canInstall = false, onInstall }: HeaderProps) {
             }
           }}
           className="flex items-center shrink-0 cursor-pointer rounded-full select-none no-underline"
-          title="Connection status details"
+          title={t('header.connectionTitle')}
           aria-haspopup="dialog"
           data-testid="connection-status-button"
         >
           {syncStatus === 'offline' && (
             <span
               className="flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1 rounded-full text-xs font-medium text-amber-500 bg-amber-500/10 border border-amber-500/25 shrink-0 mr-1.5"
-              title="Operating offline. Changes queued for sync."
-              aria-label="Offline Mode"
+              title={t('header.offlineTitle')}
+              aria-label={t('header.offlineAria')}
               data-testid="offline-sync-badge"
             >
               <CloudOff className="w-3.5 h-3.5 shrink-0" />
               <span className="text-2xs font-semibold">
-                Offline{pendingSyncCount > 0 ? ` (${pendingSyncCount} pending)` : ''}
+                {pendingSyncCount > 0
+                  ? t('header.offlinePending', { count: pendingSyncCount })
+                  : t('header.offline')}
               </span>
             </span>
           )}
@@ -248,12 +252,12 @@ export function Header({ canInstall = false, onInstall }: HeaderProps) {
           {(syncStatus === 'syncing' || isSyncing) && syncStatus !== 'offline' && (
             <span
               className="flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1 rounded-full text-xs font-medium text-[var(--jira-text-secondary)] bg-[var(--jira-canvas)] border border-[var(--jira-border)] shrink-0 mr-1.5"
-              title="Synchronizing changes with Jira..."
-              aria-label="Syncing with Jira"
+              title={t('header.syncingTitle')}
+              aria-label={t('header.syncingAria')}
               data-testid="syncing-badge"
             >
               <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--jira-primary)]" />
-              <span className="hidden md:inline text-2xs">Syncing</span>
+              <span className="hidden md:inline text-2xs">{t('header.syncing')}</span>
             </span>
           )}
 
@@ -263,18 +267,18 @@ export function Header({ canInstall = false, onInstall }: HeaderProps) {
                 ? 'text-[var(--jira-live-badge-text)] bg-[var(--jira-live-badge-bg)] border-[var(--jira-live-badge-border)]'
                 : 'text-amber-500 bg-amber-500/10 border-amber-500/25'
             }`}
-            title={wsConnected ? 'Live WebSocket connection active' : 'Reconnecting to WebSocket...'}
-            aria-label={wsConnected ? 'Live WebSocket' : 'Reconnecting'}
+            title={wsConnected ? t('header.liveWsTitle') : t('header.reconnectingTitle')}
+            aria-label={wsConnected ? t('header.liveWs') : t('header.reconnecting')}
           >
             {wsConnected ? (
               <>
                 <Wifi className="w-3.5 h-3.5 animate-pulse shrink-0" />
-                <span className="hidden sm:inline whitespace-nowrap">Live WebSocket</span>
+                <span className="hidden sm:inline whitespace-nowrap">{t('header.liveWs')}</span>
               </>
             ) : (
               <>
                 <WifiOff className="w-3.5 h-3.5 shrink-0" />
-                <span className="whitespace-nowrap">Reconnecting</span>
+                <span className="whitespace-nowrap">{t('header.reconnecting')}</span>
               </>
             )}
           </span>
@@ -291,8 +295,8 @@ export function Header({ canInstall = false, onInstall }: HeaderProps) {
             }
           }}
           className="flex items-center justify-center min-h-[32px] sm:min-h-[36px] min-w-[32px] sm:min-w-[36px] rounded-lg text-[var(--jira-text-secondary)] hover:text-[var(--jira-text-primary)] hover:bg-[var(--jira-surface-hover)] cursor-pointer shrink-0 select-none no-underline"
-          title="Settings"
-          aria-label="Settings"
+          title={t('header.settings')}
+          aria-label={t('header.settings')}
         >
           <Settings className="w-4 h-4" />
         </a>
@@ -303,8 +307,8 @@ export function Header({ canInstall = false, onInstall }: HeaderProps) {
             type="button"
             onClick={toggleThemeMenu}
             className="flex items-center gap-1 px-2 py-1 rounded-lg border border-[var(--jira-border)] bg-[var(--jira-surface)] text-[var(--jira-text-secondary)] hover:text-[var(--jira-text-primary)] min-h-[32px] cursor-pointer"
-            title="Theme Selection"
-            aria-label="Theme Selection"
+            title={t('header.themeSelection')}
+            aria-label={t('header.themeSelection')}
             aria-expanded={isThemeMenuOpen}
           >
             {theme === 'dark' && <Moon className="w-3.5 h-3.5" />}
@@ -316,7 +320,7 @@ export function Header({ canInstall = false, onInstall }: HeaderProps) {
           {isThemeMenuOpen && (
             <div
               role="listbox"
-              aria-label="Select Theme"
+              aria-label={t('header.selectTheme')}
               style={
                 themeMenuPos && themeMenuPos.top > 0
                   ? { top: `${themeMenuPos.top}px`, left: `${themeMenuPos.left}px` }
@@ -341,7 +345,7 @@ export function Header({ canInstall = false, onInstall }: HeaderProps) {
               >
                 <div className="flex items-center gap-2">
                   <Moon className="w-3.5 h-3.5" />
-                  <span>Dark Mode</span>
+                  <span>{t('header.themeDark')}</span>
                 </div>
                 {theme === 'dark' && <Check className="w-3.5 h-3.5 text-[var(--jira-primary)]" />}
               </button>
@@ -360,7 +364,7 @@ export function Header({ canInstall = false, onInstall }: HeaderProps) {
               >
                 <div className="flex items-center gap-2">
                   <Sun className="w-3.5 h-3.5" />
-                  <span>Light Mode</span>
+                  <span>{t('header.themeLight')}</span>
                 </div>
                 {theme === 'light' && <Check className="w-3.5 h-3.5 text-[var(--jira-primary)]" />}
               </button>
@@ -379,7 +383,7 @@ export function Header({ canInstall = false, onInstall }: HeaderProps) {
               >
                 <div className="flex items-center gap-2">
                   <Tv className="w-3.5 h-3.5" />
-                  <span>Kiosk Mode</span>
+                  <span>{t('header.themeKiosk')}</span>
                 </div>
                 {theme === 'kiosk' && <Check className="w-3.5 h-3.5 text-[var(--jira-primary)]" />}
               </button>
@@ -396,8 +400,8 @@ export function Header({ canInstall = false, onInstall }: HeaderProps) {
                 ? 'bg-[var(--jira-primary)] text-white shadow-xs font-semibold'
                 : 'text-[var(--jira-text-secondary)] hover:text-[var(--jira-text-primary)]'
             }`}
-            title="Dark Mode"
-            aria-label="Dark Mode"
+            title={t('header.themeDark')}
+            aria-label={t('header.themeDark')}
           >
             <Moon className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
           </button>
@@ -408,8 +412,8 @@ export function Header({ canInstall = false, onInstall }: HeaderProps) {
                 ? 'bg-[var(--jira-primary)] text-white shadow-xs font-semibold'
                 : 'text-[var(--jira-text-secondary)] hover:text-[var(--jira-text-primary)]'
             }`}
-            title="Light Mode"
-            aria-label="Light Mode"
+            title={t('header.themeLight')}
+            aria-label={t('header.themeLight')}
           >
             <Sun className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
           </button>
@@ -420,8 +424,8 @@ export function Header({ canInstall = false, onInstall }: HeaderProps) {
                 ? 'bg-[var(--jira-primary)] text-white shadow-xs font-semibold'
                 : 'text-[var(--jira-text-secondary)] hover:text-[var(--jira-text-primary)]'
             }`}
-            title="Kiosk / Wallboard Mode"
-            aria-label="Kiosk Mode"
+            title={t('header.themeKioskTitle')}
+            aria-label={t('header.themeKiosk')}
           >
             <Tv className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
           </button>
@@ -435,11 +439,11 @@ export function Header({ canInstall = false, onInstall }: HeaderProps) {
           <button
             onClick={onInstall}
             className="flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-lg border border-[var(--jira-primary)]/40 bg-[var(--jira-primary)]/10 text-[var(--jira-primary)] hover:bg-[var(--jira-primary)] hover:text-white transition-colors text-xs font-semibold cursor-pointer min-h-[32px] sm:min-h-[36px] shrink-0"
-            title="Install Jira Dashboard"
-            aria-label="Install App"
+            title={t('header.installTitle')}
+            aria-label={t('header.installAria')}
           >
             <Download className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Install</span>
+            <span className="hidden sm:inline">{t('header.install')}</span>
           </button>
         )}
 
@@ -454,11 +458,11 @@ export function Header({ canInstall = false, onInstall }: HeaderProps) {
             }
           }}
           className="flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-lg bg-[var(--jira-primary)] text-white hover:bg-[var(--jira-primary-hover)] transition-colors text-xs font-semibold shadow-xs cursor-pointer min-h-[32px] sm:min-h-[36px] shrink-0 select-none no-underline"
-          title="Create Issue"
-          aria-label="Create Issue"
+          title={t('header.createIssue')}
+          aria-label={t('header.createIssue')}
         >
           <Plus className="w-3.5 h-3.5" />
-          <span>Create</span>
+          <span>{t('common.create')}</span>
         </a>
       </div>
     </header>

@@ -2,35 +2,36 @@
  * Pure date and formatting helpers for Task Statistics period navigation.
  */
 import { StatsPeriod } from '../types/jira.ts';
+import { SupportedLocale, TranslationKey, translate } from '../i18n/index.ts';
 
-const MONTH_NAMES = [
-  'January',
-  'February',
-  'March',
-  'April',
-  'May',
-  'June',
-  'July',
-  'August',
-  'September',
-  'October',
-  'November',
-  'December',
+const MONTH_KEYS: TranslationKey[] = [
+  'date.month.0',
+  'date.month.1',
+  'date.month.2',
+  'date.month.3',
+  'date.month.4',
+  'date.month.5',
+  'date.month.6',
+  'date.month.7',
+  'date.month.8',
+  'date.month.9',
+  'date.month.10',
+  'date.month.11',
 ];
 
-const SHORT_MONTH_NAMES = [
-  'Jan',
-  'Feb',
-  'Mar',
-  'Apr',
-  'May',
-  'Jun',
-  'Jul',
-  'Aug',
-  'Sep',
-  'Oct',
-  'Nov',
-  'Dec',
+const SHORT_MONTH_KEYS: TranslationKey[] = [
+  'date.monthShort.0',
+  'date.monthShort.1',
+  'date.monthShort.2',
+  'date.monthShort.3',
+  'date.monthShort.4',
+  'date.monthShort.5',
+  'date.monthShort.6',
+  'date.monthShort.7',
+  'date.monthShort.8',
+  'date.monthShort.9',
+  'date.monthShort.10',
+  'date.monthShort.11',
 ];
 
 export interface LocalPeriodRange {
@@ -103,7 +104,8 @@ export function getIsoWeekNumber(date: Date): number {
  */
 export function computeLocalPeriodRange(
   period: StatsPeriod,
-  anchorDateStr: string
+  anchorDateStr: string,
+  locale: SupportedLocale = 'en'
 ): LocalPeriodRange {
   const ref = parseAnchorDate(anchorDateStr);
 
@@ -112,14 +114,17 @@ export function computeLocalPeriodRange(
     const start = parseAnchorDate(mondayStr);
     const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 6);
     const isoWeek = getIsoWeekNumber(ref);
+    const startMonth = translate(locale, SHORT_MONTH_KEYS[start.getMonth()]);
+    const endMonth = translate(locale, SHORT_MONTH_KEYS[end.getMonth()]);
+    const weekPrefix = translate(locale, 'date.weekPrefix');
 
     let label: string;
     if (start.getFullYear() === end.getFullYear() && start.getMonth() === end.getMonth()) {
-      label = `${SHORT_MONTH_NAMES[start.getMonth()]} ${start.getDate()} \u2013 ${end.getDate()}, ${end.getFullYear()} (W${isoWeek})`;
+      label = `${startMonth} ${start.getDate()} \u2013 ${end.getDate()}, ${end.getFullYear()} (${weekPrefix}${isoWeek})`;
     } else if (start.getFullYear() === end.getFullYear()) {
-      label = `${SHORT_MONTH_NAMES[start.getMonth()]} ${start.getDate()} \u2013 ${SHORT_MONTH_NAMES[end.getMonth()]} ${end.getDate()}, ${end.getFullYear()} (W${isoWeek})`;
+      label = `${startMonth} ${start.getDate()} \u2013 ${endMonth} ${end.getDate()}, ${end.getFullYear()} (${weekPrefix}${isoWeek})`;
     } else {
-      label = `${SHORT_MONTH_NAMES[start.getMonth()]} ${start.getDate()}, ${start.getFullYear()} \u2013 ${SHORT_MONTH_NAMES[end.getMonth()]} ${end.getDate()}, ${end.getFullYear()} (W${isoWeek})`;
+      label = `${startMonth} ${start.getDate()}, ${start.getFullYear()} \u2013 ${endMonth} ${end.getDate()}, ${end.getFullYear()} (${weekPrefix}${isoWeek})`;
     }
 
     return {
@@ -131,7 +136,7 @@ export function computeLocalPeriodRange(
 
   const start = new Date(ref.getFullYear(), ref.getMonth(), 1);
   const end = new Date(ref.getFullYear(), ref.getMonth() + 1, 0);
-  const label = `${MONTH_NAMES[start.getMonth()]} ${start.getFullYear()}`;
+  const label = `${translate(locale, MONTH_KEYS[start.getMonth()])} ${start.getFullYear()}`;
   return {
     startDate: formatAnchorDate(start),
     endDate: formatAnchorDate(end),

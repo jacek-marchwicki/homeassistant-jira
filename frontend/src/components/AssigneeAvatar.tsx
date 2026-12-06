@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { JiraUser } from '../types/jira.ts';
+import { useTranslation } from '../i18n/index.ts';
 
 /**
  * Extracts 1-2 uppercase initials from a user's display name.
@@ -32,6 +33,7 @@ interface AssigneeAvatarProps {
  * - Renders "-" for unassigned issues.
  */
 export function AssigneeAvatar({ assignee, sizeClassName = 'w-6 h-6' }: AssigneeAvatarProps) {
+  const { t } = useTranslation();
   const [imgLoaded, setImgLoaded] = useState(false);
   const [imgError, setImgError] = useState(false);
 
@@ -39,7 +41,7 @@ export function AssigneeAvatar({ assignee, sizeClassName = 'w-6 h-6' }: Assignee
     return (
       <div
         className={`${sizeClassName} rounded-full bg-[var(--jira-canvas)] border border-[var(--jira-border)] text-2xs flex items-center justify-center text-[var(--jira-text-secondary)] select-none`}
-        title="Unassigned"
+        title={t('common.unassigned')}
       >
         -
       </div>
@@ -53,13 +55,13 @@ export function AssigneeAvatar({ assignee, sizeClassName = 'w-6 h-6' }: Assignee
   return (
     <div
       className={`relative ${sizeClassName} rounded-full bg-blue-600 flex items-center justify-center text-2xs font-bold text-white shadow-sm overflow-hidden select-none`}
-      title={displayName || 'Assignee'}
+      title={displayName || t('common.assignee')}
     >
       <span>{initials}</span>
       {avatarUrl && !imgError && (
         <img
           src={avatarUrl}
-          alt={displayName || 'Assignee'}
+          alt={displayName || t('common.assignee')}
           className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-200 ${
             imgLoaded ? 'opacity-100' : 'opacity-0'
           }`}

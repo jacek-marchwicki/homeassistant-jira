@@ -240,4 +240,39 @@ describe('SettingsView', () => {
 
     act(() => root.unmount());
   });
+
+  it('renders Language selector and switches UI to Polish and back to System default', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(<SettingsView />);
+    });
+
+    const langGroup = container.querySelector('[data-testid="language-selector"]');
+    expect(langGroup).not.toBeNull();
+
+    const polishBtn = container.querySelector('[data-testid="language-option-pl"]') as HTMLButtonElement;
+    const systemBtn = container.querySelector('[data-testid="language-option-system"]') as HTMLButtonElement;
+    expect(polishBtn).not.toBeNull();
+    expect(systemBtn.getAttribute('aria-checked')).toBe('true');
+
+    await act(async () => {
+      polishBtn.click();
+    });
+
+    expect(polishBtn.getAttribute('aria-checked')).toBe('true');
+    expect(container.querySelector('h1')?.textContent).toBe('Ustawienia');
+    expect(container.querySelector('#settings-about-heading')?.textContent).toBe('O aplikacji');
+    expect(document.documentElement.lang).toBe('pl');
+
+    await act(async () => {
+      systemBtn.click();
+    });
+
+    expect(systemBtn.getAttribute('aria-checked')).toBe('true');
+    expect(container.querySelector('h1')?.textContent).toBe('Settings');
+
+    act(() => root.unmount());
+  });
 });

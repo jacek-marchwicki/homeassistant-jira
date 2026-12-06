@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect, useId } from 'react';
 import { ChevronDown, Check } from 'lucide-react';
 import { JiraStatusCategory } from '../types/jira.ts';
 import { StatusIcon } from './StatusIcon.tsx';
+import { useTranslation } from '../i18n/index.ts';
 
 export interface StatusOption {
   id?: string;
@@ -29,9 +30,12 @@ export function StatusSelect({
   size = 'md',
   disabled = false,
   className = '',
-  ariaLabel = 'Status',
-  title = 'Change Status',
+  ariaLabel,
+  title,
 }: StatusSelectProps) {
+  const { t, translateStatus } = useTranslation();
+  const resolvedAriaLabel = ariaLabel ?? t('common.status');
+  const resolvedTitle = title ?? t('issue.changeStatus');
   const generatedId = useId();
   const selectId = id || generatedId;
   const [isOpen, setIsOpen] = useState(false);
@@ -87,7 +91,7 @@ export function StatusSelect({
       ref={containerRef}
       className={`relative inline-block ${isSmall ? '' : 'w-full'} ${className}`}
       onKeyDown={handleKeyDown}
-      title={title}
+      title={resolvedTitle}
     >
       {/* Underlying select for native accessibility and automated test compatibility */}
       <select
@@ -100,12 +104,12 @@ export function StatusSelect({
         className="sr-only"
         tabIndex={-1}
         aria-hidden="true"
-        aria-label={ariaLabel}
+        aria-label={resolvedAriaLabel}
         disabled={disabled}
       >
         {options.map((opt) => (
           <option key={opt.id || opt.name} value={opt.name}>
-            {opt.name}
+            {translateStatus(opt.name)}
           </option>
         ))}
       </select>
@@ -117,7 +121,7 @@ export function StatusSelect({
         aria-disabled={disabled}
         aria-expanded={isOpen}
         aria-haspopup="listbox"
-        aria-label={ariaLabel}
+        aria-label={resolvedAriaLabel}
         onClick={(e) => {
           e.stopPropagation();
           if (!disabled) setIsOpen((prev) => !prev);
@@ -134,7 +138,7 @@ export function StatusSelect({
             statusName={selectedOption.name}
             className={isSmall ? 'w-3.5 h-3.5 shrink-0' : 'w-4 h-4 shrink-0'}
           />
-          <span className="font-medium truncate">{selectedOption.name}</span>
+          <span className="font-medium truncate">{translateStatus(selectedOption.name)}</span>
         </div>
         <ChevronDown
           className={`${isSmall ? 'w-3.5 h-3.5 ml-1.5' : 'w-4 h-4 ml-auto'} text-[var(--jira-text-muted)] shrink-0 transition-transform duration-150 ${
@@ -147,7 +151,7 @@ export function StatusSelect({
       {isOpen && (
         <div
           role="listbox"
-          aria-label={ariaLabel}
+          aria-label={resolvedAriaLabel}
           onClick={(e) => e.stopPropagation()}
           className={`absolute z-50 ${isSmall ? 'right-0 min-w-[160px]' : 'left-0 right-0 w-full'} mt-1.5 bg-[var(--jira-surface)] border border-[var(--jira-border)] rounded-lg shadow-2xl py-1 overflow-hidden animate-in fade-in zoom-in-95 duration-100 max-h-60 overflow-y-auto`}
         >
@@ -177,7 +181,7 @@ export function StatusSelect({
                     statusName={opt.name}
                     className={isSmall ? 'w-3.5 h-3.5 shrink-0' : 'w-4 h-4 shrink-0'}
                   />
-                  <span className="truncate">{opt.name}</span>
+                  <span className="truncate">{translateStatus(opt.name)}</span>
                 </div>
                 {isSelected && (
                   <Check

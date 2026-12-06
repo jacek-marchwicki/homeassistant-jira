@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Download, X } from 'lucide-react';
+import { useTranslation } from '../i18n/index.ts';
 
 interface MobileInstallBannerProps {
   canInstall: boolean;
@@ -13,6 +14,7 @@ export function MobileInstallBanner({
   onInstall,
 }: MobileInstallBannerProps) {
   const [isDismissed, setIsDismissed] = useState<boolean>(true);
+  const { t } = useTranslation();
 
   useEffect(() => {
     try {
@@ -43,7 +45,7 @@ export function MobileInstallBanner({
   return (
     <div
       role="banner"
-      aria-label="Install Jira Dashboard"
+      aria-label={t('pwa.installTitle')}
       className="md:hidden flex items-center justify-between gap-3 px-4 py-2.5 bg-gradient-to-r from-blue-900/40 via-[var(--jira-surface)] to-[var(--jira-surface)] border-b border-blue-500/30 text-[var(--jira-text-primary)]"
     >
       <div className="flex items-center gap-2.5 min-w-0">
@@ -51,9 +53,9 @@ export function MobileInstallBanner({
           <Download className="w-4 h-4" />
         </div>
         <div className="min-w-0">
-          <p className="text-xs font-semibold truncate">Install Jira Dashboard</p>
+          <p className="text-xs font-semibold truncate">{t('pwa.installTitle')}</p>
           <p className="text-2xs text-[var(--jira-text-secondary)] truncate">
-            Add to home screen for full-screen touch control
+            {t('pwa.bannerSubtitle')}
           </p>
         </div>
       </div>
@@ -62,16 +64,16 @@ export function MobileInstallBanner({
         <button
           onClick={onInstall}
           className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--jira-primary)] hover:bg-[var(--jira-primary-hover)] text-white text-xs font-semibold cursor-pointer min-h-[44px] transition-colors shadow-xs"
-          aria-label="Install App"
+          aria-label={t('header.installAria')}
         >
           <Download className="w-3.5 h-3.5" />
-          <span>Install</span>
+          <span>{t('header.install')}</span>
         </button>
 
         <button
           onClick={handleDismiss}
           className="p-2 rounded-lg text-[var(--jira-text-secondary)] hover:text-[var(--jira-text-primary)] hover:bg-[var(--jira-canvas)] min-w-[44px] min-h-[44px] flex items-center justify-center cursor-pointer"
-          aria-label="Dismiss install banner"
+          aria-label={t('pwa.dismissAria')}
         >
           <X className="w-4 h-4" />
         </button>

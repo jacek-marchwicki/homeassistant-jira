@@ -24,6 +24,7 @@ import {
   replaceRoute,
 } from '../utils/navigation.ts';
 import { getLocalDateKey } from '../utils/useMidnightRefresh.ts';
+import { t } from '../i18n/index.ts';
 
 const CATEGORY_TITLES: Record<JiraStatusCategory, string> = {
   todo: 'To Do',
@@ -430,7 +431,7 @@ async function syncTransitionToBackend(
           issues: state.issues.map((item) =>
             item.key === issueKey ? { ...rollbackIssue, _optimisticState: 'failed' } : item
           ),
-          errorMessage: `Failed to transition ${issueKey}. Reverting to previous status.`,
+          errorMessage: t('error.transitionFailed', { key: issueKey }),
         };
       });
 
@@ -588,13 +589,13 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ display_name: userName.trim(), account_type: type }),
       });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) throw new Error(t('error.httpStatus', { status: res.status }));
     } catch (err) {
-      const reason = err instanceof Error ? err.message : 'network error';
+      const reason = err instanceof Error ? err.message : t('error.networkError');
       saveCachedAccountTypes(previous);
       set({
         accountTypes: previous,
-        errorMessage: `Could not save account type for ${userName.trim()} (${reason}). Change reverted.`,
+        errorMessage: t('error.accountTypeSaveFailed', { name: userName.trim(), reason }),
       });
     }
   },
@@ -1150,7 +1151,7 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
           errorMessage:
             silent && hasExistingData
               ? get().errorMessage
-              : err.detail || `Failed to load board (HTTP ${res.status})`,
+              : err.detail || t('error.loadBoardHttp', { status: res.status }),
           isLoading: false,
           isSyncing: false,
           initialSyncCompleted: true,
@@ -1161,7 +1162,7 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
     } catch {
       const hasData = get().issues.length > 0 || Boolean(get().boardName);
       set({
-        errorMessage: hasData ? null : 'Unable to connect to Jira backend server.',
+        errorMessage: hasData ? null : t('error.connectBackend'),
         isLoading: false,
         isSyncing: false,
         initialSyncCompleted: true,
@@ -1507,7 +1508,7 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
             issues: state.issues.map((item) =>
               item.key === issueKey ? { ...rollbackIssue, _optimisticState: 'failed' } : item
             ),
-            errorMessage: `Failed to update ${issueKey}. Reverting changes.`,
+            errorMessage: t('error.updateFailed', { key: issueKey }),
           };
         });
 
@@ -1688,13 +1689,14 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
     } catch (err) {
       if (isServerRejectionError(err)) {
         // 3. Graceful Rollback on Server Rejection
+        const createFailedMsg = t('error.createFailed');
         set((state) => ({
           issues: state.issues.filter((item) => item.key !== tempKey),
-          errorMessage: 'Failed to create issue. Please check connection.',
+          errorMessage: createFailedMsg,
         }));
 
         setTimeout(() => {
-          if (get().errorMessage?.includes('Failed to create issue')) {
+          if (get().errorMessage === createFailedMsg) {
             set({ errorMessage: null });
           }
         }, 5000);
@@ -1787,7 +1789,10 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
         set({
           issues: sortIssuesByRank([...get().issues, issueToRestore]),
           rollbackQueue: currentRollback,
-          errorMessage: `Failed to delete issue ${issueKey}: ${err.message || 'Server error'}`,
+          errorMessage: t('error.deleteFailed', {
+            key: issueKey,
+            reason: err.message || t('error.serverError'),
+          }),
         });
         persistCurrentBoardState(get);
       }
@@ -1872,7 +1877,7 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
           issues: sortIssuesByRank(
             state.issues.map((item) => (item.key === issueKey ? originalIssue : item))
           ),
-          errorMessage: `Failed to rank issue ${issueKey}. Reverting to previous position.`,
+          errorMessage: t('error.rankFailed', { key: issueKey }),
           rollbackQueue: Object.fromEntries(
             Object.entries(state.rollbackQueue).filter(([k]) => k !== issueKey)
           ),

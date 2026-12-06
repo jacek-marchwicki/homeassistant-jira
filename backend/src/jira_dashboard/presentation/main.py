@@ -243,6 +243,23 @@ async def _sync_broadcast(event_data: dict[str, Any]) -> None:
                 x for x in _cached_board_response.issues if x.key != real_issue.key
             ]
             _cached_board_response.issues.sort(key=issue_sort_key)
+        elif (
+            event_data.get("event") in ("issue_updated", "issue_transitioned", "issue_ranked")
+            and real_issue_dict
+        ):
+            real_issue = JiraIssue.model_validate(real_issue_dict)
+            _cached_issue_state[real_issue.key] = (
+                f"{real_issue.status.category.value}:{real_issue.summary}:{real_issue.updated_at}"
+            )
+            idx = next(
+                (i for i, x in enumerate(_cached_board_response.issues) if x.key == real_issue.key),
+                None,
+            )
+            if idx is not None:
+                _cached_board_response.issues[idx] = real_issue
+            else:
+                _cached_board_response.issues.insert(0, real_issue)
+            _cached_board_response.issues.sort(key=issue_sort_key)
     await broadcast_mutation_event(
         event_type=event_data.get("event", "sync_delta"),
         message=event_data,
@@ -763,7 +780,27 @@ async def _mcp_on_issue_created(created: JiraIssue) -> None:
 
 
 async def _mcp_broadcast(message: dict[str, Any]) -> None:
+    global _cached_board_response
     event_type = message.get("event", "issue_updated")
+    real_issue_dict = message.get("issue")
+    if (
+        _cached_board_response is not None
+        and real_issue_dict
+        and event_type in ("issue_created", "issue_updated", "issue_transitioned", "issue_ranked")
+    ):
+        real_issue = JiraIssue.model_validate(real_issue_dict)
+        _cached_issue_state[real_issue.key] = (
+            f"{real_issue.status.category.value}:{real_issue.summary}:{real_issue.updated_at}"
+        )
+        idx = next(
+            (i for i, x in enumerate(_cached_board_response.issues) if x.key == real_issue.key),
+            None,
+        )
+        if idx is not None:
+            _cached_board_response.issues[idx] = real_issue
+        else:
+            _cached_board_response.issues.insert(0, real_issue)
+        _cached_board_response.issues.sort(key=issue_sort_key)
     await broadcast_mutation_event(event_type=event_type, message=message)
 
 

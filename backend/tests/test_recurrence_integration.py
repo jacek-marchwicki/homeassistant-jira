@@ -40,6 +40,8 @@ from jira_dashboard.domain import (
     BoardColumn,
     IssueType,
     JiraIssue,
+    JiraIssueLink,
+    JiraLinkedIssue,
     JiraStatus,
     JiraUser,
     Priority,
@@ -98,6 +100,21 @@ def test_ui_http_transition_to_done_clones_repeating_task_and_broadcasts_ws() ->
         due_date="2026-04-05",
         recreate_after="!1m",
         rank="0|i00005:",
+    ).model_copy(
+        update={
+            "issue_links": [
+                JiraIssueLink(
+                    id="link-preexisting-201-200",
+                    relationship="relates to",
+                    direction="outward",
+                    issue=JiraLinkedIssue(
+                        id="200",
+                        key="HOME-200",
+                        summary="Existing top task",
+                    ),
+                )
+            ]
+        }
     )
     existing_top = _make_repeating_issue(
         key="HOME-200",
@@ -140,12 +157,21 @@ def test_ui_http_transition_to_done_clones_repeating_task_and_broadcasts_ws() ->
         # Deterministically drain outbox in case background task hasn't finished yet
         client.post("/api/test/sync-drain")
 
-        # Collect emitted outbox_delta events until we see issue_created
-        for _ in range(10):
+        # Collect outbox_delta events until we see both issue_created and source issue_updated
+        seen_created = False
+        seen_source_updated = False
+        for _ in range(15):
             msg = ws.receive_json()
             if msg.get("event") == "outbox_delta":
                 received_ws_events.append(msg)
                 if msg.get("type") == "issue_created":
+                    seen_created = True
+                if (
+                    msg.get("type") == "issue_updated"
+                    and msg.get("payload", {}).get("issue_key") == "HOME-201"
+                ):
+                    seen_source_updated = True
+                if seen_created and seen_source_updated:
                     break
 
     created_events = [e for e in received_ws_events if e.get("type") == "issue_created"]
@@ -168,14 +194,71 @@ def test_ui_http_transition_to_done_clones_repeating_task_and_broadcasts_ws() ->
     assert cloned_payload["rank"] is not None
     assert cloned_payload["rank"] < existing_top.rank
 
-    # Persisted in storage and displayed at the very top of GET /api/board
+    # Cloned issue WS payload includes outward "clones" -> HOME-201
+    clone_ws_links = cloned_payload.get("issue_links", [])
+    assert any(
+        lnk["relationship"] == "clones"
+        and lnk["direction"] == "outward"
+        and lnk["issue"]["key"] == "HOME-201"
+        for lnk in clone_ws_links
+    )
+
+    # Original issue WS issue_updated payload includes inward "is cloned by" -> clone + pre-existing
+    updated_events = [
+        e
+        for e in received_ws_events
+        if e.get("type") == "issue_updated" and e["payload"]["issue_key"] == "HOME-201"
+    ]
+    assert len(updated_events) >= 1, (
+        f"Expected issue_updated for HOME-201, got {received_ws_events}"
+    )
+    source_ws_links = updated_events[-1]["payload"]["issue"].get("issue_links", [])
+    assert any(
+        lnk["relationship"] == "is cloned by"
+        and lnk["direction"] == "inward"
+        and lnk["issue"]["key"] == cloned_key
+        for lnk in source_ws_links
+    )
+    assert any(
+        lnk["relationship"] == "relates to" and lnk["issue"]["key"] == "HOME-200"
+        for lnk in source_ws_links
+    )
+
+    # Persisted in storage with bidirectional clone links and placed at the top of GET /api/board
     stored_clone = main_mod.storage.get_issue(cloned_key)
     assert stored_clone is not None
     assert stored_clone.priority == Priority.LOW
     assert stored_clone.rank is not None and stored_clone.rank < existing_top.rank
+    assert any(
+        lnk.relationship == "clones" and lnk.direction == "outward" and lnk.issue.key == "HOME-201"
+        for lnk in stored_clone.issue_links
+    )
+
+    stored_source = main_mod.storage.get_issue("HOME-201")
+    assert stored_source is not None
+    assert any(
+        lnk.relationship == "is cloned by"
+        and lnk.direction == "inward"
+        and lnk.issue.key == cloned_key
+        for lnk in stored_source.issue_links
+    )
+    assert any(
+        lnk.relationship == "relates to" and lnk.issue.key == "HOME-200"
+        for lnk in stored_source.issue_links
+    )
 
     board_after = client.get("/api/board").json()
     assert board_after["issues"][0]["key"] == cloned_key
+    board_clone = board_after["issues"][0]
+    board_source = next(i for i in board_after["issues"] if i["key"] == "HOME-201")
+    assert any(
+        lnk["relationship"] == "clones" and lnk["issue"]["key"] == "HOME-201"
+        for lnk in board_clone["issue_links"]
+    )
+    assert any(
+        lnk["relationship"] == "is cloned by" and lnk["issue"]["key"] == cloned_key
+        for lnk in board_source["issue_links"]
+    )
 
 
 def test_ui_http_patch_to_done_also_clones_repeating_task() -> None:
@@ -283,11 +366,20 @@ def test_mcp_transition_task_to_done_clones_repeating_task() -> None:
         assert tool_result["status"]["category"] == "done"
         assert "recreated_task" in tool_result
 
-        for _ in range(5):
+        seen_created = False
+        seen_updated = False
+        for _ in range(10):
             msg = ws.receive_json()
             if msg.get("event") == "outbox_delta":
                 ws_events.append(msg)
                 if msg.get("type") == "issue_created":
+                    seen_created = True
+                if (
+                    msg.get("type") == "issue_updated"
+                    and msg.get("payload", {}).get("issue_key") == "HOME-401"
+                ):
+                    seen_updated = True
+                if seen_created and seen_updated:
                     break
 
     recreated = tool_result["recreated_task"]
@@ -300,15 +392,65 @@ def test_mcp_transition_task_to_done_clones_repeating_task() -> None:
     assert recreated["recreate_after"] == "!10d"
     assert recreated["rank"] < top_task.rank
 
-    # Broadcast over WebSocket
+    # Bidirectional clone links reflected in MCP response, storage, FakeJiraClient, and board cache
+    assert any(
+        lnk["relationship"] == "clones"
+        and lnk["direction"] == "outward"
+        and lnk["issue"]["key"] == "HOME-401"
+        for lnk in recreated.get("issue_links", [])
+    )
+    assert any(
+        lnk["relationship"] == "is cloned by"
+        and lnk["direction"] == "inward"
+        and lnk["issue"]["key"] == recreated["key"]
+        for lnk in tool_result.get("issue_links", [])
+    )
+
+    stored_clone = main_mod.storage.get_issue(recreated["key"])
+    stored_orig = main_mod.storage.get_issue("HOME-401")
+    assert stored_clone is not None and stored_orig is not None
+    assert any(
+        lnk.relationship == "clones" and lnk.direction == "outward" and lnk.issue.key == "HOME-401"
+        for lnk in stored_clone.issue_links
+    )
+    assert any(
+        lnk.relationship == "is cloned by"
+        and lnk.direction == "inward"
+        and lnk.issue.key == recreated["key"]
+        for lnk in stored_orig.issue_links
+    )
+
+    # Also persisted on FakeJiraClient
+    fake_clone = main_mod.jira_client._issues.get(recreated["key"])  # type: ignore[attr-defined]
+    fake_orig = main_mod.jira_client._issues.get("HOME-401")  # type: ignore[attr-defined]
+    assert fake_clone is not None and fake_orig is not None
+    assert any(
+        lnk.relationship == "clones" and lnk.issue.key == "HOME-401"
+        for lnk in fake_clone.issue_links
+    )
+    assert any(
+        lnk.relationship == "is cloned by" and lnk.issue.key == recreated["key"]
+        for lnk in fake_orig.issue_links
+    )
+
+    # Broadcast over WebSocket (both issue_created and source issue_updated)
     assert any(
         e.get("type") == "issue_created" and e["payload"]["issue_key"] == recreated["key"]
         for e in ws_events
     )
+    assert any(
+        e.get("type") == "issue_updated" and e["payload"]["issue_key"] == "HOME-401"
+        for e in ws_events
+    )
 
-    # Stored and at the very top of GET /api/board
+    # Stored and at the very top of GET /api/board with updated links on both issues
     board_after = client.get("/api/board").json()
     assert board_after["issues"][0]["key"] == recreated["key"]
+    board_orig = next(i for i in board_after["issues"] if i["key"] == "HOME-401")
+    assert any(
+        lnk["relationship"] == "is cloned by" and lnk["issue"]["key"] == recreated["key"]
+        for lnk in board_orig["issue_links"]
+    )
 
 
 def test_mcp_edit_task_to_done_clones_repeating_task() -> None:
@@ -638,6 +780,9 @@ def test_jira_cloud_client_clone_payload_and_rank_to_top() -> None:
             if request.method == "PUT" and request.url.path == "/rest/agile/1.0/issue/rank":
                 return httpx.Response(204)
 
+            if request.method == "POST" and request.url.path == "/rest/api/3/issueLink":
+                return httpx.Response(201)
+
             if request.method == "GET" and request.url.path == "/rest/api/3/issue/HOME-999":
                 return httpx.Response(
                     200,
@@ -778,11 +923,109 @@ def test_jira_cloud_client_clone_payload_and_rank_to_top() -> None:
             "rankBeforeIssue": "HOME-100",
         }
 
-        # Broadcast called with issue_created
-        broadcast_mock.assert_awaited_once()
-        event_msg = broadcast_mock.call_args[0][0]
-        assert event_msg["event"] == "issue_created"
-        assert event_msg["issue_key"] == "HOME-999"
+        # Assert Jira Cloud POST /rest/api/3/issueLink call (inwardIssue=clone, outwardIssue=source)
+        link_reqs = [
+            r for r in recorded_requests if r[0] == "POST" and r[1] == "/rest/api/3/issueLink"
+        ]
+        assert len(link_reqs) == 1
+        assert link_reqs[0][2] == {
+            "type": {"name": "Cloners"},
+            "inwardIssue": {"key": "HOME-999"},
+            "outwardIssue": {"key": "HOME-250"},
+        }
+
+        # Assert bidirectional links persisted on both clone and source in storage
+        stored_clone = storage.get_issue("HOME-999")
+        stored_source = storage.get_issue("HOME-250")
+        assert stored_clone is not None and stored_source is not None
+        assert any(
+            lnk.relationship == "clones"
+            and lnk.direction == "outward"
+            and lnk.issue.key == "HOME-250"
+            for lnk in stored_clone.issue_links
+        )
+        assert any(
+            lnk.relationship == "is cloned by"
+            and lnk.direction == "inward"
+            and lnk.issue.key == "HOME-999"
+            for lnk in stored_source.issue_links
+        )
+
+        # Broadcast called twice: issue_created (clone) and issue_updated (source)
+        assert broadcast_mock.await_count == 2
+        created_msg = broadcast_mock.call_args_list[0][0][0]
+        updated_msg = broadcast_mock.call_args_list[1][0][0]
+        assert created_msg["event"] == "issue_created"
+        assert created_msg["issue_key"] == "HOME-999"
+        assert any(
+            lnk["relationship"] == "clones" and lnk["issue"]["key"] == "HOME-250"
+            for lnk in created_msg["issue"]["issue_links"]
+        )
+        assert updated_msg["event"] == "issue_updated"
+        assert updated_msg["issue_key"] == "HOME-250"
+        assert any(
+            lnk["relationship"] == "is cloned by" and lnk["issue"]["key"] == "HOME-999"
+            for lnk in updated_msg["issue"]["issue_links"]
+        )
+
+    asyncio.run(_test())
+
+
+def test_link_issues_failure_does_not_abort_clone_persistence_or_broadcast() -> None:
+    """If link_issues fails, the clone is still persisted and broadcast without bogus links."""
+
+    async def _test() -> None:
+        storage = SQLiteStorage(":memory:")
+        storage.init_db()
+        prev_issue = _make_repeating_issue(
+            key="HOME-950",
+            summary="Replace furnace filter",
+            recreate_after="!1m",
+            start_date="2026-04-01",
+            due_date="2026-04-05",
+        )
+        done_issue = prev_issue.model_copy(
+            update={"status": JiraStatus(id="4", name="Done", category=StatusCategory.DONE)}
+        )
+        fake_jira = FakeJiraClient(initial_issues=[done_issue])
+        storage.save_issues([done_issue])
+
+        async def failing_link(*args: Any, **kwargs: Any) -> None:
+            raise JiraAPIError(
+                "Jira Forbidden (403): Missing Link Issues permission", status_code=403
+            )
+
+        fake_jira.link_issues = failing_link  # type: ignore[method-assign]
+
+        broadcast_events: list[dict[str, Any]] = []
+
+        async def capture(msg: dict[str, Any]) -> None:
+            broadcast_events.append(msg)
+
+        cloned = await clone_recurring_issue_if_needed(
+            previous_issue=prev_issue,
+            transitioned_issue=done_issue,
+            jira_client=fake_jira,
+            storage=storage,
+            board_id="HOME",
+            broadcast_func=capture,
+            today=date(2026, 4, 10),
+        )
+
+        # Cloned issue must still succeed, persist, and broadcast issue_created
+        assert cloned is not None
+        assert cloned.key != "HOME-950"
+        assert cloned.issue_links == []
+
+        stored_clone = storage.get_issue(cloned.key)
+        stored_source = storage.get_issue("HOME-950")
+        assert stored_clone is not None and stored_source is not None
+        assert stored_clone.issue_links == []
+        assert stored_source.issue_links == []
+
+        assert len(broadcast_events) == 1
+        assert broadcast_events[0]["event"] == "issue_created"
+        assert broadcast_events[0]["issue_key"] == cloned.key
 
     asyncio.run(_test())
 

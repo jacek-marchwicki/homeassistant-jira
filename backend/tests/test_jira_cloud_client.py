@@ -1570,3 +1570,158 @@ def test_get_completed_issues_network_error_raises_503() -> None:
         await client.close()
 
     asyncio.run(_test())
+
+
+def test_link_issues_posts_cloners_payload() -> None:
+    """Verify link_issues posts inwardIssue -> clones -> outwardIssue to /rest/api/3/issueLink."""
+
+    async def _test() -> None:
+        captured: list[tuple[str, str, dict[str, Any] | None]] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            body = json.loads(request.content.decode("utf-8")) if request.content else None
+            captured.append((request.method, request.url.path, body))
+            assert request.method == "POST"
+            assert request.url.path == "/rest/api/3/issueLink"
+            return httpx.Response(201)
+
+        client = create_mock_client(handler)
+        await client.link_issues(
+            inward_issue_key="HOME-999",
+            outward_issue_key="HOME-250",
+            link_type="Cloners",
+        )
+        assert len(captured) == 1
+        assert captured[0] == (
+            "POST",
+            "/rest/api/3/issueLink",
+            {
+                "type": {"name": "Cloners"},
+                "inwardIssue": {"key": "HOME-999"},
+                "outwardIssue": {"key": "HOME-250"},
+            },
+        )
+        await client.close()
+
+    asyncio.run(_test())
+
+
+def test_link_issues_falls_back_to_issue_link_type_discovery_on_404() -> None:
+    """Verify link_issues discovers customized clone link type via GET /rest/api/3/issueLinkType."""
+
+    async def _test() -> None:
+        captured: list[tuple[str, str, dict[str, Any] | None]] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            body = json.loads(request.content.decode("utf-8")) if request.content else None
+            captured.append((request.method, request.url.path, body))
+            if request.method == "POST" and request.url.path == "/rest/api/3/issueLink":
+                assert body is not None
+                if body["type"]["name"] == "Cloners":
+                    return httpx.Response(
+                        404,
+                        json={"errorMessages": ["No issue link type with name 'Cloners' found."]},
+                    )
+                if body["type"]["name"] == "Clone":
+                    return httpx.Response(201)
+            if request.method == "GET" and request.url.path == "/rest/api/3/issueLinkType":
+                return httpx.Response(
+                    200,
+                    json={
+                        "issueLinkTypes": [
+                            {
+                                "id": "10000",
+                                "name": "Blocks",
+                                "inward": "is blocked by",
+                                "outward": "blocks",
+                            },
+                            {
+                                "id": "10001",
+                                "name": "Clone",
+                                "inward": "is cloned by",
+                                "outward": "clones",
+                            },
+                        ]
+                    },
+                )
+            return httpx.Response(500)
+
+        client = create_mock_client(handler)
+        await client.link_issues(
+            inward_issue_key="HOME-999",
+            outward_issue_key="HOME-250",
+            link_type="Cloners",
+        )
+        assert len(captured) == 3
+        assert captured[0][0:2] == ("POST", "/rest/api/3/issueLink")
+        assert captured[0][2]["type"]["name"] == "Cloners"
+        assert captured[1][0:2] == ("GET", "/rest/api/3/issueLinkType")
+        assert captured[2] == (
+            "POST",
+            "/rest/api/3/issueLink",
+            {
+                "type": {"name": "Clone"},
+                "inwardIssue": {"key": "HOME-999"},
+                "outwardIssue": {"key": "HOME-250"},
+            },
+        )
+        await client.close()
+
+    asyncio.run(_test())
+
+
+def test_link_issues_error_propagation() -> None:
+    """Verify link_issues propagates 403, unresolved 404, and network errors as JiraAPIError."""
+
+    async def _test() -> None:
+        # 403 Forbidden -> immediate JiraAPIError without link type discovery
+        calls_403: list[str] = []
+
+        def handler_403(request: httpx.Request) -> httpx.Response:
+            calls_403.append(request.url.path)
+            return httpx.Response(
+                403, json={"errorMessages": ["You do not have permission to link issues"]}
+            )
+
+        client_403 = create_mock_client(handler_403)
+        with pytest.raises(JiraAPIError) as exc_403:
+            await client_403.link_issues("HOME-999", "HOME-250")
+        assert exc_403.value.status_code == 403
+        assert calls_403 == ["/rest/api/3/issueLink"]
+        await client_403.close()
+
+        # 404 when no alternative clone link type exists
+        def handler_404(request: httpx.Request) -> httpx.Response:
+            if request.url.path == "/rest/api/3/issueLinkType":
+                return httpx.Response(
+                    200,
+                    json={
+                        "issueLinkTypes": [
+                            {
+                                "id": "10000",
+                                "name": "Relates",
+                                "inward": "relates to",
+                                "outward": "relates to",
+                            }
+                        ]
+                    },
+                )
+            return httpx.Response(404, json={"errorMessages": ["Issue link type not found"]})
+
+        client_404 = create_mock_client(handler_404)
+        with pytest.raises(JiraAPIError) as exc_404:
+            await client_404.link_issues("HOME-999", "HOME-250")
+        assert exc_404.value.status_code == 404
+        await client_404.close()
+
+        # Network error -> 503
+        def handler_net(request: httpx.Request) -> httpx.Response:
+            raise httpx.ConnectError("Connection refused")
+
+        client_net = create_mock_client(handler_net)
+        with pytest.raises(JiraAPIError) as exc_net:
+            await client_net.link_issues("HOME-999", "HOME-250")
+        assert exc_net.value.status_code == 503
+        await client_net.close()
+
+    asyncio.run(_test())

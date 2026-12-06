@@ -29,6 +29,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
+import com.jacek.test.app.data.AppLocaleManager
 import com.jacek.test.app.data.ThemeMode
 import com.jacek.test.app.ui.components.ModernKioskWebView
 
@@ -40,6 +41,7 @@ fun WebPreviewScreen(
     injectStatusBarPadding: Boolean = false,
     statusBarHeightDp: Int = 0,
     themeMode: ThemeMode = ThemeMode.SYSTEM,
+    appLocaleTag: String = AppLocaleManager.LANG_EN,
     isUrlAllowed: (String) -> Boolean = { true },
     onBlockedUrl: (String) -> Unit = {},
     onBack: () -> Unit
@@ -106,6 +108,7 @@ fun WebPreviewScreen(
                 injectStatusBarPadding = injectStatusBarPadding,
                 statusBarHeightDp = statusBarHeightDp,
                 isDark = isDark,
+                appLocaleTag = appLocaleTag,
                 isUrlAllowed = isUrlAllowed,
                 onBlockedUrl = { blocked ->
                     Toast.makeText(context, "Blocked navigation to: $blocked", Toast.LENGTH_SHORT).show()

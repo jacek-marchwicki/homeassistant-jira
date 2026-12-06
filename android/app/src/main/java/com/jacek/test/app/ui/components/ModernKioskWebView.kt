@@ -51,6 +51,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.ViewCompat
 import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewFeature
+import com.jacek.test.app.data.AppLocaleManager
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 
@@ -77,6 +78,7 @@ fun ModernKioskWebView(
     cutoutLeftDp: Int = 0,
     cutoutRightDp: Int = 0,
     isDark: Boolean = false,
+    appLocaleTag: String = AppLocaleManager.LANG_EN,
     isUrlAllowed: (String) -> Boolean = { true },
     onBlockedUrl: (String) -> Unit = {},
     onWebViewCreated: (WebView) -> Unit = {},
@@ -103,13 +105,21 @@ fun ModernKioskWebView(
         return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
     }
 
+    fun buildLocaleHeaders(): Map<String, String> =
+        mapOf("Accept-Language" to AppLocaleManager.buildAcceptLanguageHeader(appLocaleTag))
+
+    fun injectLocaleSupport(view: WebView?, localeTag: String) {
+        if (view == null) return
+        view.evaluateJavascript(AppLocaleManager.buildWebViewLocaleInjectionJs(localeTag), null)
+    }
+
     fun retryLoad() {
         isRetrying = true
         currentLoadFailedError = null
         countdownSeconds = 10
         webViewRef?.let { wv ->
             wv.stopLoading()
-            wv.loadUrl(url)
+            wv.loadUrl(url, buildLocaleHeaders())
         }
     }
 
@@ -436,7 +446,7 @@ fun ModernKioskWebView(
             .fillMaxSize()
             .imePadding()
     ) {
-        key(isDark) {
+        key(isDark, appLocaleTag) {
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
                 factory = { context ->
@@ -526,6 +536,7 @@ fun ModernKioskWebView(
                             injectStatusBarInsets(view)
                             applyPageZoom(view, pageZoom)
                             injectThemeSupport(view, isDark)
+                            injectLocaleSupport(view, appLocaleTag)
                         }
 
                         override fun onPageFinished(view: WebView?, url: String?) {
@@ -543,6 +554,7 @@ fun ModernKioskWebView(
                             injectStatusBarInsets(view)
                             applyPageZoom(view, pageZoom)
                             injectThemeSupport(view, isDark)
+                            injectLocaleSupport(view, appLocaleTag)
                         }
 
                         override fun onReceivedError(
@@ -626,6 +638,7 @@ fun ModernKioskWebView(
                                 injectStatusBarInsets(view)
                                 applyPageZoom(view, pageZoom)
                                 injectThemeSupport(view, isDark)
+                                injectLocaleSupport(view, appLocaleTag)
                             }
                         }
 
@@ -640,7 +653,7 @@ fun ModernKioskWebView(
                         }
                     }
 
-                    loadUrl(url)
+                    loadUrl(url, buildLocaleHeaders())
                     webViewRef = this
                     onWebViewCreated(this)
                 }
@@ -649,7 +662,7 @@ fun ModernKioskWebView(
                 if (webView.url != url && url.isNotBlank()) {
                     currentLoadFailedError = null
                     displayedError = null
-                    webView.loadUrl(url)
+                    webView.loadUrl(url, buildLocaleHeaders())
                 }
                 if (lastAppliedZoom != pageZoom) {
                     lastAppliedZoom = pageZoom
@@ -660,6 +673,7 @@ fun ModernKioskWebView(
                     lastAppliedDark = isDark
                     applyTheme(webView, isDark)
                 }
+                injectLocaleSupport(webView, appLocaleTag)
                 dispatchInsetsToWebView(webView)
                 injectStatusBarInsets(webView)
             }

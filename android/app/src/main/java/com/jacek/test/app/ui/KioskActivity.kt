@@ -12,7 +12,7 @@ import android.util.Log
 import android.view.WindowManager
 import android.webkit.WebView
 import android.widget.Toast
-import androidx.activity.ComponentActivity
+import androidx.appcompat.app.AppCompatActivity
 import androidx.activity.addCallback
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import com.jacek.test.app.R
+import com.jacek.test.app.data.AppLocaleManager
 import com.jacek.test.app.data.KioskPreferences
 import com.jacek.test.app.data.ThemeMode
 import com.jacek.test.app.power.KeepScreenOnPolicy
@@ -63,17 +64,19 @@ import com.jacek.test.app.ui.theme.TestAppTheme
 
 private const val TAG = "KioskActivity"
 
-class KioskActivity : ComponentActivity() {
+class KioskActivity : AppCompatActivity() {
 
     private lateinit var preferences: KioskPreferences
     private var webView: WebView? = null
     private var currentThemeMode by mutableStateOf(ThemeMode.SYSTEM)
+    private var currentAppLocaleTag by mutableStateOf(AppLocaleManager.LANG_EN)
     private var isChargerConnected: Boolean = false
     private var powerReceiver: BroadcastReceiver? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         preferences = KioskPreferences(this)
         currentThemeMode = preferences.themeMode
+        currentAppLocaleTag = AppLocaleManager.getEffectiveLanguageTag(this)
         val isSystemDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
         val isDark = currentThemeMode.isDark(isSystemDark)
         setTheme(if (isDark) R.style.Theme_TestAppIntegrator_Dark else R.style.Theme_TestAppIntegrator_Light)
@@ -86,6 +89,7 @@ class KioskActivity : ComponentActivity() {
         // Do NOT call setTurnScreenOn(true) so that turning the screen off keeps the screen off.
         setTurnScreenOn(false)
 
+        currentAppLocaleTag = AppLocaleManager.getEffectiveLanguageTag(this)
         isChargerConnected = readInitialChargerState()
         updateKeepScreenOnFlag("onCreate")
 
@@ -133,6 +137,7 @@ class KioskActivity : ComponentActivity() {
                         cutoutLeftDp = cutoutLeftDp,
                         cutoutRightDp = cutoutRightDp,
                         isDark = isDark,
+                        appLocaleTag = currentAppLocaleTag,
                         showFloatingExit = preferences.showFloatingExit,
                         isUrlAllowed = { targetUrl -> preferences.isUrlAllowed(targetUrl) },
                         onBlockedUrl = { blockedUrl ->
@@ -153,6 +158,7 @@ class KioskActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        currentAppLocaleTag = AppLocaleManager.getEffectiveLanguageTag(this)
         isChargerConnected = readInitialChargerState()
         updateKeepScreenOnFlag("onStart")
         registerPowerReceiver()
@@ -167,6 +173,7 @@ class KioskActivity : ComponentActivity() {
             val isDark = newMode.isDark(isSystemDark)
             setTheme(if (isDark) R.style.Theme_TestAppIntegrator_Dark else R.style.Theme_TestAppIntegrator_Light)
         }
+        currentAppLocaleTag = AppLocaleManager.getEffectiveLanguageTag(this)
         isChargerConnected = readInitialChargerState()
         updateKeepScreenOnFlag("onResume")
     }
@@ -305,6 +312,7 @@ fun KioskScreen(
     cutoutLeftDp: Int = 0,
     cutoutRightDp: Int = 0,
     isDark: Boolean = false,
+    appLocaleTag: String = AppLocaleManager.LANG_EN,
     showFloatingExit: Boolean,
     isUrlAllowed: (String) -> Boolean,
     onBlockedUrl: (String) -> Unit,
@@ -322,6 +330,7 @@ fun KioskScreen(
             cutoutLeftDp = cutoutLeftDp,
             cutoutRightDp = cutoutRightDp,
             isDark = isDark,
+            appLocaleTag = appLocaleTag,
             isUrlAllowed = isUrlAllowed,
             onBlockedUrl = onBlockedUrl,
             modifier = Modifier.fillMaxSize(),

@@ -9,7 +9,7 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.widget.Toast
-import androidx.activity.ComponentActivity
+import androidx.appcompat.app.AppCompatActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -25,6 +25,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
+import com.jacek.test.app.data.AppLocaleManager
 import com.jacek.test.app.data.KioskPreferences
 import com.jacek.test.app.data.ThemeMode
 import com.jacek.test.app.data.WebDataManager
@@ -34,7 +35,7 @@ import com.jacek.test.app.ui.MainConfigScreen
 import com.jacek.test.app.ui.WebPreviewScreen
 import com.jacek.test.app.ui.theme.TestAppTheme
 
-class MainActivity : ComponentActivity() {
+class MainActivity : AppCompatActivity() {
 
     private lateinit var preferences: KioskPreferences
 
@@ -51,6 +52,7 @@ class MainActivity : ComponentActivity() {
     private var keepScreenOnWhenUnplugged by mutableStateOf(KioskPreferences.DEFAULT_KEEP_SCREEN_ON_WHEN_UNPLUGGED)
     private var showFloatingExit by mutableStateOf(true)
     private var currentThemeMode by mutableStateOf(ThemeMode.SYSTEM)
+    private var appLocaleTag by mutableStateOf(AppLocaleManager.LANG_EN)
 
     private var currentScreen by mutableStateOf<Screen>(Screen.Config)
 
@@ -185,6 +187,7 @@ class MainActivity : ComponentActivity() {
                                 injectStatusBarPadding = injectStatusBarPadding,
                                 statusBarHeightDp = statusBarHeightDp,
                                 themeMode = currentThemeMode,
+                                appLocaleTag = appLocaleTag,
                                 isUrlAllowed = { targetUrl -> preferences.isUrlAllowed(targetUrl) },
                                 onBack = { currentScreen = Screen.Config }
                             )
@@ -216,6 +219,7 @@ class MainActivity : ComponentActivity() {
         currentThemeMode = preferences.themeMode
         isServiceRunning = preferences.isServiceEnabled
         autoStartOnBoot = preferences.autoStartOnBoot
+        appLocaleTag = AppLocaleManager.getEffectiveLanguageTag(this)
     }
 
     private fun checkPermissions() {

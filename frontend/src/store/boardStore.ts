@@ -25,6 +25,12 @@ import {
 } from '../utils/navigation.ts';
 import { getLocalDateKey } from '../utils/useMidnightRefresh.ts';
 import { t } from '../i18n/index.ts';
+import {
+  isValidMascotSelection,
+  MascotId,
+  MascotSelection,
+  resolveMascotId,
+} from '../utils/celebrationMascots.ts';
 
 const CATEGORY_TITLES: Record<JiraStatusCategory, string> = {
   todo: 'To Do',
@@ -46,6 +52,33 @@ export const LOCAL_STORAGE_CURRENT_VIEW_KEY = 'ha_jira_current_view';
 export const LOCAL_STORAGE_CURRENT_USER_KEY = 'ha_jira_current_user';
 export const LOCAL_STORAGE_ACCOUNT_TYPES_KEY = 'ha_jira_account_types';
 export const LOCAL_STORAGE_HIDE_IMAGES_KEY = 'ha_jira_hide_images';
+export const LOCAL_STORAGE_CELEBRATION_SOUND_KEY = 'ha_jira_celebration_sound_v1';
+export const LOCAL_STORAGE_CELEBRATION_MASCOT_KEY = 'ha_jira_celebration_mascot_v1';
+
+export interface ActiveAllDoneCelebration {
+  personName: string;
+  issueKey: string;
+  mascotId: MascotId;
+  triggeredAt: number;
+}
+
+export interface ScheduleAllDoneCelebrationPayload {
+  personName: string;
+  issueKey: string;
+  mascotId?: MascotId;
+  delayMs?: number;
+}
+
+let pendingAllDoneCelebrationTimer: ReturnType<typeof setTimeout> | null = null;
+let pendingAllDoneCelebrationIssueKey: string | null = null;
+
+function clearScheduledAllDoneCelebration(): void {
+  if (pendingAllDoneCelebrationTimer !== null) {
+    clearTimeout(pendingAllDoneCelebrationTimer);
+    pendingAllDoneCelebrationTimer = null;
+  }
+  pendingAllDoneCelebrationIssueKey = null;
+}
 
 export class ServerRejectionError extends Error {
   constructor(message: string) {
@@ -202,6 +235,46 @@ export function saveCachedHideImages(hide: boolean): void {
   }
 }
 
+export function loadCelebrationSoundEnabled(): boolean {
+  if (typeof window === 'undefined' || !window.localStorage) return false;
+  try {
+    return window.localStorage.getItem(LOCAL_STORAGE_CELEBRATION_SOUND_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+export function saveCelebrationSoundEnabled(enabled: boolean): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    window.localStorage.setItem(LOCAL_STORAGE_CELEBRATION_SOUND_KEY, String(enabled));
+  } catch {
+    // Ignore error
+  }
+}
+
+export function loadCelebrationMascot(): MascotSelection {
+  if (typeof window === 'undefined' || !window.localStorage) return 'random';
+  try {
+    const saved = window.localStorage.getItem(LOCAL_STORAGE_CELEBRATION_MASCOT_KEY);
+    if (isValidMascotSelection(saved)) {
+      return saved;
+    }
+  } catch {
+    // Ignore error
+  }
+  return 'random';
+}
+
+export function saveCelebrationMascot(selection: MascotSelection): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    window.localStorage.setItem(LOCAL_STORAGE_CELEBRATION_MASCOT_KEY, selection);
+  } catch {
+    // Ignore error
+  }
+}
+
 export function loadCachedBoard(): CachedBoardData | null {
   if (typeof window === 'undefined' || !window.localStorage) return null;
   try {
@@ -283,6 +356,12 @@ export interface BoardStoreState {
   accountTypes: AccountTypes;
   showChildren: boolean;
   hideImages: boolean;
+  /** Per-device toggle for synthesized victory sound on all-tasks-done celebration. */
+  celebrationSoundEnabled: boolean;
+  /** Per-device mascot choice ('random' selects a daily mascot, or an explicit MascotId). */
+  celebrationMascot: MascotSelection;
+  /** Ephemeral active grand celebration overlay state when a child completes their last task. */
+  activeAllDoneCelebration: ActiveAllDoneCelebration | null;
   geminiConfigured: boolean;
   geminiStats: GeminiUsageStats | null;
   isSettingsOpen: boolean;
@@ -339,6 +418,10 @@ export interface BoardStoreState {
   toggleShowChildren: () => void;
   toggleHideImages: () => void;
   setHideImages: (hide: boolean) => void;
+  setCelebrationSoundEnabled: (enabled: boolean) => void;
+  setCelebrationMascot: (selection: MascotSelection) => void;
+  scheduleAllDoneCelebration: (payload: ScheduleAllDoneCelebrationPayload) => void;
+  dismissAllDoneCelebration: () => void;
   setErrorMessage: (msg: string | null) => void;
   setCurrentView: (view: DashboardView) => void;
   toggleBacklogExpandedOnBoard: () => void;
@@ -485,6 +568,9 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
   accountTypes: loadCachedAccountTypes(),
   showChildren: false,
   hideImages: loadCachedHideImages(),
+  celebrationSoundEnabled: loadCelebrationSoundEnabled(),
+  celebrationMascot: loadCelebrationMascot(),
+  activeAllDoneCelebration: null,
   geminiConfigured: initialCache?.geminiConfigured ?? false,
   geminiStats: initialCache?.geminiStats ?? null,
   isSettingsOpen: initialRoute.kind === 'settings',
@@ -673,6 +759,56 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
   setHideImages: (hide: boolean) => {
     saveCachedHideImages(hide);
     set({ hideImages: hide });
+  },
+
+  setCelebrationSoundEnabled: (enabled: boolean) => {
+    saveCelebrationSoundEnabled(enabled);
+    set({ celebrationSoundEnabled: enabled });
+  },
+
+  setCelebrationMascot: (selection: MascotSelection) => {
+    const validSelection: MascotSelection = isValidMascotSelection(selection)
+      ? selection
+      : 'random';
+    saveCelebrationMascot(validSelection);
+    set({ celebrationMascot: validSelection });
+  },
+
+  scheduleAllDoneCelebration: ({
+    personName,
+    issueKey,
+    mascotId,
+    delayMs = 450,
+  }: ScheduleAllDoneCelebrationPayload) => {
+    clearScheduledAllDoneCelebration();
+    pendingAllDoneCelebrationIssueKey = issueKey;
+
+    const triggerNow = () => {
+      pendingAllDoneCelebrationTimer = null;
+      pendingAllDoneCelebrationIssueKey = null;
+      const state = get();
+      const resolvedMascot =
+        mascotId ?? resolveMascotId(state.celebrationMascot, state.currentDateKey);
+      set({
+        activeAllDoneCelebration: {
+          personName,
+          issueKey,
+          mascotId: resolvedMascot,
+          triggeredAt: Date.now(),
+        },
+      });
+    };
+
+    if (delayMs <= 0) {
+      triggerNow();
+    } else {
+      pendingAllDoneCelebrationTimer = setTimeout(triggerNow, delayMs);
+    }
+  },
+
+  dismissAllDoneCelebration: () => {
+    clearScheduledAllDoneCelebration();
+    set({ activeAllDoneCelebration: null });
   },
 
   setEditingIssue: (issue: JiraIssue | null) => {
@@ -1355,9 +1491,16 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
     if (!pending) return;
     clearTimeout(pending.timeoutId);
     const { issueKey, originalIssue } = pending;
+    if (pendingAllDoneCelebrationIssueKey === issueKey) {
+      clearScheduledAllDoneCelebration();
+    }
     set((state) => ({
       issues: state.issues.map((item) => (item.key === issueKey ? originalIssue : item)),
       pendingQuickDone: null,
+      activeAllDoneCelebration:
+        state.activeAllDoneCelebration?.issueKey === issueKey
+          ? null
+          : state.activeAllDoneCelebration,
     }));
     persistCurrentBoardState(get);
   },

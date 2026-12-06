@@ -99,7 +99,7 @@ describe('SettingsView', () => {
       if (url.includes('/api/health')) {
         return Promise.resolve({
           ok: true,
-          json: async () => ({ status: 'ok', app: 'homeassistant-jira', version: '0.12.1' }),
+          json: async () => ({ status: 'ok', app: 'homeassistant-jira', version: '0.13.0' }),
         });
       }
       return Promise.resolve({ ok: true, json: async () => ({}) });
@@ -118,7 +118,7 @@ describe('SettingsView', () => {
 
     const versionBadge = container.querySelector('[data-testid="app-version"]');
     expect(versionBadge).toBeTruthy();
-    expect(versionBadge?.textContent).toContain('0.12.1');
+    expect(versionBadge?.textContent).toContain('0.13.0');
 
     act(() => root.unmount());
   });
@@ -135,7 +135,7 @@ describe('SettingsView', () => {
 
     const versionBadge = container.querySelector('[data-testid="app-version"]');
     expect(versionBadge).toBeTruthy();
-    expect(versionBadge?.textContent).toContain('0.12.1');
+    expect(versionBadge?.textContent).toContain('0.13.0');
 
     // No error message displayed in alert
     expect(container.querySelector('[role="alert"]')).toBeNull();
@@ -241,7 +241,7 @@ describe('SettingsView', () => {
     act(() => root.unmount());
   });
 
-  it('renders Language selector and switches UI to Polish and back to System default', async () => {
+  it('renders Language selector and switches UI to Polish (including Celebrations section) and back to System default', async () => {
     const container = document.createElement('div');
     document.body.appendChild(container);
     const root = createRoot(container);
@@ -263,6 +263,17 @@ describe('SettingsView', () => {
 
     expect(polishBtn.getAttribute('aria-checked')).toBe('true');
     expect(container.querySelector('h1')?.textContent).toBe('Ustawienia');
+    expect(container.querySelector('#settings-celebrations-heading')?.textContent).toBe(
+      'Świętowanie (to urządzenie)'
+    );
+    expect(container.querySelector('[data-testid="celebration-sound-off"]')?.textContent).toBe('Wył.');
+    expect(container.querySelector('[data-testid="celebration-sound-on"]')?.textContent).toBe('Wł.');
+    expect(container.querySelector('[data-testid="mascot-option-random"]')?.textContent).toContain(
+      'Losowa (codziennie)'
+    );
+    expect(container.querySelector('[data-testid="mascot-option-astro-cat"]')?.textContent).toContain(
+      'Astro-Kot'
+    );
     expect(container.querySelector('#settings-about-heading')?.textContent).toBe('O aplikacji');
     expect(document.documentElement.lang).toBe('pl');
 
@@ -272,6 +283,89 @@ describe('SettingsView', () => {
 
     expect(systemBtn.getAttribute('aria-checked')).toBe('true');
     expect(container.querySelector('h1')?.textContent).toBe('Settings');
+    expect(container.querySelector('#settings-celebrations-heading')?.textContent).toBe(
+      'Celebrations (This device)'
+    );
+
+    act(() => root.unmount());
+  });
+
+  it('renders per-device Celebration settings with sound toggle (default off) and 12 mascots + Random (default)', async () => {
+    window.localStorage.clear();
+    act(() => {
+      useBoardStore.setState({
+        celebrationSoundEnabled: false,
+        celebrationMascot: 'random',
+        currentDateKey: '2026-12-06',
+      });
+    });
+
+    const fetchSpy = vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) });
+    global.fetch = fetchSpy;
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(<SettingsView />);
+    });
+
+    const heading = container.querySelector('#settings-celebrations-heading');
+    expect(heading).not.toBeNull();
+
+    const soundOffBtn = container.querySelector(
+      '[data-testid="celebration-sound-off"]'
+    ) as HTMLButtonElement;
+    const soundOnBtn = container.querySelector(
+      '[data-testid="celebration-sound-on"]'
+    ) as HTMLButtonElement;
+    expect(soundOffBtn).not.toBeNull();
+    expect(soundOnBtn).not.toBeNull();
+    expect(soundOffBtn.getAttribute('role')).toBe('radio');
+    expect(soundOnBtn.getAttribute('role')).toBe('radio');
+    expect(soundOffBtn.getAttribute('aria-checked')).toBe('true');
+    expect(soundOnBtn.getAttribute('aria-checked')).toBe('false');
+
+    const callsBefore = fetchSpy.mock.calls.length;
+
+    await act(async () => {
+      soundOnBtn.click();
+    });
+    expect(useBoardStore.getState().celebrationSoundEnabled).toBe(true);
+    expect(soundOnBtn.getAttribute('aria-checked')).toBe('true');
+    expect(soundOffBtn.getAttribute('aria-checked')).toBe('false');
+
+    await act(async () => {
+      soundOffBtn.click();
+    });
+    expect(useBoardStore.getState().celebrationSoundEnabled).toBe(false);
+    expect(soundOffBtn.getAttribute('aria-checked')).toBe('true');
+    expect(soundOnBtn.getAttribute('aria-checked')).toBe('false');
+
+    // Default mascot is Random (Daily)
+    const randomBtn = container.querySelector(
+      '[data-testid="mascot-option-random"]'
+    ) as HTMLButtonElement;
+    expect(randomBtn).not.toBeNull();
+    expect(randomBtn.getAttribute('aria-checked')).toBe('true');
+
+    // All 12 mascots are rendered as selectable options
+    const mascotButtons = container.querySelectorAll('[data-testid^="mascot-option-"]');
+    expect(mascotButtons.length).toBe(13); // random + 12 mascots
+
+    const dinoBtn = container.querySelector(
+      '[data-testid="mascot-option-astro-dino"]'
+    ) as HTMLButtonElement;
+    expect(dinoBtn).not.toBeNull();
+    await act(async () => {
+      dinoBtn.click();
+    });
+    expect(useBoardStore.getState().celebrationMascot).toBe('astro-dino');
+    expect(dinoBtn.getAttribute('aria-checked')).toBe('true');
+    expect(randomBtn.getAttribute('aria-checked')).toBe('false');
+
+    // Per-device settings must NOT make backend API calls
+    expect(fetchSpy.mock.calls.length).toBe(callsBefore);
 
     act(() => root.unmount());
   });

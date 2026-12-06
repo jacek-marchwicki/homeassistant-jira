@@ -1257,6 +1257,61 @@ export function splitReadyAndDoneIssues(
 }
 
 /**
+ * Returns true when a person has zero active tasks (Overdue, Expedited, In Progress, or To Do)
+ * and at least one task completed within the last 24 hours.
+ */
+export function isPersonAllDoneForDay(sections: ReadyAndDoneSections): boolean {
+  return (
+    sections.overdue.length === 0 &&
+    sections.expedited.length === 0 &&
+    sections.inProgress.length === 0 &&
+    sections.other.length === 0 &&
+    sections.done.length > 0
+  );
+}
+
+/**
+ * Returns true if marking `issue` as Done will complete the final remaining active
+ * board task for its assignee under the current filters.
+ */
+export function isLastActiveTaskForPerson(
+  issue: JiraIssue,
+  allIssues: JiraIssue[],
+  columns: BoardColumn[],
+  options: FilterIssuesOptions = {}
+): boolean {
+  const isAlreadyDone =
+    issue.status?.category === 'done' ||
+    (issue.status?.name || '').trim().toLowerCase() === 'done';
+  if (isAlreadyDone) return false;
+
+  const assigneeName = getAssigneeName(issue);
+  if (!assigneeName) return false;
+
+  const now = options.now ?? new Date();
+  const { boardIssues } = splitIssuesByBacklog(allIssues, columns, 1, now);
+  const person: AssigneePerson = {
+    displayName: assigneeName,
+    accountId: issue.assignee?.accountId || issue.assignee?.account_id,
+    avatarUrl: issue.assignee?.avatarUrl || issue.assignee?.avatar_url,
+  };
+
+  const personIssues = filterIssuesForPeopleColumn(boardIssues, person, {
+    ...options,
+    now,
+  });
+  const sections = splitReadyAndDoneIssues(personIssues, now, columns, 1);
+  const remainingActive = [
+    ...sections.overdue,
+    ...sections.expedited,
+    ...sections.inProgress,
+    ...sections.other,
+  ];
+
+  return remainingActive.length === 1 && remainingActive[0].key === issue.key;
+}
+
+/**
  * Filters issues for a specific person's column on the People board.
  * Includes issues assigned to that person OR unassigned issues.
  * Preserves all statuses, retaining Done issues updated within 24 hours (1 day).

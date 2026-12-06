@@ -2,6 +2,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import confetti from 'canvas-confetti';
 import {
   triggerDoneCelebration,
+  triggerAllDoneApplause,
+  triggerMascotHopSparkle,
+  playVictoryChime,
   CELEBRATION_TYPES,
 } from './celebrationEffects.ts';
 
@@ -103,6 +106,96 @@ describe('celebrationEffects', () => {
 
     const result = triggerDoneCelebration();
     expect(result).toBeNull();
+    expect(confetti).not.toHaveBeenCalled();
+  });
+
+  it('triggerAllDoneApplause fires staged golden/emoji bursts and cancels pending timers cleanly', () => {
+    vi.useFakeTimers();
+    try {
+      const handle = triggerAllDoneApplause({ playSound: false });
+      expect(confetti).toHaveBeenCalled();
+      const initialCalls = (confetti as unknown as ReturnType<typeof vi.fn>).mock.calls.length;
+
+      vi.advanceTimersByTime(700);
+      const midCalls = (confetti as unknown as ReturnType<typeof vi.fn>).mock.calls.length;
+      expect(midCalls).toBeGreaterThan(initialCalls);
+
+      // Cancel before the final wave at 1450ms
+      handle.cancel();
+      vi.advanceTimersByTime(2000);
+      expect((confetti as unknown as ReturnType<typeof vi.fn>).mock.calls.length).toBe(midCalls);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('triggerAllDoneApplause respects prefers-reduced-motion', () => {
+    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+      matches: query.includes('prefers-reduced-motion'),
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }));
+
+    const handle = triggerAllDoneApplause({ playSound: true });
+    expect(confetti).not.toHaveBeenCalled();
+    expect(() => handle.cancel()).not.toThrow();
+  });
+
+  it('playVictoryChime synthesizes audio via AudioContext when available', () => {
+    const startSpy = vi.fn();
+    const stopSpy = vi.fn();
+    const mockCtx = {
+      currentTime: 0,
+      destination: {},
+      createOscillator: vi.fn(() => ({
+        type: 'sine',
+        frequency: { value: 0 },
+        connect: vi.fn(),
+        start: startSpy,
+        stop: stopSpy,
+      })),
+      createGain: vi.fn(() => ({
+        gain: {
+          setValueAtTime: vi.fn(),
+          exponentialRampToValueAtTime: vi.fn(),
+        },
+        connect: vi.fn(),
+      })),
+    };
+    const AudioContextMock = vi.fn(() => mockCtx);
+    (window as unknown as { AudioContext?: unknown }).AudioContext = AudioContextMock;
+
+    try {
+      expect(playVictoryChime()).toBe(true);
+      expect(AudioContextMock).toHaveBeenCalledTimes(1);
+      expect(startSpy).toHaveBeenCalledTimes(4);
+      expect(stopSpy).toHaveBeenCalledTimes(4);
+    } finally {
+      delete (window as unknown as { AudioContext?: unknown }).AudioContext;
+    }
+  });
+
+  it('triggerMascotHopSparkle launches a small sparkle burst and respects reduced motion', () => {
+    expect(triggerMascotHopSparkle()).toBe(true);
+    expect(confetti).toHaveBeenCalledTimes(1);
+
+    vi.clearAllMocks();
+    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+      matches: query.includes('prefers-reduced-motion'),
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }));
+    expect(triggerMascotHopSparkle()).toBe(false);
     expect(confetti).not.toHaveBeenCalled();
   });
 });

@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, Shuffle, Sparkles, Volume2, VolumeX } from 'lucide-react';
 import { useBoardStore } from '../store/boardStore.ts';
 import { AssigneeAvatar } from './AssigneeAvatar.tsx';
+import { CartoonVictoryMascot } from './CartoonVictoryMascot.tsx';
 import { AccountType, getAccountType, getAssigneesFromBoard } from '../utils/boardUtils.ts';
+import { CELEBRATION_MASCOTS } from '../utils/celebrationMascots.ts';
 import { getApiUrl } from '../utils/paths.ts';
 import { APP_VERSION } from '../utils/version.ts';
 import { buildHref, shouldHandleNavigation } from '../utils/navigation.ts';
@@ -20,6 +22,10 @@ export function SettingsView() {
     currentUser,
     accountTypes,
     setAccountType,
+    celebrationSoundEnabled,
+    setCelebrationSoundEnabled,
+    celebrationMascot,
+    setCelebrationMascot,
     closeSettings,
     currentView,
     errorMessage,
@@ -198,6 +204,132 @@ export function SettingsView() {
             );
           })}
         </ul>
+      </section>
+
+      <section
+        className="mt-6 pt-6 border-t border-[var(--jira-border)]"
+        aria-labelledby="settings-celebrations-heading"
+      >
+        <h2
+          id="settings-celebrations-heading"
+          className="text-sm font-semibold text-[var(--jira-text-primary)]"
+        >
+          {t('settings.celebrationsHeading')}
+        </h2>
+        <p className="text-xs text-[var(--jira-text-secondary)] mt-1">
+          {t('settings.celebrationsDescription')}
+        </p>
+
+        {/* Per-device Celebration Sound Switch */}
+        <div className="mt-3 p-3 rounded-xl border border-[var(--jira-border)] bg-[var(--jira-surface)] flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            {celebrationSoundEnabled ? (
+              <Volume2 className="w-4 h-4 text-[var(--jira-primary)] shrink-0" />
+            ) : (
+              <VolumeX className="w-4 h-4 text-[var(--jira-text-muted)] shrink-0" />
+            )}
+            <div className="min-w-0">
+              <p className="text-sm font-medium text-[var(--jira-text-primary)]">
+                {t('settings.celebrationSoundHeading')}
+              </p>
+              <p className="text-xs text-[var(--jira-text-secondary)]">
+                {t('settings.celebrationSoundDescription')}
+              </p>
+            </div>
+          </div>
+
+          <div
+            role="radiogroup"
+            aria-label={t('settings.celebrationSoundHeading')}
+            className="flex shrink-0 rounded-lg border border-[var(--jira-border)] overflow-hidden"
+          >
+            {(
+              [
+                { value: false, label: t('settings.soundOff'), testId: 'celebration-sound-off' },
+                { value: true, label: t('settings.soundOn'), testId: 'celebration-sound-on' },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.testId}
+                type="button"
+                role="radio"
+                aria-checked={celebrationSoundEnabled === opt.value}
+                aria-label={t('settings.celebrationSoundOptionAria', { state: opt.label })}
+                data-testid={opt.testId}
+                onClick={() => setCelebrationSoundEnabled(opt.value)}
+                className={`min-h-[44px] min-w-[44px] px-3 text-xs font-medium cursor-pointer transition-colors ${
+                  celebrationSoundEnabled === opt.value
+                    ? 'bg-[var(--jira-primary)] text-white font-semibold'
+                    : 'text-[var(--jira-text-secondary)] hover:text-[var(--jira-text-primary)]'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Per-device Mascot Selector (Random Daily + All 12 Characters) */}
+        <div className="mt-4">
+          <p className="text-xs font-semibold text-[var(--jira-text-primary)] mb-2">
+            {t('settings.celebrationCharacterHeading')}
+          </p>
+          <div
+            role="radiogroup"
+            aria-label={t('settings.celebrationCharacterAria')}
+            className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5"
+          >
+            {/* Random (Daily) Option */}
+            <button
+              type="button"
+              role="radio"
+              aria-checked={celebrationMascot === 'random'}
+              data-testid="mascot-option-random"
+              onClick={() => setCelebrationMascot('random')}
+              className={`min-h-[44px] p-2.5 rounded-xl border flex flex-col items-center justify-center text-center gap-1 cursor-pointer transition-all ${
+                celebrationMascot === 'random'
+                  ? 'border-[var(--jira-primary)] bg-[var(--jira-primary)]/15 ring-2 ring-[var(--jira-primary)]/40'
+                  : 'border-[var(--jira-border)] bg-[var(--jira-surface)] hover:bg-[var(--jira-surface-hover)]'
+              }`}
+            >
+              <div className="relative flex items-center justify-center w-14 h-14 rounded-2xl bg-gradient-to-br from-amber-500/20 via-sky-500/20 to-emerald-500/20 border border-amber-400/30">
+                <Shuffle className="w-6 h-6 text-[var(--jira-primary)]" />
+                <Sparkles className="w-3.5 h-3.5 text-amber-400 absolute top-1.5 right-1.5" />
+              </div>
+              <span className="text-xs font-bold text-[var(--jira-text-primary)]">
+                {t('settings.mascotRandomTitle')}
+              </span>
+              <span className="text-[11px] text-[var(--jira-text-secondary)] leading-tight">
+                {t('settings.mascotRandomSubtitle')}
+              </span>
+            </button>
+
+            {/* All 12 Individual Mascots */}
+            {CELEBRATION_MASCOTS.map((mascot) => {
+              const isSelected = celebrationMascot === mascot.id;
+              return (
+                <button
+                  key={mascot.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={isSelected}
+                  data-testid={`mascot-option-${mascot.id}`}
+                  onClick={() => setCelebrationMascot(mascot.id)}
+                  className={`min-h-[44px] p-2.5 rounded-xl border flex flex-col items-center justify-center text-center gap-1 cursor-pointer transition-all ${
+                    isSelected
+                      ? 'border-[var(--jira-primary)] bg-[var(--jira-primary)]/15 ring-2 ring-[var(--jira-primary)]/40'
+                      : 'border-[var(--jira-border)] bg-[var(--jira-surface)] hover:bg-[var(--jira-surface-hover)]'
+                  }`}
+                >
+                  <CartoonVictoryMascot mascotId={mascot.id} variant="idle" size={56} />
+                  <span className="text-xs font-bold text-[var(--jira-text-primary)]">
+                    {t(`mascot.${mascot.id}`)}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
       </section>
 
       {authStatus?.authMode === 'gcp_oauth' && authStatus.user && (

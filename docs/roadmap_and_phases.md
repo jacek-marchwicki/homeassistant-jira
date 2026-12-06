@@ -826,7 +826,31 @@ This document details the architectural phases, delivered features, and evolutio
 
 ---
 
-### Phase 26: Multi-Language Support (English & Polish) Across Web Dashboard & Android Kiosk App
+### Phase 26: Child All-Tasks-Done Cartoon Celebrations & Per-Device Mascot/Sound Settings (HOME-15784)
+
+- **Overview**:
+  Added a joyful, kid-friendly "All Done for Today!" celebration experience when a child finishes all scheduled active tasks for the day, paired with a zero-collision grand celebration overlay, 12 original animated SVG cartoon mascots, and per-device Settings controls.
+- **Key Enhancements**:
+  - **12 Hand-Crafted Animated Inline SVG Cartoon Mascots (`celebrationMascots.ts`, `CartoonVictoryMascot.tsx`)**:
+    - Implemented 12 original animated cartoon characters (`Astro-Cat`, `Astro-Dino`, `Astro-Dragon`, `Star-Dragon`, `Rocket-Fox`, `Cosmo-Bot`, `Astro-Unicorn`, `Space-Pup`, `Galaxy-Owl`, `Octo-Pilot`, `Astro-Panda`, and `Jet-Penguin`) with bespoke CSS keyframe animations (floating, victory jumps, blinking eyes, wing flaps, tail wags, flickering jetpack flames, twinkling stars, and reduced-motion accessibility support).
+    - Deterministic daily rotation (`getDailyMascotId` / `resolveMascotId`) cycles all 12 mascots without consecutive-day repeats when set to the default `"Random (Daily)"` mode, automatically updating on local midnight rollover (`currentDateKey`).
+  - **Persistent In-Column Celebration Card (`AllTasksDoneCard.tsx`)**:
+    - Automatically renders at the top of any person's `PeopleColumn` (above `Done (last 24h)`) when all active tasks (`Overdue`, `Expedited`, `In Progress`, `To Do`) are complete and at least one task was completed today (`isPersonAllDoneForDay`), preserving the standard empty state for zero-task columns or active searches.
+    - Child accounts get full mascot animations, sunburst glow, and an interactive tap-to-hop easter egg (`triggerMascotHopSparkle`), while parent accounts display the same friendly cartoon character statically (`animated={false}`) with zero animations. Adapts to Dark, Light, and Kiosk themes.
+  - **Zero-Collision Last-Task Choreography & Undo Safety (`IssueCard.tsx`, `AllDoneApplauseOverlay.tsx`, `celebrationEffects.ts`)**:
+    - Detects when a child marks their final remaining active task for the day (`isLastActiveTaskForPerson`) and suppresses the single-task `triggerDoneCelebration()` burst so the two animations never collide.
+    - Lets the `420ms` CSS View Transition smoothly glide the final card into Done and reveal `AllTasksDoneCard`, then launches `AllDoneApplauseOverlay` (`z-40`) with the jumping cartoon mascot, staged golden/emoji confetti (`triggerAllDoneApplause`), and optional synthesized Web Audio victory chime (`playVictoryChime`).
+    - Keeps `UndoSnackbar` (`z-50`) clickable above the overlay; clicking **Undo** immediately cancels any pending finale timers, resets confetti, closes the overlay, and restores the task with zero perceptual latency even while offline.
+  - **Per-Device Celebration Settings (`SettingsView.tsx`, `boardStore.ts`)**:
+    - Added a **"Celebrations (This device)"** section in Settings backed exclusively by `localStorage` (`ha_jira_celebration_sound_v1`, `ha_jira_celebration_mascot_v1`): a per-device celebration sound toggle (default `Off`) and visual character picker defaulting to **Random (Daily)** alongside all 12 animated mascots.
+- **Testing & Verification**:
+  - Unit & component tests in `celebrationMascots.test.ts`, `celebrationEffects.test.ts`, `boardUtils.test.ts`, `CartoonVictoryMascot.test.tsx`, `AllTasksDoneCard.test.tsx`, `AllDoneApplauseOverlay.test.tsx`, `PeopleColumn.test.tsx`, `IssueCard.test.tsx`, `SettingsView.test.tsx`, `boardStore.test.ts`, and `offlineReactivity.test.ts`.
+  - Full-stack Playwright E2E test (`22. All Tasks Done`) and visual regression snapshots (`all-tasks-done-overlay-dark.png`, `all-tasks-done-column-dark.png`, `all-tasks-done-column-light.png`, `settings-view-desktop-dark.png`, `settings-view-mobile.png`).
+  - Verified with full local CI (`./scripts/run_ci_locally.py --e2e --visual`).
+
+---
+
+### Phase 27: Multi-Language Support (English & Polish) Across Web Dashboard & Android Kiosk App
 
 - **Overview**:
   Implemented comprehensive multi-language localization across both the React Web Dashboard (`frontend/`) and the Android Kiosk Companion App (`android/`), shipping with English (`en`) and Polish (`pl`) translations while defaulting to the device's system language settings.
@@ -834,16 +858,15 @@ This document details the architectural phases, delivered features, and evolutio
   - **Zero-Dependency Typed Frontend i18n Core (`frontend/src/i18n/`)**:
     - Built strictly typed translation dictionaries (`locales/en.ts`, `locales/pl.ts` with compile-time `satisfies TranslationDictionary` key parity), `Intl.PluralRules`-powered pluralization (accurately handling Polish `one` / `few` / `many` forms), locale-aware date/time formatting, and standard Jira status/priority/issue-type translation with custom status passthrough.
     - Added Zustand `i18nStore` (`ha_jira_language_v1` in `localStorage`) supporting synchronous (`< 50ms`), offline-safe language switching without touching `offlineOutbox`, plus live reactivity to `languagechange` and Android WebView `kiosk-locale-change` events.
-    - Localized all 28 frontend components, `App.tsx`, `boardStore.ts`, `DatePicker.tsx`, and `statsUtils.ts`, and added a per-device **Language** selector (`System default` / `English` / `Polski`) in [`SettingsView.tsx`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/components/SettingsView.tsx).
+    - Localized all frontend components (including the Phase 26 celebration overlays, all-done cards, 12 cartoon mascot names, and per-device celebration settings), `App.tsx`, `boardStore.ts`, `DatePicker.tsx`, and `statsUtils.ts`, and added a per-device **Language** selector (`System default` / `English` / `Polski`) in [`SettingsView.tsx`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/components/SettingsView.tsx).
   - **Android OS Per-App Language Support & WebView Locale Propagation**:
     - Added [`locales_config.xml`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/android/app/src/main/res/xml/locales_config.xml) (`en`, `pl`), `android:localeConfig`, and `androidx.appcompat` (`AppCompatActivity`, `AppLocalesMetadataHolderService` with `autoStoreLocales=true`) so Android 13+ users select the app language directly in Android System Settings → App languages while Android 8–12 falls back to an in-app Material 3 dialog.
     - Added [`AppLocaleManager.kt`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/android/app/src/main/java/com/jacek/test/app/data/AppLocaleManager.kt) and wired [`ModernKioskWebView.kt`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/android/app/src/main/java/com/jacek/test/app/ui/components/ModernKioskWebView.kt) to propagate the effective app locale via `Accept-Language` headers and `window.__KIOSK_APP_LOCALE__` / `kiosk-locale-change` JS injection (including into same-origin Home Assistant Ingress iframes).
     - Extracted and translated all remaining hardcoded UI, toast, dialog, and notification strings across `MainConfigScreen.kt`, `MainActivity.kt`, `KioskActivity.kt`, `WebPreviewScreen.kt`, and `ScreenStateService.kt` into `values/strings.xml` and `values-pl/strings.xml`, and added a **Language** settings card in `MainConfigScreen.kt`.
 - **Testing & Verification**:
-  - Frontend unit & parity tests in [`frontend/src/i18n/i18n.test.ts`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/i18n/i18n.test.ts) and [`frontend/src/components/SettingsView.test.tsx`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/components/SettingsView.test.tsx).
+  - Frontend unit & parity tests in [`frontend/src/i18n/i18n.test.ts`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/i18n/i18n.test.ts), [`frontend/src/components/SettingsView.test.tsx`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/components/SettingsView.test.tsx), [`frontend/src/components/AllTasksDoneCard.test.tsx`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/components/AllTasksDoneCard.test.tsx), and [`frontend/src/components/AllDoneApplauseOverlay.test.tsx`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/components/AllDoneApplauseOverlay.test.tsx).
   - Android JUnit tests in [`AppLocaleManagerTest.kt`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/android/app/src/test/java/com/jacek/test/app/data/AppLocaleManagerTest.kt) and [`StringResourcesParityTest.kt`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/android/app/src/test/java/com/jacek/test/app/resources/StringResourcesParityTest.kt).
   - Full-stack Playwright E2E and visual regression tests (including Polish desktop board & Settings snapshots) in `frontend/tests/integration/fullstack_e2e.spec.ts` and `frontend/tests/visual/screenshots.spec.ts`.
   - Live on-device verification on connected Android 16 tablet (`TB361FU`) confirming OS App Language picker integration and immediate Polish/English switching.
   - 100% green local CI verification via `./scripts/run_ci_locally.py --visual --e2e`.
-
 

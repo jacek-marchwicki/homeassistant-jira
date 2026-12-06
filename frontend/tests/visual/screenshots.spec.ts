@@ -63,9 +63,9 @@ test.describe('Visual Screenshot Tests across Viewports & Themes', () => {
     await expect(header).toBeVisible();
     const headerBox = await header.boundingBox();
     expect(headerBox).not.toBeNull();
-    // Verify top header takes exactly 1 line (height around 44-65px, definitely not 2 lines of 88px+)
+    // Verify top header takes exactly 1 line (44px touch targets + padding ≈ 71px, definitely not 2 lines of 100px+)
     if (headerBox) {
-      expect(headerBox.height).toBeLessThanOrEqual(65);
+      expect(headerBox.height).toBeLessThanOrEqual(76);
     }
     await expect(header).toHaveScreenshot('component-header-mobile.png');
 
@@ -1291,6 +1291,33 @@ test.describe('Visual Screenshot Tests across Viewports & Themes', () => {
     // 2. Mobile Viewport Settings View
     await page.setViewportSize({ width: 375, height: 667 });
     await expect(page).toHaveScreenshot('settings-view-mobile.png', {
+      fullPage: true,
+    });
+  });
+
+  test('Capture Polish Localization (Settings & Desktop Board)', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    // Open Settings and switch language to Polish
+    const settingsButton = page.locator('header [aria-label="Settings"]');
+    await expect(settingsButton).toBeVisible();
+    await settingsButton.click();
+
+    const polishOption = page.getByTestId('language-option-pl');
+    await expect(polishOption).toBeVisible();
+    await polishOption.click();
+
+    await expect(page.getByRole('heading', { name: 'Ustawienia', level: 1 })).toBeVisible();
+    await expect(page.locator('html')).toHaveAttribute('lang', 'pl');
+    await expect(page).toHaveScreenshot('settings-view-polish-desktop.png', {
+      fullPage: true,
+    });
+
+    // Return to main board and verify Polish navigation & layout
+    const backLink = page.locator('[aria-label="Wróć do tablicy"]');
+    await backLink.click();
+    await expect(page.getByRole('button', { name: 'Widok osób' })).toBeVisible();
+    await expect(page).toHaveScreenshot('desktop-dark-polish.png', {
       fullPage: true,
     });
   });

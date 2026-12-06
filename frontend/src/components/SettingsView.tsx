@@ -120,7 +120,7 @@ export function SettingsView() {
             role="radiogroup"
             aria-label={t('settings.languageGroupAria')}
             data-testid="language-selector"
-            className="flex shrink-0 rounded-lg border border-[var(--jira-border)] overflow-hidden"
+            className="flex w-full sm:w-auto shrink-0 rounded-lg border border-[var(--jira-border)] overflow-hidden"
           >
             {languageOptions.map((opt) => (
               <button
@@ -130,7 +130,7 @@ export function SettingsView() {
                 data-testid={`language-option-${opt.value}`}
                 aria-checked={preference === opt.value}
                 onClick={() => setPreference(opt.value)}
-                className={`min-h-[44px] min-w-[44px] px-3 text-xs font-medium cursor-pointer transition-colors ${
+                className={`flex-1 sm:flex-initial min-h-[44px] min-w-[44px] px-3 text-xs font-medium cursor-pointer transition-colors ${
                   preference === opt.value
                     ? 'bg-[var(--jira-primary)] text-white font-semibold'
                     : 'text-[var(--jira-text-secondary)] hover:text-[var(--jira-text-primary)]'

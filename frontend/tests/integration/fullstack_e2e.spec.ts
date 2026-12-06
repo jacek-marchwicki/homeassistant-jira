@@ -568,12 +568,33 @@ test.describe('Full-Stack Dashboard Integration (Frontend <-> FastAPI <-> Fake J
     const todayVal = await startDateInput.inputValue();
     expect(todayVal).toMatch(/^\d{4}-\d{2}-\d{2}$/);
 
-    // 3. Clear Due Date via the input clear button ('X')
+    // 2b. Open Calendar popover on Due Date and click "Tomorrow"
     const dueWrapper = dueDateInput.locator('xpath=ancestor::div[contains(@class, "relative")][1]');
+    const openDueCalendarBtn = dueWrapper.getByRole('button', { name: 'Open calendar' });
+    await openDueCalendarBtn.click();
+    await expect(popover).toBeVisible();
+
+    const tomorrowBtn = popover.getByTestId('date-picker-tomorrow');
+    await expect(tomorrowBtn).toBeVisible();
+    await tomorrowBtn.click();
+    await expect(popover).not.toBeVisible();
+
+    const tomorrowVal = await dueDateInput.inputValue();
+    expect(tomorrowVal).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(tomorrowVal).not.toBe(todayVal);
+
+    // 3. Clear Due Date via the input clear button ('X')
     const clearDueBtn = dueWrapper.getByRole('button', { name: 'Clear date' });
     await expect(clearDueBtn).toBeVisible();
     await clearDueBtn.click();
     await expect(dueDateInput).toHaveValue('');
+
+    // Re-select Tomorrow on Due Date to verify backend PATCH persistence
+    await openDueCalendarBtn.click();
+    await expect(popover).toBeVisible();
+    await popover.getByTestId('date-picker-tomorrow').click();
+    await expect(popover).not.toBeVisible();
+    await expect(dueDateInput).toHaveValue(tomorrowVal);
 
     // 4. Save and verify backend PATCH call
     const patchPromise = page.waitForResponse(
@@ -587,7 +608,7 @@ test.describe('Full-Stack Dashboard Integration (Frontend <-> FastAPI <-> Fake J
     expect(patchRes.ok()).toBeTruthy();
     const patchJson = await patchRes.json();
     expect(patchJson.start_date).toBe(todayVal);
-    expect(patchJson.due_date).toBeNull();
+    expect(patchJson.due_date).toBe(tomorrowVal);
   });
 
   test('15. Daily Tasks with recreate_after == "1d" are displayed in normal To Do section in People column', async ({

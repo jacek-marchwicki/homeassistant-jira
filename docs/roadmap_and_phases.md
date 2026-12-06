@@ -749,6 +749,23 @@ This document details the architectural phases, delivered features, and evolutio
   - Added [`KeepScreenOnPolicyTest.kt`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/android/app/src/test/java/com/jacek/test/app/power/KeepScreenOnPolicyTest.kt) (6 tests) and expanded [`KioskPreferencesTest.kt`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/android/app/src/test/java/com/jacek/test/app/data/KioskPreferencesTest.kt) (+4 tests covering defaults, persistence, and policy delegation).
   - Verified with `./gradlew test`, `./gradlew assembleDebug`, `./scripts/run_ci_locally.py --android`, and live physical tablet verification on `HA2BXNQC`.
 
+---
+
+### Phase 20: Quick "Tomorrow" Date Selection (HOME-15690)
+
+- **Overview**:
+  Added a one-tap **"Tomorrow"** quick-select option alongside **"Today"** in the interactive `DatePicker` popover so users can schedule task Start Dates and Due Dates for tomorrow in both Create Issue and Edit Issue dialogs with zero perceptual latency and full offline outbox support.
+- **Key Enhancements**:
+  - **DST-Safe Local Calendar Date Utilities**:
+    - Added pure local-calendar date helpers (`formatLocalIsoDate`, `getLocalIsoDateWithOffset`, `getTodayIsoDate`, `getTomorrowIsoDate`) in [`frontend/src/utils/boardUtils.ts`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/utils/boardUtils.ts) using local-noon calendar arithmetic to safely handle month-end, leap year (`Feb 28 -> Feb 29`), year-end (`Dec 31 -> Jan 1`), and DST transitions.
+  - **Accessible `DatePicker` "Tomorrow" Quick Action**:
+    - Added the **Tomorrow** quick-select button (`data-testid="date-picker-tomorrow"`, `aria-label="Select tomorrow"`) alongside **Today** in [`frontend/src/components/DatePicker.tsx`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/components/DatePicker.tsx), upgrading popover footer action targets (`Today`, `Tomorrow`, `Clear`) to $\ge 44 \times 44\text{ px}$ touch targets using semantic design tokens.
+- **Testing & Verification**:
+  - Unit tests in `frontend/src/utils/boardUtils.test.ts`, `frontend/src/components/DatePicker.test.tsx`, `frontend/src/components/CreateIssueModal.test.tsx`, and `frontend/src/components/EditIssueModal.test.tsx`.
+  - Offline reactivity test in `frontend/src/store/offlineReactivity.test.ts` verifying optimistic tomorrow scheduling, `localStorage` outbox persistence, and clean flush on reconnect.
+  - Full-stack Playwright E2E integration test in `frontend/tests/integration/fullstack_e2e.spec.ts` verifying "Tomorrow" selection and backend PATCH persistence.
+  - 100% green local CI verification via `./scripts/run_ci_locally.py --skip-android`.
+
 
 
 

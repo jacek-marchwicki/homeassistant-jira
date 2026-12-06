@@ -467,6 +467,70 @@ function setInputValue(element: HTMLInputElement | HTMLSelectElement | HTMLTextA
     );
   });
 
+  it('allows quick-selecting Tomorrow for Start Date and Due Date via DatePicker', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 9, 5, 10, 0, 0)); // 2026-10-05
+    try {
+      const handleClose = vi.fn();
+      const updateSpy = vi.spyOn(useBoardStore.getState(), 'updateIssueOptimistic');
+
+      await act(async () => {
+        root.render(<EditIssueModal issue={testIssue} isOpen={true} onClose={handleClose} />);
+      });
+
+      const startDateInput = container.querySelector('#edit-start-date') as HTMLInputElement;
+      const dueDateInput = container.querySelector('#edit-due-date') as HTMLInputElement;
+
+      // Select Tomorrow for Start Date
+      const startWrapper = startDateInput.closest('div.relative') as HTMLElement;
+      const startCalBtn = startWrapper.querySelector('button[aria-label="Open calendar"]') as HTMLButtonElement;
+      await act(async () => {
+        startCalBtn.click();
+      });
+
+      const startTomorrowBtn = document.body.querySelector('button[data-testid="date-picker-tomorrow"]') as HTMLButtonElement;
+      expect(startTomorrowBtn).not.toBeNull();
+      await act(async () => {
+        startTomorrowBtn.click();
+      });
+      expect(startDateInput.value).toBe('2026-10-06');
+
+      // Select Tomorrow for Due Date
+      const dueWrapper = dueDateInput.closest('div.relative') as HTMLElement;
+      const dueCalBtn = dueWrapper.querySelector('button[aria-label="Open calendar"]') as HTMLButtonElement;
+      await act(async () => {
+        dueCalBtn.click();
+      });
+
+      const dueTomorrowBtn = document.body.querySelector('button[data-testid="date-picker-tomorrow"]') as HTMLButtonElement;
+      expect(dueTomorrowBtn).not.toBeNull();
+      await act(async () => {
+        dueTomorrowBtn.click();
+      });
+      expect(dueDateInput.value).toBe('2026-10-06');
+
+      // Form should be marked dirty (cancel X button shown)
+      expect(container.querySelector('button[aria-label="Cancel changes"]')).not.toBeNull();
+
+      // Submit form
+      const form = container.querySelector('form') as HTMLFormElement;
+      await act(async () => {
+        form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      });
+
+      expect(updateSpy).toHaveBeenCalledWith(
+        'PROJ-101',
+        expect.objectContaining({
+          start_date: '2026-10-06',
+          due_date: '2026-10-06',
+        })
+      );
+      expect(handleClose).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('renders modal header with background banner when task background is available', async () => {
     let triggerOnload: (() => void) | null = null;
     const MockImg = class {

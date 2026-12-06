@@ -591,4 +591,68 @@ describe('CreateIssueModal component', () => {
       Object.defineProperty(window, 'visualViewport', { value: originalVisualViewport, writable: true });
     }
   });
+
+  it('allows quick-selecting Tomorrow for Start Date and Due Date via DatePicker', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 9, 5, 10, 0, 0)); // 2026-10-05
+    try {
+      const handleClose = vi.fn();
+      const createSpy = vi.spyOn(useBoardStore.getState(), 'createIssueOptimistic');
+
+      await act(async () => {
+        root.render(<CreateIssueModal isOpen={true} onClose={handleClose} />);
+      });
+
+      const summaryInput = container.querySelector('#create-summary') as HTMLInputElement;
+      await act(async () => {
+        setInputValue(summaryInput, 'Schedule for tomorrow');
+      });
+
+      // Open Start Date calendar and click Tomorrow
+      const startDateInput = container.querySelector('#create-start-date') as HTMLInputElement;
+      const startWrapper = startDateInput.closest('div.relative') as HTMLElement;
+      const startCalBtn = startWrapper.querySelector('button[aria-label="Open calendar"]') as HTMLButtonElement;
+      await act(async () => {
+        startCalBtn.click();
+      });
+
+      const startTomorrowBtn = document.body.querySelector('button[data-testid="date-picker-tomorrow"]') as HTMLButtonElement;
+      expect(startTomorrowBtn).not.toBeNull();
+      await act(async () => {
+        startTomorrowBtn.click();
+      });
+      expect(startDateInput.value).toBe('2026-10-06');
+
+      // Open Due Date calendar and click Tomorrow
+      const dueDateInput = container.querySelector('#create-due-date') as HTMLInputElement;
+      const dueWrapper = dueDateInput.closest('div.relative') as HTMLElement;
+      const dueCalBtn = dueWrapper.querySelector('button[aria-label="Open calendar"]') as HTMLButtonElement;
+      await act(async () => {
+        dueCalBtn.click();
+      });
+
+      const dueTomorrowBtn = document.body.querySelector('button[data-testid="date-picker-tomorrow"]') as HTMLButtonElement;
+      expect(dueTomorrowBtn).not.toBeNull();
+      await act(async () => {
+        dueTomorrowBtn.click();
+      });
+      expect(dueDateInput.value).toBe('2026-10-06');
+
+      const form = container.querySelector('form') as HTMLFormElement;
+      await act(async () => {
+        form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      });
+
+      expect(createSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          summary: 'Schedule for tomorrow',
+          start_date: '2026-10-06',
+          due_date: '2026-10-06',
+        })
+      );
+      expect(handleClose).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

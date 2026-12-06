@@ -8,6 +8,10 @@ import {
   splitIssuesByBacklog,
   getAvailableStatuses,
   parseDate,
+  formatLocalIsoDate,
+  getLocalIsoDateWithOffset,
+  getTodayIsoDate,
+  getTomorrowIsoDate,
   isIssueOverdue,
   isIssueExpedited,
   isIssueInProgress,
@@ -1898,5 +1902,49 @@ describe('child accounts', () => {
         })
       )
     ).toEqual(['P-1', 'P-2', 'P-3']);
+  });
+});
+
+describe('Local ISO date helpers (today & tomorrow)', () => {
+  it('formats local year/month/day into padded YYYY-MM-DD', () => {
+    expect(formatLocalIsoDate(2026, 0, 5)).toBe('2026-01-05');
+    expect(formatLocalIsoDate(2026, 11, 31)).toBe('2026-12-31');
+  });
+
+  it('computes today and tomorrow for a normal day', () => {
+    const now = new Date(2026, 9, 5, 14, 30, 0); // 2026-10-05 local
+    expect(getTodayIsoDate(now)).toBe('2026-10-05');
+    expect(getTomorrowIsoDate(now)).toBe('2026-10-06');
+  });
+
+  it('computes tomorrow across month-end boundaries', () => {
+    expect(getTomorrowIsoDate(new Date(2026, 0, 31, 9, 0, 0))).toBe('2026-02-01');
+    expect(getTomorrowIsoDate(new Date(2026, 3, 30, 23, 59, 0))).toBe('2026-05-01');
+  });
+
+  it('computes tomorrow across leap year Feb 28 -> Feb 29 -> Mar 1 and non-leap Feb 28 -> Mar 1', () => {
+    expect(getTomorrowIsoDate(new Date(2024, 1, 28, 12, 0, 0))).toBe('2024-02-29');
+    expect(getTomorrowIsoDate(new Date(2024, 1, 29, 12, 0, 0))).toBe('2024-03-01');
+    expect(getTomorrowIsoDate(new Date(2026, 1, 28, 12, 0, 0))).toBe('2026-03-01');
+  });
+
+  it('computes tomorrow across year-end Dec 31 -> Jan 1', () => {
+    expect(getTomorrowIsoDate(new Date(2026, 11, 31, 23, 59, 59))).toBe('2027-01-01');
+  });
+
+  it('handles DST spring-forward and fall-back transitions without drifting a day', () => {
+    // EU/US DST transition days at early morning and late evening local times
+    expect(getTomorrowIsoDate(new Date(2026, 2, 29, 0, 15, 0))).toBe('2026-03-30');
+    expect(getTomorrowIsoDate(new Date(2026, 2, 29, 23, 45, 0))).toBe('2026-03-30');
+    expect(getTomorrowIsoDate(new Date(2026, 9, 25, 0, 15, 0))).toBe('2026-10-26');
+    expect(getTomorrowIsoDate(new Date(2026, 9, 25, 23, 45, 0))).toBe('2026-10-26');
+    expect(getTomorrowIsoDate(new Date(2026, 10, 1, 1, 30, 0))).toBe('2026-11-02');
+  });
+
+  it('supports arbitrary day offsets via getLocalIsoDateWithOffset', () => {
+    const base = new Date(2026, 9, 5, 12, 0, 0);
+    expect(getLocalIsoDateWithOffset(0, base)).toBe('2026-10-05');
+    expect(getLocalIsoDateWithOffset(1, base)).toBe('2026-10-06');
+    expect(getLocalIsoDateWithOffset(-1, base)).toBe('2026-10-04');
   });
 });

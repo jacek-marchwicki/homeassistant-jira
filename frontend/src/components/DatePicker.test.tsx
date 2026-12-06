@@ -318,6 +318,98 @@ describe('DatePicker component', () => {
     expect(document.body.querySelector('[data-testid="date-picker-popover"]')).toBeNull();
   });
 
+  it('selects tomorrow from calendar popover with accessible 44x44px touch targets', async () => {
+    const handleChange = vi.fn();
+
+    await act(async () => {
+      root.render(
+        <DatePicker
+          id="test-date"
+          value=""
+          onChange={handleChange}
+        />
+      );
+    });
+
+    const calendarBtn = container.querySelector('button[aria-label="Open calendar"]') as HTMLButtonElement;
+    await act(async () => {
+      calendarBtn.click();
+    });
+
+    const popover = document.body.querySelector('[data-testid="date-picker-popover"]') as HTMLDivElement;
+    const todayBtn = popover.querySelector('button[data-testid="date-picker-today"]') as HTMLButtonElement;
+    const tomorrowBtn = popover.querySelector('button[data-testid="date-picker-tomorrow"]') as HTMLButtonElement;
+    const clearBtn = popover.querySelector('button[data-testid="date-picker-clear"]') as HTMLButtonElement;
+
+    expect(todayBtn).not.toBeNull();
+    expect(tomorrowBtn).not.toBeNull();
+    expect(tomorrowBtn.textContent?.trim()).toBe('Tomorrow');
+    expect(tomorrowBtn.getAttribute('aria-label')).toBe('Select tomorrow');
+    expect(todayBtn.className).toContain('min-h-[44px]');
+    expect(tomorrowBtn.className).toContain('min-h-[44px]');
+    expect(tomorrowBtn.className).toContain('min-w-[44px]');
+    expect(clearBtn.className).toContain('min-h-[44px]');
+
+    await act(async () => {
+      tomorrowBtn.click();
+    });
+
+    const now = new Date();
+    const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 12, 0, 0, 0);
+    const expectedYear = tomorrow.getFullYear();
+    const expectedMonth = String(tomorrow.getMonth() + 1).padStart(2, '0');
+    const expectedDay = String(tomorrow.getDate()).padStart(2, '0');
+    const expectedTomorrowStr = `${expectedYear}-${expectedMonth}-${expectedDay}`;
+
+    expect(handleChange).toHaveBeenCalledWith(expectedTomorrowStr);
+    const input = container.querySelector('#test-date') as HTMLInputElement;
+    expect(input.value).toBe(expectedTomorrowStr);
+    expect(document.body.querySelector('[data-testid="date-picker-popover"]')).toBeNull();
+  });
+
+  it('computes tomorrow accurately across month-end, leap year, and year-end boundaries', async () => {
+    vi.useFakeTimers();
+    try {
+      const cases = [
+        { now: new Date(2026, 0, 31, 10, 0, 0), expected: '2026-02-01' },
+        { now: new Date(2024, 1, 28, 10, 0, 0), expected: '2024-02-29' },
+        { now: new Date(2026, 11, 31, 23, 30, 0), expected: '2027-01-01' },
+      ];
+
+      for (const { now, expected } of cases) {
+        vi.setSystemTime(now);
+        const handleChange = vi.fn();
+
+        await act(async () => {
+          root.render(
+            <DatePicker
+              id="test-date"
+              value=""
+              onChange={handleChange}
+            />
+          );
+        });
+
+        const calendarBtn = container.querySelector('button[aria-label="Open calendar"]') as HTMLButtonElement;
+        await act(async () => {
+          calendarBtn.click();
+        });
+
+        const popover = document.body.querySelector('[data-testid="date-picker-popover"]') as HTMLDivElement;
+        const tomorrowBtn = popover.querySelector('button[data-testid="date-picker-tomorrow"]') as HTMLButtonElement;
+        expect(tomorrowBtn).not.toBeNull();
+
+        await act(async () => {
+          tomorrowBtn.click();
+        });
+
+        expect(handleChange).toHaveBeenCalledWith(expected);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('clears date via calendar popover clear button', async () => {
     const handleChange = vi.fn();
 

@@ -123,6 +123,7 @@ class JiraIssue(BaseModel):
     rank: str | None = None
     created_at: str | None = None
     updated_at: str
+    resolved_at: str | None = None
     issue_links: list[JiraIssueLink] = []
 
     def is_done(self) -> bool:

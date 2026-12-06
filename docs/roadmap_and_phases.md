@@ -802,3 +802,24 @@ This document details the architectural phases, delivered features, and evolutio
   - Domain unit tests in [`backend/tests/test_recurrence.py`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/backend/tests/test_recurrence.py) (26 tests) and integration tests in [`backend/tests/test_recurrence_integration.py`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/backend/tests/test_recurrence_integration.py) (12 tests covering UI HTTP, MCP, priority preservation across all levels, webhook exclusion, `JiraCloudClient` mock HTTP payload & ranking, and failure resilience).
   - Full local CI verification (`./scripts/run_ci_locally.py --skip-android`) and all 23 Playwright E2E tests passing cleanly.
 
+---
+
+### Phase 25: Online Task Completion Statistics by Week, Month & Person (HOME-15718)
+
+- **Overview**:
+  Added an online-only Task Statistics view allowing household/team members to review completed task counts by ISO week or calendar month and by person, with dedicated highlighting and frequency counts for recurring tasks (`recreate_after`).
+- **Key Enhancements**:
+  - **Domain & Aggregation Logic**:
+    - Added Pydantic v2 models (`TaskStatsResponse`, `AssigneeStats`, `TaskCountItem`, `TaskAssigneeCount`) and pure period/aggregation logic (`compute_period_range`, `aggregate_task_stats`) in [`backend/src/jira_dashboard/domain/stats.py`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/backend/src/jira_dashboard/domain/stats.py).
+    - Added `resolved_at` (`resolutiondate`) parsing on `JiraIssue` and `JiraCloudClient`.
+  - **Online-Only Jira Querying & API**:
+    - Added `get_completed_issues` to `JiraClientProtocol`, `JiraCloudClient` (paginated `/rest/api/3/search/jql` with `/rest/api/3/search` fallback and `customfield_10027` / `resolutiondate` retrieval), and `FakeJiraClient` (seeded historical recurring and one-off completions).
+    - Added authenticated `GET /api/stats` endpoint (`period=week|month`, `date=YYYY-MM-DD`, `assignee_id`) returning period metadata, total/recurring/one-off summary KPIs, per-person breakdown, grouped task completion counts, and full available assignee list without offline SQLite caching.
+  - **Accessible Responsive Statistics UI**:
+    - Integrated the touch-friendly (`44x44px`) **Stats** navigation tab (`/stats`) directly inside the unified **People / Backlog / Stats** view switcher box in [`Header.tsx`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/components/Header.tsx) with mutually exclusive active state and Home Assistant Ingress base-path support via [`navigation.ts`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/utils/navigation.ts).
+    - Built [`StatsView.tsx`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/components/StatsView.tsx) featuring Week/Month switcher, instant local period-label computation (`statsUtils.ts`) with Previous/Current/Next navigation bounded to the current week/month (Next disabled in present/future), stale-response protection, All People / per-person / Unassigned selector, All tasks vs Recurring only filter, KPI cards, interactive per-person comparison bars, ranked grouped task completion counts (`12×`), and explicit online-only offline/error recovery with Retry.
+- **Testing & Verification**:
+  - Backend unit & API tests in [`backend/tests/test_task_stats.py`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/backend/tests/test_task_stats.py) and [`backend/tests/test_jira_cloud_client.py`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/backend/tests/test_jira_cloud_client.py).
+  - Frontend unit & component tests in [`frontend/src/components/StatsView.test.tsx`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/components/StatsView.test.tsx), [`frontend/src/utils/statsUtils.test.ts`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/utils/statsUtils.test.ts), [`frontend/src/components/Header.test.tsx`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/components/Header.test.tsx), and [`frontend/src/utils/navigation.test.ts`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/utils/navigation.test.ts).
+  - Verified with `./scripts/run_ci_locally.py --e2e` across the full combined codebase.
+

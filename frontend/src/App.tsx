@@ -10,6 +10,7 @@ import { InstallHelpModal } from './components/InstallHelpModal.tsx';
 import { LoginView } from './components/LoginView.tsx';
 import { MobileInstallBanner } from './components/MobileInstallBanner.tsx';
 import { SettingsView } from './components/SettingsView.tsx';
+import { StatsView } from './components/StatsView.tsx';
 import { PeopleBoard } from './components/PeopleBoard.tsx';
 import { UndoSnackbar } from './components/UndoSnackbar.tsx';
 import { useBoardStore } from './store/boardStore.ts';
@@ -28,6 +29,7 @@ export default function App() {
     errorMessage,
     currentView,
     isSettingsOpen,
+    isStatsOpen,
     isLoading,
     boardName,
     issues,
@@ -163,7 +165,7 @@ export default function App() {
     return <LoginView />;
   }
 
-  if (isLoading && issues.length === 0 && !routeTaskKey) {
+  if (isLoading && issues.length === 0 && !routeTaskKey && !isStatsOpen) {
     return (
       <div
         className="flex flex-col items-center justify-center min-h-screen bg-[var(--jira-canvas)] text-[var(--jira-text-primary)]"
@@ -188,7 +190,7 @@ export default function App() {
     );
   }
 
-  if (errorMessage && !boardName && issues.length === 0 && !routeTaskKey) {
+  if (errorMessage && !boardName && issues.length === 0 && !routeTaskKey && !isStatsOpen) {
     return (
       <div className="flex flex-col items-center justify-center min-h-screen bg-[var(--jira-canvas)] text-[var(--jira-text-primary)] p-6">
         <div className="flex flex-col items-center gap-4 text-center max-w-md">
@@ -230,11 +232,13 @@ export default function App() {
         </div>
       )}
 
-      {/* Quick Filters & Search */}
-      <FilterBar />
+      {/* Quick Filters & Search (hidden on online-only Statistics view) */}
+      {!isStatsOpen && <FilterBar />}
 
-      {/* Main View: People Board or Dedicated Backlog List View */}
-      {currentView === 'people' ? (
+      {/* Main View: Statistics, People Board, or Dedicated Backlog List View */}
+      {isStatsOpen ? (
+        <StatsView />
+      ) : currentView === 'people' ? (
         <PeopleBoard />
       ) : (
         <BacklogView />

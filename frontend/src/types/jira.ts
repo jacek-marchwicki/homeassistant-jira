@@ -172,5 +172,48 @@ export interface BoardResponse {
   gemini_stats?: GeminiUsageStats | null;
 }
 
+export type StatsPeriod = 'week' | 'month';
+
+export interface AssigneeStats {
+  account_id?: string | null;
+  display_name: string;
+  avatar_url?: string | null;
+  total_completed: number;
+  recurring_completed: number;
+  one_off_completed: number;
+}
+
+export interface TaskAssigneeCount {
+  account_id?: string | null;
+  display_name: string;
+  avatar_url?: string | null;
+  count: number;
+}
+
+export interface TaskCountItem {
+  summary: string;
+  count: number;
+  is_recurring: boolean;
+  recreate_after?: string | null;
+  assignees: TaskAssigneeCount[];
+  last_completed_at?: string | null;
+  sample_issue_key?: string | null;
+  sample_issue_url?: string | null;
+}
+
+export interface TaskStatsResponse {
+  period: StatsPeriod;
+  start_date: string;
+  end_date: string;
+  label: string;
+  assignee_id?: string | null;
+  total_completed: number;
+  recurring_completed: number;
+  one_off_completed: number;
+  by_assignee: AssigneeStats[];
+  task_counts: TaskCountItem[];
+  available_assignees: JiraUser[];
+}
+
 
 

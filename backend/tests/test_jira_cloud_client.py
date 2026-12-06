@@ -1420,3 +1420,153 @@ def test_delete_issue_error_handling() -> None:
         await client.close()
 
     asyncio.run(_test())
+
+
+def test_get_completed_issues_jql_pagination_and_fields() -> None:
+    """Verify get_completed_issues queries /rest/api/3/search/jql with nextPageToken pagination."""
+
+    async def _test() -> None:
+        requests_seen: list[dict[str, str]] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            assert request.url.path == "/rest/api/3/search/jql"
+            params = dict(request.url.params)
+            requests_seen.append(params)
+            assert "project = 'HOME'" in params["jql"]
+            assert "statusCategory = Done" in params["jql"]
+            assert "customfield_10027" in params["fields"]
+            assert "resolutiondate" in params["fields"]
+
+            if "nextPageToken" not in params:
+                return httpx.Response(
+                    200,
+                    json={
+                        "issues": [
+                            {
+                                "id": "1",
+                                "key": "HOME-101",
+                                "fields": {
+                                    "summary": "Empty dishwasher",
+                                    "issuetype": {"name": "Task"},
+                                    "priority": {"name": "Medium"},
+                                    "status": {
+                                        "id": "4",
+                                        "name": "Done",
+                                        "statusCategory": {"key": "done"},
+                                    },
+                                    "assignee": {
+                                        "accountId": "acc-1",
+                                        "displayName": "Jacek M",
+                                        "avatarUrls": {"48x48": "https://avatar/1"},
+                                    },
+                                    "customfield_10027": "1d",
+                                    "resolutiondate": "2026-12-05T18:30:00.000+0100",
+                                    "updated": "2026-12-05T18:30:00.000+0100",
+                                },
+                            }
+                        ],
+                        "nextPageToken": "page-2-tok",
+                        "isLast": False,
+                    },
+                )
+
+            assert params["nextPageToken"] == "page-2-tok"
+            return httpx.Response(
+                200,
+                json={
+                    "issues": [
+                        {
+                            "id": "2",
+                            "key": "HOME-102",
+                            "fields": {
+                                "summary": "Fix lamp",
+                                "issuetype": {"name": "Task"},
+                                "priority": {"name": "Low"},
+                                "status": {
+                                    "id": "4",
+                                    "name": "Done",
+                                    "statusCategory": {"key": "done"},
+                                },
+                                "assignee": None,
+                                "updated": "2026-12-06T10:00:00Z",
+                            },
+                        }
+                    ],
+                    "isLast": True,
+                },
+            )
+
+        client = create_mock_client(handler)
+        issues = await client.get_completed_issues("HOME", "2026-12-01", "2026-12-31")
+        assert len(requests_seen) == 2
+        assert len(issues) == 2
+        assert issues[0].key == "HOME-101"
+        assert issues[0].recreate_after == "1d"
+        assert issues[0].resolved_at == "2026-12-05T18:30:00.000+0100"
+        assert issues[0].assignee is not None
+        assert issues[0].assignee.account_id == "acc-1"
+        assert issues[1].key == "HOME-102"
+        assert issues[1].recreate_after is None
+        assert issues[1].resolved_at is None
+        await client.close()
+
+    asyncio.run(_test())
+
+
+def test_get_completed_issues_falls_back_to_classic_search_on_404() -> None:
+    """Verify get_completed_issues falls back to /rest/api/3/search if /search/jql returns 404."""
+
+    async def _test() -> None:
+        paths: list[str] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            paths.append(request.url.path)
+            if request.url.path == "/rest/api/3/search/jql":
+                return httpx.Response(404)
+            return httpx.Response(
+                200,
+                json={
+                    "issues": [
+                        {
+                            "id": "10",
+                            "key": "HOME-10",
+                            "fields": {
+                                "summary": "Water plants",
+                                "status": {
+                                    "id": "4",
+                                    "name": "Done",
+                                    "statusCategory": {"key": "done"},
+                                },
+                                "customfield_10027": "1w",
+                                "updated": "2026-12-10T10:00:00Z",
+                            },
+                        }
+                    ],
+                    "total": 1,
+                },
+            )
+
+        client = create_mock_client(handler)
+        issues = await client.get_completed_issues("HOME", "2026-12-01", "2026-12-31")
+        assert paths == ["/rest/api/3/search/jql", "/rest/api/3/search"]
+        assert len(issues) == 1
+        assert issues[0].recreate_after == "1w"
+        await client.close()
+
+    asyncio.run(_test())
+
+
+def test_get_completed_issues_network_error_raises_503() -> None:
+    """Verify network failures raise JiraAPIError with status 503."""
+
+    async def _test() -> None:
+        def handler(request: httpx.Request) -> httpx.Response:
+            raise httpx.ConnectError("Connection refused")
+
+        client = create_mock_client(handler)
+        with pytest.raises(JiraAPIError) as exc_info:
+            await client.get_completed_issues("HOME", "2026-12-01", "2026-12-31")
+        assert exc_info.value.status_code == 503
+        await client.close()
+
+    asyncio.run(_test())

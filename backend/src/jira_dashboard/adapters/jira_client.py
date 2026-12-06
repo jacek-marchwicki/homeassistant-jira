@@ -8,7 +8,7 @@ and local simulation.
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Protocol
 
 from jira_dashboard.domain import (
@@ -23,6 +23,7 @@ from jira_dashboard.domain import (
     Priority,
     StatusCategory,
     compute_top_rank_and_before_key,
+    get_issue_completion_date,
     issue_sort_key,
 )
 
@@ -364,6 +365,15 @@ class JiraClientProtocol(Protocol):
         """Fetch assignable Jira users for a project or board."""
         ...
 
+    async def get_completed_issues(
+        self,
+        board_id: str,
+        start_date: str,
+        end_date: str,
+    ) -> list[JiraIssue]:
+        """Fetch completed (Done) issues within an inclusive YYYY-MM-DD date range."""
+        ...
+
 
 class JiraAPIError(Exception):
     """Exception raised when Jira operations fail."""
@@ -371,6 +381,71 @@ class JiraAPIError(Exception):
     def __init__(self, message: str, status_code: int = 500) -> None:
         super().__init__(message)
         self.status_code = status_code
+
+
+def _build_fake_historical_completed_issues(today: date | None = None) -> list[JiraIssue]:
+    """Generate realistic completed recurring and one-off issues relative to today for fake mode."""
+    ref = today or datetime.now(timezone.utc).date()
+    jacek = JiraUser(account_id="usr-1", display_name="Jacek Marchwicki", avatar_url=None)
+    alex = JiraUser(account_id="usr-2", display_name="Alex Lead", avatar_url=None)
+    done_status = STATUS_MAP[StatusCategory.DONE]
+
+    entries: list[tuple[int, str, JiraUser | None, str | None]] = [
+        # Daily recurring: Empty dishwasher
+        (0, "Empty dishwasher", jacek, "1d"),
+        (1, "Empty dishwasher", alex, "1d"),
+        (2, "Empty dishwasher", jacek, "1d"),
+        (3, "Empty dishwasher", jacek, "1d"),
+        (5, "Empty dishwasher", alex, "1d"),
+        (8, "Empty dishwasher", jacek, "1d"),
+        (12, "Empty dishwasher", alex, "1d"),
+        (16, "Empty dishwasher", jacek, "1d"),
+        (20, "Empty dishwasher", alex, "1d"),
+        (35, "Empty dishwasher", jacek, "1d"),
+        # 2-day recurring: Take out trash
+        (0, "Take out trash", alex, "2d"),
+        (3, "Take out trash", jacek, "2d"),
+        (7, "Take out trash", alex, "2d"),
+        (14, "Take out trash", jacek, "2d"),
+        (33, "Take out trash", alex, "2d"),
+        # Weekly recurring: Water plants
+        (1, "Water plants", alex, "1w"),
+        (8, "Water plants", alex, "1w"),
+        (15, "Water plants", alex, "1w"),
+        (36, "Water plants", alex, "1w"),
+        # Weekly recurring: Vacuum living room
+        (2, "Vacuum living room", jacek, "1w"),
+        (9, "Vacuum living room", jacek, "1w"),
+        (37, "Vacuum living room", jacek, "1w"),
+        # One-off tasks
+        (0, "Replace kitchen water filter", jacek, None),
+        (4, "Fix hallway light switch", alex, None),
+        (2, "Order coffee beans", None, None),
+        (34, "Organize garage shelves", jacek, None),
+    ]
+
+    result: list[JiraIssue] = []
+    for idx, (days_ago, summary, assignee, recreate_after) in enumerate(entries, start=1001):
+        comp_day = ref - timedelta(days=days_ago)
+        ts = f"{comp_day.isoformat()}T12:00:00Z"
+        key = f"HIST-{idx}"
+        result.append(
+            JiraIssue(
+                id=str(idx),
+                key=key,
+                summary=summary,
+                url=f"https://jira.example.com/browse/{key}",
+                issue_type=IssueType.TASK,
+                priority=Priority.MEDIUM,
+                status=done_status,
+                assignee=assignee,
+                recreate_after=recreate_after,
+                created_at=ts,
+                updated_at=ts,
+                resolved_at=ts,
+            )
+        )
+    return result
 
 
 class FakeJiraClient:
@@ -395,6 +470,11 @@ class FakeJiraClient:
             self._issues["PROJ-72"] = self._issues["PROJ-72"].model_copy(
                 update={"updated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
             )
+        self._historical_completed: list[JiraIssue] = (
+            _build_fake_historical_completed_issues()
+            if (initial_issues is None and os.environ.get("JIRA_USE_FAKE") == "1")
+            else []
+        )
         self._comments: dict[str, list[JiraComment]] = (
             {k: [c.model_copy(deep=True) for c in v] for k, v in DEFAULT_SEED_COMMENTS.items()}
             if os.environ.get("JIRA_USE_FAKE") == "1"
@@ -420,6 +500,11 @@ class FakeJiraClient:
             self._issues["PROJ-72"] = self._issues["PROJ-72"].model_copy(
                 update={"updated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
             )
+        self._historical_completed = (
+            _build_fake_historical_completed_issues()
+            if os.environ.get("JIRA_USE_FAKE") == "1"
+            else []
+        )
         self._comments = (
             {k: [c.model_copy(deep=True) for c in v] for k, v in DEFAULT_SEED_COMMENTS.items()}
             if os.environ.get("JIRA_USE_FAKE") == "1"
@@ -455,6 +540,34 @@ class FakeJiraClient:
         if self.simulate_board_failure:
             raise JiraAPIError(self.failure_message, status_code=self.failure_status_code)
         return list(self._issues.values())
+
+    async def get_completed_issues(
+        self,
+        board_id: str,
+        start_date: str,
+        end_date: str,
+    ) -> list[JiraIssue]:
+        """Return completed (Done) issues within an inclusive YYYY-MM-DD date range."""
+        if self.simulate_board_failure or self.simulate_failure:
+            raise JiraAPIError(self.failure_message, status_code=self.failure_status_code)
+
+        start = date.fromisoformat(start_date)
+        end = date.fromisoformat(end_date)
+
+        combined: dict[str, JiraIssue] = {}
+        for issue in self._historical_completed:
+            if issue.is_done():
+                combined[issue.key] = issue
+        for issue in self._issues.values():
+            if issue.is_done():
+                combined[issue.key] = issue
+
+        matched: list[JiraIssue] = []
+        for issue in combined.values():
+            comp_date = get_issue_completion_date(issue)
+            if comp_date is not None and start <= comp_date <= end:
+                matched.append(issue)
+        return matched
 
     async def get_board_columns(self, board_id: str) -> list[BoardColumn]:
         """Return default workflow columns."""

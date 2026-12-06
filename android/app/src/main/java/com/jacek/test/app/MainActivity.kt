@@ -46,7 +46,8 @@ class MainActivity : ComponentActivity() {
     private var injectStatusBarPadding by mutableStateOf(true)
     private var restrictUrls by mutableStateOf(false)
     private var allowedDomains by mutableStateOf<Set<String>>(emptySet())
-    private var keepScreenOn by mutableStateOf(false)
+    private var keepScreenOn by mutableStateOf(KioskPreferences.DEFAULT_KEEP_SCREEN_ON)
+    private var keepScreenOnWhenUnplugged by mutableStateOf(KioskPreferences.DEFAULT_KEEP_SCREEN_ON_WHEN_UNPLUGGED)
     private var showFloatingExit by mutableStateOf(true)
     private var currentThemeMode by mutableStateOf(ThemeMode.SYSTEM)
 
@@ -97,6 +98,7 @@ class MainActivity : ComponentActivity() {
                                 hasNotificationPermission = hasNotificationPermission,
                                 isServiceRunning = isServiceRunning,
                                 keepScreenOn = keepScreenOn,
+                                keepScreenOnWhenUnplugged = keepScreenOnWhenUnplugged,
                                 showFloatingExit = showFloatingExit,
                                 onSaveUrl = { newUrl ->
                                     preferences.kioskUrl = newUrl
@@ -147,6 +149,10 @@ class MainActivity : ComponentActivity() {
                                 onToggleKeepScreenOn = { enabled ->
                                     preferences.keepScreenOn = enabled
                                     keepScreenOn = enabled
+                                },
+                                onToggleKeepScreenOnWhenUnplugged = { enabled ->
+                                    preferences.keepScreenOnWhenUnplugged = enabled
+                                    keepScreenOnWhenUnplugged = enabled
                                 },
                                 onToggleShowFloatingExit = { enabled ->
                                     preferences.showFloatingExit = enabled
@@ -199,6 +205,7 @@ class MainActivity : ComponentActivity() {
         restrictUrls = preferences.restrictUrls
         allowedDomains = preferences.allowedDomains
         keepScreenOn = preferences.keepScreenOn
+        keepScreenOnWhenUnplugged = preferences.keepScreenOnWhenUnplugged
         showFloatingExit = preferences.showFloatingExit
         currentThemeMode = preferences.themeMode
         isServiceRunning = preferences.isServiceEnabled

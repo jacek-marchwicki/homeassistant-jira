@@ -27,4 +27,11 @@
     <string name="error_retrying">Retrying…</string>
     <string name="error_auto_retry_countdown">Auto-refreshing in %1$d s</string>
     <string name="error_url_label">URL: %1$s</string>
+
+    <!-- Keep Screen On / Wake Screen Lock Settings -->
+    <string name="setting_keep_screen_on_title">Keep Screen On (Wake Screen Lock)</string>
+    <string name="setting_keep_screen_on_desc">Prevents the kiosk screen from sleeping while active</string>
+    <string name="setting_keep_screen_on_unplugged_title">Keep Awake When Unplugged</string>
+    <string name="setting_keep_screen_on_unplugged_desc_on">Wake screen lock stays active even when the charger is disconnected</string>
+    <string name="setting_keep_screen_on_unplugged_desc_off">Wake screen lock stays active only while connected to a charger</string>
 </resources>

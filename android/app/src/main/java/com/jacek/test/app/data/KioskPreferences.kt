@@ -2,12 +2,16 @@ package com.jacek.test.app.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.jacek.test.app.power.KeepScreenOnPolicy
 import java.net.URI
 
-class KioskPreferences(context: Context) {
+class KioskPreferences internal constructor(
+    private val prefs: SharedPreferences
+) {
 
-    private val prefs: SharedPreferences =
+    constructor(context: Context) : this(
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    )
 
     var kioskUrl: String
         get() = prefs.getString(KEY_KIOSK_URL, DEFAULT_URL) ?: DEFAULT_URL
@@ -23,9 +27,18 @@ class KioskPreferences(context: Context) {
         }
 
     var keepScreenOn: Boolean
-        get() = prefs.getBoolean(KEY_KEEP_SCREEN_ON, true)
+        get() = prefs.getBoolean(KEY_KEEP_SCREEN_ON, DEFAULT_KEEP_SCREEN_ON)
         set(value) {
             prefs.edit().putBoolean(KEY_KEEP_SCREEN_ON, value).apply()
+        }
+
+    var keepScreenOnWhenUnplugged: Boolean
+        get() = prefs.getBoolean(
+            KEY_KEEP_SCREEN_ON_WHEN_UNPLUGGED,
+            DEFAULT_KEEP_SCREEN_ON_WHEN_UNPLUGGED
+        )
+        set(value) {
+            prefs.edit().putBoolean(KEY_KEEP_SCREEN_ON_WHEN_UNPLUGGED, value).apply()
         }
 
     var showFloatingExit: Boolean
@@ -74,11 +87,28 @@ class KioskPreferences(context: Context) {
         )
     }
 
+    fun shouldKeepScreenOn(isChargerConnected: Boolean): Boolean {
+        return KeepScreenOnPolicy.shouldKeepScreenOn(
+            keepScreenOn = keepScreenOn,
+            keepScreenOnWhenUnplugged = keepScreenOnWhenUnplugged,
+            isChargerConnected = isChargerConnected
+        )
+    }
+
+    fun shouldKeepScreenOn(pluggedFlags: Int): Boolean {
+        return KeepScreenOnPolicy.shouldKeepScreenOn(
+            keepScreenOn = keepScreenOn,
+            keepScreenOnWhenUnplugged = keepScreenOnWhenUnplugged,
+            pluggedFlags = pluggedFlags
+        )
+    }
+
     companion object {
         const val PREFS_NAME = "kiosk_preferences"
         const val KEY_KIOSK_URL = "kiosk_url"
         const val KEY_SERVICE_ENABLED = "service_enabled"
         const val KEY_KEEP_SCREEN_ON = "keep_screen_on"
+        const val KEY_KEEP_SCREEN_ON_WHEN_UNPLUGGED = "keep_screen_on_when_unplugged"
         const val KEY_SHOW_FLOATING_EXIT = "show_floating_exit"
         const val KEY_PAGE_ZOOM = "page_zoom"
         const val KEY_INJECT_STATUS_BAR_PADDING = "inject_status_bar_padding"
@@ -87,6 +117,8 @@ class KioskPreferences(context: Context) {
         const val KEY_THEME_MODE = "theme_mode"
 
         const val DEFAULT_URL = "https://www.google.com"
+        const val DEFAULT_KEEP_SCREEN_ON = true
+        const val DEFAULT_KEEP_SCREEN_ON_WHEN_UNPLUGGED = false
         const val DEFAULT_PAGE_ZOOM = 100
         const val MIN_ZOOM = 50
         const val MAX_ZOOM = 250

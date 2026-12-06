@@ -25,4 +25,11 @@
     <string name="error_retrying">Odświeżanie…</string>
     <string name="error_auto_retry_countdown">Automatyczne odświeżenie za %1$d s</string>
     <string name="error_url_label">Adres: %1$s</string>
+
+    <!-- Keep Screen On / Wake Screen Lock Settings (Polish) -->
+    <string name="setting_keep_screen_on_title">Utrzymuj włączony ekran (Wake screen lock)</string>
+    <string name="setting_keep_screen_on_desc">Zapobiega wygaszaniu ekranu w trybie kiosku</string>
+    <string name="setting_keep_screen_on_unplugged_title">Wake screen lock przy odłączonej ładowarce</string>
+    <string name="setting_keep_screen_on_unplugged_desc_on">Ekran pozostaje włączony również po odłączeniu ładowarki</string>
+    <string name="setting_keep_screen_on_unplugged_desc_off">Ekran pozostaje włączony tylko przy podłączonej ładowarce</string>
 </resources>

@@ -710,7 +710,24 @@ This document details the architectural phases, delivered features, and evolutio
     - `test_post_issue_triggers_eager_background_generation` verifies that `POST /api/issues` triggers eager background generation and saves to cache.
   - Frontend unit tests in `frontend/src/utils/useTaskBackground.test.tsx` and `frontend/src/store/boardStore.test.ts`.
   - 100% green local CI verification via `./scripts/run_ci_locally.py`.
-  - 100% green local CI verification via `./scripts/run_ci_locally.py`.
+
+---
+
+### Phase 20: Android Wake Screen Lock When Unplugged Setting (HOME-15659)
+
+- **Overview**:
+  Added a dedicated Android companion app setting controlling whether the kiosk "Wake screen lock" (`FLAG_KEEP_SCREEN_ON`) remains active when the device is disconnected from external power, preventing unnecessary battery drain while preserving always-on wallboard behavior when charging.
+- **Key Enhancements**:
+  - **Pure Power-Aware Policy**:
+    - Added [`KeepScreenOnPolicy`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/android/app/src/main/java/com/jacek/test/app/power/KeepScreenOnPolicy.kt) evaluating `FLAG_KEEP_SCREEN_ON` from master `keepScreenOn`, `keepScreenOnWhenUnplugged`, and `BatteryManager.EXTRA_PLUGGED` flags (AC, USB, Wireless, Dock, or unplugged).
+  - **Persisted Preference & Localized Settings UI**:
+    - Added `keepScreenOnWhenUnplugged` (`key: keep_screen_on_when_unplugged`, default `false`) to [`KioskPreferences.kt`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/android/app/src/main/java/com/jacek/test/app/data/KioskPreferences.kt).
+    - Added an accessible, touch-friendly (`48dp+` row target, `Role.Switch` semantics) toggle switch in [`MainConfigScreen.kt`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/android/app/src/main/java/com/jacek/test/app/ui/MainConfigScreen.kt) wired through [`MainActivity.kt`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/android/app/src/main/java/com/jacek/test/app/MainActivity.kt), with English ([`strings.xml`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/android/app/src/main/res/values/strings.xml)) and Polish ([`values-pl/strings.xml`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/android/app/src/main/res/values-pl/strings.xml)) translations.
+  - **Dynamic Runtime Charger Monitoring**:
+    - Updated [`KioskActivity.kt`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/android/app/src/main/java/com/jacek/test/app/ui/KioskActivity.kt) to read sticky `ACTION_BATTERY_CHANGED` state and dynamically observe `ACTION_POWER_CONNECTED`, `ACTION_POWER_DISCONNECTED`, and `ACTION_BATTERY_CHANGED` broadcasts, immediately applying or clearing `FLAG_KEEP_SCREEN_ON` when the charger is plugged in or unplugged.
+- **Testing & Verification**:
+  - Added [`KeepScreenOnPolicyTest.kt`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/android/app/src/test/java/com/jacek/test/app/power/KeepScreenOnPolicyTest.kt) (6 tests) and expanded [`KioskPreferencesTest.kt`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/android/app/src/test/java/com/jacek/test/app/data/KioskPreferencesTest.kt) (+4 tests covering defaults, persistence, and policy delegation).
+  - Verified with `./gradlew test`, `./gradlew assembleDebug`, and `./scripts/run_ci_locally.py --android`.
 
 
 

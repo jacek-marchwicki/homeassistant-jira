@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.14.0
+
+- Added full multi-language support (English and Polish) across the Web Dashboard and Android Kiosk Companion app, defaulting to device system language
+- Added per-device Language selector (System default / English / Polski) in Web Settings with instant offline switching and localized celebration UI, mascots, dates, and Polish pluralization
+- Added Android OS per-app language preferences (Android 13+ system App languages picker with Android 8-12 in-app fallback) and automatic locale propagation into the Kiosk WebView
+
 ## 0.13.0
 
 - Added 12 animated cartoon mascots for completed daily task boards (animated with tap-to-hop sparkle for children; static for parents) (HOME-15784)

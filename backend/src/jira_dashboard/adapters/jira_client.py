@@ -338,6 +338,20 @@ class JiraClientProtocol(Protocol):
         """Rank an issue relative to other issues or set its rank value."""
         ...
 
+    async def link_issues(
+        self,
+        inward_issue_key: str,
+        outward_issue_key: str,
+        link_type: str = "Cloners",
+    ) -> None:
+        """Create a bidirectional issue link between two Jira issues.
+
+        Follows Jira Cloud REST API v3 ``POST /rest/api/3/issueLink`` semantics:
+        ``inwardIssue`` performs the outward verb (e.g. ``clones``) on
+        ``outwardIssue`` (which receives the inward verb, e.g. ``is cloned by``).
+        """
+        ...
+
     async def process_webhook(self, payload: dict[str, Any]) -> JiraIssue | None:
         """Parse and apply an incoming Jira webhook payload."""
         ...
@@ -746,24 +760,112 @@ class FakeJiraClient:
         new_start_date = start_date if start_date is not None else issue.start_date
         new_recreate_after = recreate_after if recreate_after is not None else issue.recreate_after
 
-        updated_issue = JiraIssue(
-            id=issue.id,
-            key=issue.key,
-            summary=new_summary,
-            description=new_description,
-            issue_type=new_type,
-            priority=new_priority,
-            status=new_status,
-            assignee=new_assignee,
-            story_points=new_story_points,
-            due_date=new_due_date,
-            start_date=new_start_date,
-            recreate_after=new_recreate_after,
-            updated_at=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        updated_issue = issue.model_copy(
+            update={
+                "summary": new_summary,
+                "description": new_description,
+                "issue_type": new_type,
+                "priority": new_priority,
+                "status": new_status,
+                "assignee": new_assignee,
+                "story_points": new_story_points,
+                "due_date": new_due_date,
+                "start_date": new_start_date,
+                "recreate_after": new_recreate_after,
+                "updated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            }
         )
         self._issues[issue_key] = updated_issue
         self._trigger_webhook_safely("jira:issue_updated", updated_issue)
         return updated_issue
+
+    async def link_issues(
+        self,
+        inward_issue_key: str,
+        outward_issue_key: str,
+        link_type: str = "Cloners",
+    ) -> None:
+        """Create a bidirectional issue link between two in-memory issues.
+
+        Follows Jira Cloud REST API v3 ``POST /rest/api/3/issueLink`` semantics:
+        ``inward_issue_key`` (e.g. newly cloned task) receives an ``outward`` link
+        (``clones``) pointing to ``outward_issue_key`` (original task), and
+        ``outward_issue_key`` receives an ``inward`` link (``is cloned by``)
+        pointing to ``inward_issue_key``.
+        """
+        if self.simulate_failure:
+            raise JiraAPIError(self.failure_message, status_code=self.failure_status_code)
+
+        inward_issue = self._issues.get(inward_issue_key)
+        if inward_issue is None:
+            raise JiraAPIError(f"Issue {inward_issue_key} not found", status_code=404)
+        outward_issue = self._issues.get(outward_issue_key)
+        if outward_issue is None:
+            raise JiraAPIError(f"Issue {outward_issue_key} not found", status_code=404)
+
+        lowered_type = (link_type or "Cloners").strip().lower()
+        if "clon" in lowered_type:
+            outward_rel = "clones"
+            inward_rel = "is cloned by"
+        elif "block" in lowered_type:
+            outward_rel = "blocks"
+            inward_rel = "is blocked by"
+        else:
+            outward_rel = "relates to"
+            inward_rel = "relates to"
+
+        outward_link = JiraIssueLink(
+            id=f"link-{inward_issue.key}-{outward_issue.key}",
+            relationship=outward_rel,
+            direction="outward",
+            issue=JiraLinkedIssue(
+                id=outward_issue.id,
+                key=outward_issue.key,
+                summary=outward_issue.summary,
+                status=outward_issue.status,
+                priority=outward_issue.priority,
+                issue_type=outward_issue.issue_type,
+                url=outward_issue.url,
+            ),
+        )
+        inward_link = JiraIssueLink(
+            id=f"link-{outward_issue.key}-{inward_issue.key}",
+            relationship=inward_rel,
+            direction="inward",
+            issue=JiraLinkedIssue(
+                id=inward_issue.id,
+                key=inward_issue.key,
+                summary=inward_issue.summary,
+                status=inward_issue.status,
+                priority=inward_issue.priority,
+                issue_type=inward_issue.issue_type,
+                url=inward_issue.url,
+            ),
+        )
+
+        inward_links = list(inward_issue.issue_links)
+        if not any(
+            lnk.issue.key == outward_issue.key
+            and lnk.direction == "outward"
+            and lnk.relationship.lower() == outward_rel.lower()
+            for lnk in inward_links
+        ):
+            inward_links.append(outward_link)
+            self._issues[inward_issue_key] = inward_issue.model_copy(
+                update={"issue_links": inward_links}
+            )
+
+        outward_links = list(outward_issue.issue_links)
+        if not any(
+            lnk.issue.key == inward_issue.key
+            and lnk.direction == "inward"
+            and lnk.relationship.lower() == inward_rel.lower()
+            for lnk in outward_links
+        ):
+            outward_links.append(inward_link)
+            self._issues[outward_issue_key] = outward_issue.model_copy(
+                update={"issue_links": outward_links}
+            )
 
     async def create_issue(
         self,

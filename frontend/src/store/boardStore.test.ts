@@ -2191,4 +2191,89 @@ describe('URL navigation', () => {
       expect(useBoardStore.getState().pendingRolloverRefresh).toBe(false);
     });
   });
+
+  describe('WebSocket clone issue_links reconciliation', () => {
+    it('merges bidirectional clones / is cloned by links on issue_created and issue_updated WS events', () => {
+      const original: JiraIssue = {
+        id: '201',
+        key: 'HOME-201',
+        summary: 'Change water filter',
+        priority: 'low',
+        issue_type: 'task',
+        status: { id: '4', name: 'Done', category: 'done' },
+        recreate_after: '!1m',
+        rank: '0|i00005:',
+        issue_links: [],
+      };
+      useBoardStore.setState({ issues: [original], editingIssue: original });
+
+      const cloned: JiraIssue = {
+        id: '202',
+        key: 'HOME-202',
+        summary: 'Change water filter',
+        priority: 'low',
+        issue_type: 'task',
+        status: { id: '1', name: 'Ready', category: 'todo' },
+        recreate_after: '!1m',
+        rank: '0|i00004:',
+        issue_links: [
+          {
+            id: 'link-HOME-202-HOME-201',
+            relationship: 'clones',
+            direction: 'outward',
+            issue: {
+              id: '201',
+              key: 'HOME-201',
+              summary: 'Change water filter',
+              status: { id: '4', name: 'Done', category: 'done' },
+              priority: 'low',
+              issue_type: 'task',
+            },
+          },
+        ],
+      };
+
+      // 1. Receive issue_created for cloned task
+      useBoardStore.getState().handleWsMessage({
+        event: 'issue_created',
+        issue_key: 'HOME-202',
+        issue: cloned,
+      });
+
+      // 2. Receive issue_updated for original source task with inward "is cloned by" link
+      const updatedOriginal: JiraIssue = {
+        ...original,
+        issue_links: [
+          {
+            id: 'link-HOME-201-HOME-202',
+            relationship: 'is cloned by',
+            direction: 'inward',
+            issue: {
+              id: '202',
+              key: 'HOME-202',
+              summary: 'Change water filter',
+              status: { id: '1', name: 'Ready', category: 'todo' },
+              priority: 'low',
+              issue_type: 'task',
+            },
+          },
+        ],
+      };
+      useBoardStore.getState().handleWsMessage({
+        event: 'issue_updated',
+        issue_key: 'HOME-201',
+        issue: updatedOriginal,
+      });
+
+      const state = useBoardStore.getState();
+      const storedClone = state.issues.find((i) => i.key === 'HOME-202');
+      const storedOrig = state.issues.find((i) => i.key === 'HOME-201');
+      expect(storedClone?.issue_links?.[0]?.relationship).toBe('clones');
+      expect(storedClone?.issue_links?.[0]?.issue.key).toBe('HOME-201');
+      expect(storedOrig?.issue_links?.[0]?.relationship).toBe('is cloned by');
+      expect(storedOrig?.issue_links?.[0]?.issue.key).toBe('HOME-202');
+      expect(state.editingIssue?.issue_links?.[0]?.relationship).toBe('is cloned by');
+      expect(state.editingIssue?.issue_links?.[0]?.issue.key).toBe('HOME-202');
+    });
+  });
 });

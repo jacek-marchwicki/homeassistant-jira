@@ -1401,6 +1401,73 @@ class JiraCloudClient(JiraClientProtocol):
                 created_issue = created_issue.model_copy(update={"rank": rank})
         return created_issue
 
+    async def link_issues(
+        self,
+        inward_issue_key: str,
+        outward_issue_key: str,
+        link_type: str = "Cloners",
+    ) -> None:
+        """Create a bidirectional issue link via Jira Cloud REST API v3.
+
+        Follows Jira Cloud ``POST /rest/api/3/issueLink`` semantics:
+        ``inwardIssue`` performs the outward verb (e.g. ``clones``) on
+        ``outwardIssue`` (which receives the inward verb, e.g. ``is cloned by``).
+
+        If Jira returns HTTP 400 or 404 for the default ``"Cloners"`` link type
+        (e.g. customized or localized link type names), queries
+        ``GET /rest/api/3/issueLinkType`` once to locate a clone link type and retries.
+        """
+        payload: dict[str, Any] = {
+            "type": {"name": link_type},
+            "inwardIssue": {"key": inward_issue_key},
+            "outwardIssue": {"key": outward_issue_key},
+        }
+        try:
+            res = await self._send_request("POST", "/rest/api/3/issueLink", json=payload)
+            if res.is_success:
+                return
+
+            if res.status_code in (400, 404) and link_type == "Cloners":
+                types_res = await self._send_request("GET", "/rest/api/3/issueLinkType")
+                if types_res.is_success:
+                    link_types = types_res.json().get("issueLinkTypes") or []
+                    candidate_name: str | None = None
+                    for lt in link_types:
+                        if not isinstance(lt, dict):
+                            continue
+                        lt_name = str(lt.get("name") or "")
+                        lt_outward = str(lt.get("outward") or "")
+                        lt_inward = str(lt.get("inward") or "")
+                        if (
+                            (
+                                "clon" in lt_name.lower()
+                                or "clon" in lt_outward.lower()
+                                or "clon" in lt_inward.lower()
+                            )
+                            and lt_name
+                            and lt_name != link_type
+                        ):
+                            candidate_name = lt_name
+                            break
+
+                    if candidate_name:
+                        retry_payload: dict[str, Any] = {
+                            "type": {"name": candidate_name},
+                            "inwardIssue": {"key": inward_issue_key},
+                            "outwardIssue": {"key": outward_issue_key},
+                        }
+                        retry_res = await self._send_request(
+                            "POST", "/rest/api/3/issueLink", json=retry_payload
+                        )
+                        self._handle_response_errors(retry_res)
+                        return
+
+            self._handle_response_errors(res)
+        except httpx.RequestError as exc:
+            raise JiraAPIError(
+                f"Failed to connect to Jira: {self._format_request_error(exc)}", status_code=503
+            ) from exc
+
     async def process_webhook(self, payload: dict[str, Any]) -> JiraIssue | None:
         """Parse incoming Jira Cloud webhook payload."""
         webhook_event = payload.get("webhookEvent")

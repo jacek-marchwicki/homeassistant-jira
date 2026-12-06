@@ -494,6 +494,27 @@ class MCPServerHandler:
             "end_date": issue.due_date,
             "recreate_after": issue.recreate_after,
             "rank": issue.rank,
+            "issue_links": [
+                {
+                    "id": link.id,
+                    "relationship": link.relationship,
+                    "direction": link.direction,
+                    "issue": {
+                        "key": link.issue.key,
+                        "summary": link.issue.summary,
+                        "status": (
+                            {
+                                "name": link.issue.status.name,
+                                "category": link.issue.status.category.value,
+                            }
+                            if link.issue.status
+                            else None
+                        ),
+                        "url": f"{host}/task/{link.issue.key}",
+                    },
+                }
+                for link in issue.issue_links
+            ],
         }
 
     async def get_known_users(self) -> list[dict[str, Any]]:
@@ -959,7 +980,8 @@ class MCPServerHandler:
                 on_issue_created=self.on_issue_created,
                 base_url=effective_base or "http://localhost:8000",
             )
-            result = self.format_issue(updated, effective_base)
+            latest_source = self.storage.get_issue(updated.key) or updated
+            result = self.format_issue(latest_source, effective_base)
             if recreated is not None:
                 result["recreated_task"] = self.format_issue(recreated, effective_base)
             return result
@@ -1064,7 +1086,8 @@ class MCPServerHandler:
                 on_issue_created=self.on_issue_created,
                 base_url=effective_base or "http://localhost:8000",
             )
-            result = self.format_issue(transitioned, effective_base)
+            latest_source = self.storage.get_issue(transitioned.key) or transitioned
+            result = self.format_issue(latest_source, effective_base)
             if recreated is not None:
                 result["recreated_task"] = self.format_issue(recreated, effective_base)
             return result

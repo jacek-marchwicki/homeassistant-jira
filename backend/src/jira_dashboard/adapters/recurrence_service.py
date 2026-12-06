@@ -17,6 +17,8 @@ from jira_dashboard.adapters.jira_client import JiraClientProtocol
 from jira_dashboard.adapters.storage_protocol import StorageProtocol
 from jira_dashboard.domain import (
     JiraIssue,
+    JiraIssueLink,
+    JiraLinkedIssue,
     StatusCategory,
     calculate_recurrence_dates,
     compute_top_rank_and_before_key,
@@ -24,6 +26,44 @@ from jira_dashboard.domain import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+def _to_linked_issue(issue: JiraIssue) -> JiraLinkedIssue:
+    """Build a minimal ``JiraLinkedIssue`` projection from a ``JiraIssue``."""
+    return JiraLinkedIssue(
+        id=issue.id,
+        key=issue.key,
+        summary=issue.summary,
+        status=issue.status,
+        priority=issue.priority,
+        issue_type=issue.issue_type,
+        url=issue.url,
+    )
+
+
+def _attach_issue_link(
+    issue: JiraIssue,
+    *,
+    target: JiraIssue,
+    relationship: str,
+    direction: str,
+) -> JiraIssue:
+    """Attach a deduplicated ``JiraIssueLink`` to an issue, preserving existing links."""
+    existing_links = list(issue.issue_links)
+    if any(
+        lnk.issue.key == target.key
+        and lnk.direction == direction
+        and lnk.relationship.lower() == relationship.lower()
+        for lnk in existing_links
+    ):
+        return issue
+    new_link = JiraIssueLink(
+        id=f"link-{issue.key}-{target.key}",
+        relationship=relationship,
+        direction=direction,
+        issue=_to_linked_issue(target),
+    )
+    return issue.model_copy(update={"issue_links": [*existing_links, new_link]})
 
 
 def _extract_project_key(issue_key: str) -> str | None:
@@ -161,7 +201,36 @@ async def clone_recurring_issue_if_needed(
             if not cloned.rank or cloned.rank > top_rank:
                 cloned = cloned.model_copy(update={"rank": top_rank})
 
+        updated_source: JiraIssue | None = None
+        try:
+            await jira_client.link_issues(
+                inward_issue_key=cloned.key,
+                outward_issue_key=source_issue.key,
+                link_type="Cloners",
+            )
+            cloned = _attach_issue_link(
+                cloned,
+                target=source_issue,
+                relationship="clones",
+                direction="outward",
+            )
+            updated_source = _attach_issue_link(
+                source_issue,
+                target=cloned,
+                relationship="is cloned by",
+                direction="inward",
+            )
+        except Exception as link_exc:
+            logger.warning(
+                "Failed to link recreated recurring task %s -> %s (Cloners): %s",
+                cloned.key,
+                source_issue.key,
+                link_exc,
+            )
+
         storage.upsert_issue(cloned)
+        if updated_source is not None:
+            storage.upsert_issue(updated_source)
 
         if on_issue_created is not None:
             cb_res = on_issue_created(cloned)
@@ -186,6 +255,25 @@ async def clone_recurring_issue_if_needed(
                 issue_dict["task_url"] = dashboard_url
                 event_payload["dashboard_url"] = dashboard_url
             await broadcast_func(event_payload)
+
+            if updated_source is not None:
+                source_dict = updated_source.model_dump(mode="json")
+                source_event: dict[str, Any] = {
+                    "event": "issue_updated",
+                    "issue_key": updated_source.key,
+                    "status_category": updated_source.status.category.value,
+                    "status_name": updated_source.status.name,
+                    "issue": source_dict,
+                }
+                if board_id:
+                    source_event["board_id"] = board_id
+                if base_url:
+                    host = base_url.rstrip("/")
+                    source_dashboard_url = f"{host}/task/{updated_source.key}"
+                    source_dict["dashboard_url"] = source_dashboard_url
+                    source_dict["task_url"] = source_dashboard_url
+                    source_event["dashboard_url"] = source_dashboard_url
+                await broadcast_func(source_event)
 
         logger.info(
             "Recreated recurring task %s -> %s (priority=%s, start=%s, due=%s, rank=%s)",

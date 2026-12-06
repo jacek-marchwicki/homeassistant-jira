@@ -307,3 +307,54 @@ def test_fake_jira_client_webhook_dispatch(monkeypatch: pytest.MonkeyPatch) -> N
         assert len(await client.get_webhooks()) == 0
 
     asyncio.run(_test())
+
+
+def test_fake_jira_client_link_issues_bidirectional_and_deduplicated(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify FakeJiraClient.link_issues creates bidirectional clone links without duplicates."""
+    monkeypatch.setenv("JIRA_USE_FAKE", "1")
+
+    async def _test() -> None:
+        client = FakeJiraClient()
+        cloned = await client.create_issue(summary="Cloned task", priority=Priority.LOW)
+
+        await client.link_issues(
+            inward_issue_key=cloned.key,
+            outward_issue_key="PROJ-101",
+            link_type="Cloners",
+        )
+        # Calling again must not duplicate links
+        await client.link_issues(
+            inward_issue_key=cloned.key,
+            outward_issue_key="PROJ-101",
+            link_type="Cloners",
+        )
+
+        refreshed_clone = await client.get_issue(cloned.key)
+        refreshed_orig = await client.get_issue("PROJ-101")
+        assert refreshed_clone is not None
+        assert refreshed_orig is not None
+
+        clone_links = [
+            lnk
+            for lnk in refreshed_clone.issue_links
+            if lnk.issue.key == "PROJ-101" and lnk.direction == "outward"
+        ]
+        assert len(clone_links) == 1
+        assert clone_links[0].relationship == "clones"
+        assert clone_links[0].issue.summary == refreshed_orig.summary
+
+        orig_links = [
+            lnk
+            for lnk in refreshed_orig.issue_links
+            if lnk.issue.key == cloned.key and lnk.direction == "inward"
+        ]
+        assert len(orig_links) == 1
+        assert orig_links[0].relationship == "is cloned by"
+        assert orig_links[0].issue.summary == "Cloned task"
+        # Pre-existing seed links on PROJ-101 must be preserved
+        assert any(lnk.issue.key == "PROJ-98" for lnk in refreshed_orig.issue_links)
+        assert any(lnk.issue.key == "PROJ-85" for lnk in refreshed_orig.issue_links)
+
+    asyncio.run(_test())

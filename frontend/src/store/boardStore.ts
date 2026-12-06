@@ -50,6 +50,7 @@ export const LOCAL_STORAGE_BOARD_CACHE_KEY = 'ha_jira_board_cache_v1';
 export const LOCAL_STORAGE_OUTBOX_KEY = 'ha_jira_offline_outbox_v1';
 export const LOCAL_STORAGE_CURRENT_VIEW_KEY = 'ha_jira_current_view';
 export const LOCAL_STORAGE_CURRENT_USER_KEY = 'ha_jira_current_user';
+export const LOCAL_STORAGE_CURRENT_USER_ACCOUNT_ID_KEY = 'ha_jira_current_user_account_id';
 export const LOCAL_STORAGE_ACCOUNT_TYPES_KEY = 'ha_jira_account_types';
 export const LOCAL_STORAGE_HIDE_IMAGES_KEY = 'ha_jira_hide_images';
 export const LOCAL_STORAGE_CELEBRATION_SOUND_KEY = 'ha_jira_celebration_sound_v1';
@@ -179,6 +180,96 @@ export function loadCachedUser(): string {
     // Ignore error
   }
   return 'Jacek Marchwicki';
+}
+
+export function loadCachedUserAccountId(): string | null {
+  if (typeof window === 'undefined' || !window.localStorage) return null;
+  try {
+    const saved = window.localStorage.getItem(LOCAL_STORAGE_CURRENT_USER_ACCOUNT_ID_KEY);
+    if (saved && saved.trim()) return saved.trim();
+  } catch {
+    // Ignore error
+  }
+  return null;
+}
+
+export function saveCachedUserAccountId(accountId: string | null): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    if (accountId && accountId.trim()) {
+      window.localStorage.setItem(LOCAL_STORAGE_CURRENT_USER_ACCOUNT_ID_KEY, accountId.trim());
+    } else {
+      window.localStorage.removeItem(LOCAL_STORAGE_CURRENT_USER_ACCOUNT_ID_KEY);
+    }
+  } catch {
+    // Ignore error
+  }
+}
+
+function getUserAccountId(user?: JiraUser | null): string | undefined {
+  const id = user?.accountId || user?.account_id;
+  return id && id.trim() ? id.trim() : undefined;
+}
+
+function getUserDisplayName(user?: JiraUser | null): string | undefined {
+  const name = user?.displayName || user?.display_name;
+  return name && name.trim() ? name.trim() : undefined;
+}
+
+function getUserAvatarUrl(user?: JiraUser | null): string | undefined {
+  const url = user?.avatarUrl || user?.avatar_url;
+  return url && url.trim() ? url.trim() : undefined;
+}
+
+function upsertUserInList(users: JiraUser[], assignee?: JiraUser | null): JiraUser[] {
+  if (!assignee) return users;
+  const accId = getUserAccountId(assignee);
+  const dispName = getUserDisplayName(assignee);
+  if (!accId && !dispName) return users;
+  const avatarUrl = getUserAvatarUrl(assignee);
+
+  const byIdIndex = accId ? users.findIndex((u) => getUserAccountId(u) === accId) : -1;
+  if (byIdIndex !== -1) {
+    const existing = users[byIdIndex];
+    const nextName = dispName || getUserDisplayName(existing);
+    const nextAvatar = avatarUrl || getUserAvatarUrl(existing);
+    if (
+      nextName === getUserDisplayName(existing) &&
+      nextAvatar === getUserAvatarUrl(existing)
+    ) {
+      return users;
+    }
+    const updated = [...users];
+    updated[byIdIndex] = {
+      ...existing,
+      accountId: accId,
+      account_id: accId,
+      displayName: nextName,
+      display_name: nextName,
+      avatarUrl: nextAvatar,
+      avatar_url: nextAvatar,
+    };
+    return updated;
+  }
+
+  const byNameIndex = dispName
+    ? users.findIndex((u) => getUserDisplayName(u)?.toLowerCase() === dispName.toLowerCase())
+    : -1;
+  if (byNameIndex !== -1) {
+    const existing = users[byNameIndex];
+    if (!accId && !avatarUrl) return users;
+    const updated = [...users];
+    updated[byNameIndex] = {
+      ...existing,
+      accountId: getUserAccountId(existing) || accId,
+      account_id: getUserAccountId(existing) || accId,
+      avatarUrl: getUserAvatarUrl(existing) || avatarUrl,
+      avatar_url: getUserAvatarUrl(existing) || avatarUrl,
+    };
+    return updated;
+  }
+
+  return [...users, assignee];
 }
 
 export function loadCachedAccountTypes(): AccountTypes {
@@ -353,6 +444,7 @@ export interface BoardStoreState {
   activeFilter: string;
   searchQuery: string;
   currentUser: string;
+  currentUserAccountId: string | null;
   accountTypes: AccountTypes;
   showChildren: boolean;
   hideImages: boolean;
@@ -408,7 +500,7 @@ export interface BoardStoreState {
   toggleFilter: (filter: string) => void;
   setActiveFilter: (filter: string) => void;
   setSearchQuery: (query: string) => void;
-  setCurrentUser: (userName: string) => void;
+  setCurrentUser: (userName: string, accountId?: string | null) => void;
   setAccountType: (userName: string, type: AccountType) => Promise<void>;
   fetchAccountTypes: () => Promise<void>;
   openSettings: () => void;
@@ -565,6 +657,7 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
   activeFilter: 'my,active,hide_epics',
   searchQuery: '',
   currentUser: loadCachedUser(),
+  currentUserAccountId: loadCachedUserAccountId(),
   accountTypes: loadCachedAccountTypes(),
   showChildren: false,
   hideImages: loadCachedHideImages(),
@@ -652,10 +745,25 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
     }
   },
 
-  setCurrentUser: (userName: string) => {
+  setCurrentUser: (userName: string, accountId?: string | null) => {
     const trimmed = userName.trim();
+    let resolvedAccountId: string | null = accountId?.trim() || null;
+    if (!resolvedAccountId && trimmed) {
+      const lower = trimmed.toLowerCase();
+      const matchedUser = get().availableUsers.find(
+        (u) => getUserDisplayName(u)?.toLowerCase() === lower
+      );
+      resolvedAccountId = getUserAccountId(matchedUser) || null;
+      if (!resolvedAccountId) {
+        const matchedIssue = get().issues.find(
+          (i) => getUserDisplayName(i.assignee)?.toLowerCase() === lower
+        );
+        resolvedAccountId = getUserAccountId(matchedIssue?.assignee) || null;
+      }
+    }
     saveCachedUser(trimmed);
-    set({ currentUser: trimmed });
+    saveCachedUserAccountId(resolvedAccountId);
+    set({ currentUser: trimmed, currentUserAccountId: resolvedAccountId });
   },
 
   setAccountType: async (userName: string, type: AccountType) => {
@@ -1313,12 +1421,136 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
     try {
       const res = await fetch(getApiUrl('/api/users'), { credentials: 'include' });
       if (res.ok) {
-        const users: JiraUser[] = await res.json();
-        if (Array.isArray(users)) {
-          set({ availableUsers: users });
+        const rawUsers: JiraUser[] = await res.json();
+        if (Array.isArray(rawUsers)) {
+          // Deduplicate incoming users by accountId (fallback to lowercase displayName)
+          const deduped: JiraUser[] = [];
+          const seenIds = new Set<string>();
+          const seenNames = new Set<string>();
+          const canonicalById = new Map<string, JiraUser>();
+
+          for (const u of rawUsers) {
+            const accId = getUserAccountId(u);
+            const dispName = getUserDisplayName(u);
+            if (!accId && !dispName) continue;
+            if (accId) {
+              if (seenIds.has(accId)) continue;
+              seenIds.add(accId);
+              canonicalById.set(accId, u);
+            } else if (dispName) {
+              const lower = dispName.toLowerCase();
+              if (seenNames.has(lower)) continue;
+              seenNames.add(lower);
+            }
+            deduped.push(u);
+          }
+
+          const state = get();
+          let nextCurrentUser = state.currentUser;
+          let nextCurrentUserAccountId = state.currentUserAccountId;
+
+          if (deduped.length > 0) {
+            const curNameLower = (state.currentUser || '').trim().toLowerCase();
+            let matched: JiraUser | undefined;
+
+            // 1. Match by persisted currentUserAccountId (tracks renames seamlessly)
+            if (state.currentUserAccountId) {
+              matched = canonicalById.get(state.currentUserAccountId);
+            }
+
+            // 2. Match by currentUser displayName
+            if (!matched && curNameLower) {
+              matched = deduped.find(
+                (u) => getUserDisplayName(u)?.toLowerCase() === curNameLower
+              );
+            }
+
+            // 3. Upgrade path: match pre-rename currentUser displayName to an accountId on
+            //    cached issues or prior availableUsers that still exists in the fresh roster
+            if (!matched && curNameLower) {
+              const priorUser = state.availableUsers.find(
+                (u) => getUserDisplayName(u)?.toLowerCase() === curNameLower
+              );
+              const priorId =
+                getUserAccountId(priorUser) ||
+                getUserAccountId(
+                  state.issues.find(
+                    (i) => getUserDisplayName(i.assignee)?.toLowerCase() === curNameLower
+                  )?.assignee
+                );
+              if (priorId) {
+                matched = canonicalById.get(priorId);
+              }
+            }
+
+            // 4. Fallback for removed/stale currentUser: match OAuth profile name, else first active user
+            if (!matched) {
+              const authName = state.authStatus?.user?.name?.trim().toLowerCase();
+              if (authName) {
+                matched = deduped.find(
+                  (u) => getUserDisplayName(u)?.toLowerCase() === authName
+                );
+              }
+              if (!matched) {
+                matched = deduped[0];
+              }
+            }
+
+            if (matched) {
+              const matchedName = getUserDisplayName(matched);
+              const matchedId = getUserAccountId(matched) || null;
+              if (matchedName) {
+                nextCurrentUser = matchedName;
+                nextCurrentUserAccountId = matchedId;
+                saveCachedUser(matchedName);
+                saveCachedUserAccountId(matchedId);
+              }
+            }
+          }
+
+          // Reconcile cached issue assignee display names/avatars with fresh Jira profiles
+          let issuesChanged = false;
+          const reconciledIssues = state.issues.map((issue) => {
+            const accId = getUserAccountId(issue.assignee);
+            if (!accId) return issue;
+            const fresh = canonicalById.get(accId);
+            if (!fresh) return issue;
+            const freshName = getUserDisplayName(fresh);
+            const freshAvatar = getUserAvatarUrl(fresh);
+            const curName = getUserDisplayName(issue.assignee);
+            const curAvatar = getUserAvatarUrl(issue.assignee);
+            if (freshName && (freshName !== curName || (freshAvatar && freshAvatar !== curAvatar))) {
+              issuesChanged = true;
+              return {
+                ...issue,
+                assignee: {
+                  ...issue.assignee,
+                  accountId: accId,
+                  account_id: accId,
+                  displayName: freshName,
+                  display_name: freshName,
+                  avatarUrl: freshAvatar ?? curAvatar,
+                  avatar_url: freshAvatar ?? curAvatar,
+                },
+              };
+            }
+            return issue;
+          });
+
+          set({
+            availableUsers: deduped,
+            currentUser: nextCurrentUser,
+            currentUserAccountId: nextCurrentUserAccountId,
+            ...(issuesChanged ? { issues: reconciledIssues } : {}),
+          });
+
           const cached = loadCachedBoard();
           if (cached) {
-            saveCachedBoard({ ...cached, availableUsers: users });
+            saveCachedBoard({
+              ...cached,
+              availableUsers: deduped,
+              ...(issuesChanged ? { issues: reconciledIssues } : {}),
+            });
           }
         }
       }
@@ -2348,20 +2580,8 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
           );
         }
 
-        // Add assignee to availableUsers if not present
-        let nextUsers = state.availableUsers;
-        if (incomingIssue.assignee) {
-          const accId = incomingIssue.assignee.accountId || incomingIssue.assignee.account_id;
-          const dispName = incomingIssue.assignee.displayName || incomingIssue.assignee.display_name;
-          const userExists = state.availableUsers.some((u) => {
-            const uId = u.accountId || u.account_id;
-            const uName = u.displayName || u.display_name;
-            return (accId && uId === accId) || (dispName && uName === dispName);
-          });
-          if (!userExists && (accId || dispName)) {
-            nextUsers = [...state.availableUsers, incomingIssue.assignee];
-          }
-        }
+        // Add or update assignee in availableUsers (deduplicated by accountId)
+        const nextUsers = upsertUserInList(state.availableUsers, incomingIssue.assignee);
 
         let newEditingIssue = state.editingIssue;
         let nextRouteStatus = state.routeTaskStatus;
@@ -2430,6 +2650,20 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
     ) {
       const incomingIssue = msg.issue as JiraIssue;
       set((state) => {
+        const nextUsers = upsertUserInList(state.availableUsers, incomingIssue.assignee);
+        let nextCurrentUser = state.currentUser;
+        const incomingAccId = getUserAccountId(incomingIssue.assignee);
+        const incomingName = getUserDisplayName(incomingIssue.assignee);
+        if (
+          state.currentUserAccountId &&
+          incomingAccId === state.currentUserAccountId &&
+          incomingName &&
+          incomingName !== state.currentUser
+        ) {
+          nextCurrentUser = incomingName;
+          saveCachedUser(incomingName);
+        }
+
         let newEditing = state.editingIssue;
         let nextRouteStatus = state.routeTaskStatus;
         if (state.routeTaskKey && state.routeTaskKey === incomingIssue.key) {
@@ -2443,6 +2677,8 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
         if (!exists) {
           return {
             issues: sortIssuesByRank([incomingIssue, ...state.issues]),
+            availableUsers: nextUsers,
+            currentUser: nextCurrentUser,
             editingIssue: newEditing,
             routeTaskStatus: nextRouteStatus,
           };
@@ -2453,6 +2689,8 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
               item.key === incomingIssue.key ? { ...incomingIssue, _optimisticState: 'synced' } : item
             )
           ),
+          availableUsers: nextUsers,
+          currentUser: nextCurrentUser,
           editingIssue: newEditing,
           routeTaskStatus: nextRouteStatus,
         };
@@ -2498,6 +2736,7 @@ function persistCurrentBoardState(get: () => BoardStoreState): void {
     jiraUrl: state.jiraUrl,
     columns: state.columns,
     issues: state.issues,
+    availableUsers: state.availableUsers,
     lastSeenSeq: state.lastSeenSeq,
   });
 }

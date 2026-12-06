@@ -15,6 +15,7 @@ export function FilterBar() {
     searchQuery,
     setSearchQuery,
     currentUser,
+    currentUserAccountId,
     setCurrentUser,
     showChildren,
     toggleShowChildren,
@@ -38,8 +39,8 @@ export function FilterBar() {
 
   // Aggregate available assignees from board issues, available users, and current user
   const assignees = useMemo(
-    () => getAssigneesFromBoard(issues, availableUsers, currentUser),
-    [issues, availableUsers, currentUser]
+    () => getAssigneesFromBoard(issues, availableUsers, currentUser, currentUserAccountId),
+    [issues, availableUsers, currentUser, currentUserAccountId]
   );
 
   useEffect(() => {
@@ -137,17 +138,19 @@ export function FilterBar() {
         >
           {assignees.map((user) => {
             const isUserSelected =
-              isMy && user.displayName.toLowerCase() === currentUser.toLowerCase();
+              isMy &&
+              ((currentUserAccountId && user.accountId === currentUserAccountId) ||
+                user.displayName.toLowerCase() === currentUser.toLowerCase());
 
             return (
               <button
                 type="button"
-                key={user.displayName}
+                key={user.accountId || user.displayName}
                 onClick={() => {
                   if (isUserSelected) {
                     toggleFilter('my');
                   } else {
-                    setCurrentUser(user.displayName);
+                    setCurrentUser(user.displayName, user.accountId);
                     if (!isMy) {
                       toggleFilter('my');
                     }
@@ -207,14 +210,15 @@ export function FilterBar() {
               <div className="max-h-56 overflow-y-auto py-1">
                 {assignees.map((user) => {
                   const isSelected =
+                    (Boolean(currentUserAccountId) && user.accountId === currentUserAccountId) ||
                     user.displayName.toLowerCase() === currentUser.toLowerCase();
                   return (
                     <div
-                      key={user.displayName}
+                      key={user.accountId || user.displayName}
                       role="option"
                       aria-selected={isSelected}
                       onClick={() => {
-                        setCurrentUser(user.displayName);
+                        setCurrentUser(user.displayName, user.accountId);
                         if (!isMy) toggleFilter('my');
                         setIsPickerOpen(false);
                       }}

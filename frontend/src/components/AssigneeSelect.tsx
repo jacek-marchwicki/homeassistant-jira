@@ -41,65 +41,106 @@ export function AssigneeSelect({
 
   const { issues, currentUser, availableUsers } = useBoardStore();
 
-  // Aggregate suggested assignees from available users, store issues, and current user
+  // Aggregate suggested assignees from available users, active issues, and (fallback) current user
   const suggestions: AssigneeOption[] = useMemo(() => {
-    const map = new Map<string, AssigneeOption>();
+    const list: AssigneeOption[] = [];
+    const byAccountId = new Map<string, AssigneeOption>();
+    const byName = new Map<string, AssigneeOption>();
 
-    // 1. From backend availableUsers (has real Jira accountId)
+    const upsert = (opt: AssigneeOption, preferCanonical: boolean = false) => {
+      const trimmed = opt.displayName?.trim();
+      if (!trimmed) return;
+      const accId = opt.accountId?.trim() || undefined;
+      const nameKey = trimmed.toLowerCase();
+
+      const existing = (accId ? byAccountId.get(accId) : undefined) ?? byName.get(nameKey);
+      if (!existing) {
+        const entry: AssigneeOption = {
+          displayName: trimmed,
+          accountId: accId,
+          avatarUrl: opt.avatarUrl || undefined,
+        };
+        list.push(entry);
+        if (accId) byAccountId.set(accId, entry);
+        byName.set(nameKey, entry);
+        return;
+      }
+
+      if (preferCanonical) {
+        const oldNameKey = existing.displayName.toLowerCase();
+        if (oldNameKey !== nameKey) {
+          if (byName.get(oldNameKey) === existing) byName.delete(oldNameKey);
+          existing.displayName = trimmed;
+          byName.set(nameKey, existing);
+        }
+        if (opt.avatarUrl) existing.avatarUrl = opt.avatarUrl;
+      } else if (!existing.avatarUrl && opt.avatarUrl) {
+        existing.avatarUrl = opt.avatarUrl;
+      }
+
+      if (!existing.accountId && accId) {
+        existing.accountId = accId;
+        byAccountId.set(accId, existing);
+      }
+    };
+
+    const hasAuthoritativeUsers = Boolean(availableUsers && availableUsers.length > 0);
+
+    // 1. From backend availableUsers (has real Jira accountId + canonical displayName)
     if (availableUsers) {
       for (const u of availableUsers) {
         const name = u.displayName || u.display_name;
         if (name && name.trim()) {
-          const key = name.trim().toLowerCase();
-          map.set(key, {
-            displayName: name.trim(),
-            accountId: u.accountId || u.account_id,
-            avatarUrl: u.avatarUrl || u.avatar_url,
-          });
-        }
-      }
-    }
-
-    // 2. Extract unique assignees from current board issues
-    for (const issue of issues) {
-      if (issue.assignee) {
-        const name = issue.assignee.displayName || issue.assignee.display_name;
-        if (name && name.trim()) {
-          const key = name.trim().toLowerCase();
-          const existing = map.get(key);
-          const realAccId = issue.assignee.accountId || issue.assignee.account_id;
-          if (!existing || (!existing.accountId && realAccId)) {
-            map.set(key, {
+          upsert(
+            {
               displayName: name.trim(),
-              accountId: realAccId,
-              avatarUrl: issue.assignee.avatarUrl || issue.assignee.avatar_url,
-            });
-          }
+              accountId: u.accountId || u.account_id,
+              avatarUrl: u.avatarUrl || u.avatar_url,
+            },
+            true
+          );
         }
       }
     }
 
-    // 3. Current user from settings (if not already found, add without dummy 'current-user')
-    if (currentUser && currentUser.trim()) {
-      const key = currentUser.trim().toLowerCase();
-      if (!map.has(key)) {
-        map.set(key, {
-          displayName: currentUser.trim(),
-          accountId: undefined,
+    // 2. Extract unique assignees from current board issues (skip Done issues when authoritative
+    //    availableUsers is loaded so removed users with only completed tasks don't reappear)
+    for (const issue of issues) {
+      if (!issue.assignee) continue;
+      if (hasAuthoritativeUsers) {
+        const isDone =
+          issue.status?.category === 'done' ||
+          (issue.status?.name || '').trim().toLowerCase() === 'done';
+        if (isDone) continue;
+      }
+      const name = issue.assignee.displayName || issue.assignee.display_name;
+      if (name && name.trim()) {
+        upsert({
+          displayName: name.trim(),
+          accountId: issue.assignee.accountId || issue.assignee.account_id,
+          avatarUrl: issue.assignee.avatarUrl || issue.assignee.avatar_url,
         });
       }
+    }
+
+    // 3. Fallback currentUser only when availableUsers has not loaded yet
+    if (!hasAuthoritativeUsers && currentUser && currentUser.trim()) {
+      upsert({
+        displayName: currentUser.trim(),
+        accountId: undefined,
+      });
     }
 
     // 4. Include custom options if provided
     if (options) {
       for (const opt of options) {
         if (opt.displayName && opt.displayName.trim()) {
-          map.set(opt.displayName.trim().toLowerCase(), opt);
+          upsert(opt, true);
         }
       }
     }
 
-    return Array.from(map.values());
+    return list;
   }, [issues, options, currentUser, availableUsers]);
 
   // Filtered suggestions based on search query

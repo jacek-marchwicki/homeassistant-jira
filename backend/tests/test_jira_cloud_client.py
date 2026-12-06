@@ -1725,3 +1725,121 @@ def test_link_issues_error_propagation() -> None:
         await client_net.close()
 
     asyncio.run(_test())
+
+
+def test_get_assignable_users_prunes_removed_user_from_cache() -> None:
+    """Verify removed Jira users previously seen in _user_cache are not resurrected."""
+
+    async def _test() -> None:
+        phase = {"removed": False}
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            url = str(request.url)
+            if request.method == "GET" and "/rest/api/3/myself" in url:
+                return httpx.Response(
+                    200,
+                    json={"accountId": "acc-jacek", "displayName": "Jacek"},
+                )
+            if request.method == "GET" and "/rest/api/3/user/assignable/search" in url:
+                if not phase["removed"]:
+                    return httpx.Response(
+                        200,
+                        json=[
+                            {"accountId": "acc-jacek", "displayName": "Jacek", "active": True},
+                            {"accountId": "acc-old", "displayName": "Removed User", "active": True},
+                        ],
+                    )
+                return httpx.Response(
+                    200,
+                    json=[
+                        {"accountId": "acc-jacek", "displayName": "Jacek", "active": True},
+                        {
+                            "accountId": "acc-new",
+                            "displayName": "Replacement User",
+                            "active": True,
+                        },
+                    ],
+                )
+            return httpx.Response(404)
+
+        client = create_mock_client(handler)
+        initial = await client.get_assignable_users(project_key="HOME")
+        assert {u.account_id for u in initial} == {"acc-jacek", "acc-old"}
+
+        # Simulate removing acc-old in Jira and replacing with acc-new
+        phase["removed"] = True
+        updated = await client.get_assignable_users(project_key="HOME")
+        assert {u.account_id for u in updated} == {"acc-jacek", "acc-new"}
+        assert all(u.display_name != "Removed User" for u in updated)
+        assert "removed user" not in client._user_cache
+        assert "acc-old" not in client._user_cache
+        await client.close()
+
+    asyncio.run(_test())
+
+
+def test_get_assignable_users_skips_inactive_users() -> None:
+    """Verify deactivated Jira users (active=False) are filtered out."""
+
+    async def _test() -> None:
+        def handler(request: httpx.Request) -> httpx.Response:
+            url = str(request.url)
+            if request.method == "GET" and "/rest/api/3/user/assignable/search" in url:
+                return httpx.Response(
+                    200,
+                    json=[
+                        {"accountId": "acc-active", "displayName": "Active Person", "active": True},
+                        {
+                            "accountId": "acc-inactive",
+                            "displayName": "Former Person",
+                            "active": False,
+                        },
+                    ],
+                )
+            return httpx.Response(404)
+
+        client = create_mock_client(handler)
+        users = await client.get_assignable_users(project_key="HOME")
+        assert [u.account_id for u in users] == ["acc-active"]
+        await client.close()
+
+    asyncio.run(_test())
+
+
+def test_get_assignable_users_updates_renamed_user_and_evicts_old_name_cache() -> None:
+    """Verify renaming a user updates _user_cache and _myself_user without stale names."""
+
+    async def _test() -> None:
+        phase = {"renamed": False}
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            url = str(request.url)
+            if request.method == "GET" and "/rest/api/3/myself" in url:
+                name = "New Display Name" if phase["renamed"] else "Old Display Name"
+                return httpx.Response(
+                    200,
+                    json={"accountId": "acc-1", "displayName": name},
+                )
+            if request.method == "GET" and "/rest/api/3/user/assignable/search" in url:
+                name = "New Display Name" if phase["renamed"] else "Old Display Name"
+                return httpx.Response(
+                    200,
+                    json=[{"accountId": "acc-1", "displayName": name, "active": True}],
+                )
+            return httpx.Response(404)
+
+        client = create_mock_client(handler)
+        initial = await client.get_assignable_users(project_key="HOME")
+        assert [(u.account_id, u.display_name) for u in initial] == [("acc-1", "Old Display Name")]
+
+        # Rename user on Jira
+        phase["renamed"] = True
+        updated = await client.get_assignable_users(project_key="HOME")
+        assert [(u.account_id, u.display_name) for u in updated] == [("acc-1", "New Display Name")]
+        assert "old display name" not in client._user_cache
+        assert client._user_cache["acc-1"].display_name == "New Display Name"
+        if client._myself_user is not None:
+            assert client._myself_user.display_name == "New Display Name"
+        await client.close()
+
+    asyncio.run(_test())

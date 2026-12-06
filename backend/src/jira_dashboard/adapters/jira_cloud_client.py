@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
@@ -176,7 +177,24 @@ class JiraCloudClient(JiraClientProtocol):
             )
         )
         self._myself_user: JiraUser | None = None
+        self._myself_fetched_at: float = 0.0
         self._user_cache: dict[str, JiraUser] = {}
+
+    def _cache_user(self, user: JiraUser) -> None:
+        """Cache a Jira user by account_id and display_name, evicting stale name keys."""
+        if not user.account_id or user.account_id.startswith("usr-"):
+            return
+        prev = self._user_cache.get(user.account_id)
+        if prev and prev.display_name.strip().lower() != user.display_name.strip().lower():
+            old_name_key = prev.display_name.strip().lower()
+            cached_by_old_name = self._user_cache.get(old_name_key)
+            if cached_by_old_name and cached_by_old_name.account_id == user.account_id:
+                self._user_cache.pop(old_name_key, None)
+        self._user_cache[user.account_id] = user
+        if user.display_name and user.display_name.strip():
+            self._user_cache[user.display_name.strip().lower()] = user
+        if self._myself_user is not None and self._myself_user.account_id == user.account_id:
+            self._myself_user = user
 
     async def close(self) -> None:
         """Close underlying HTTP client connection pool."""
@@ -360,8 +378,7 @@ class JiraCloudClient(JiraClientProtocol):
                 avatar_url=avatar_url,
             )
             if account_id and display_name and not account_id.startswith("usr-"):
-                self._user_cache[display_name.strip().lower()] = assignee
-                self._user_cache[account_id] = assignee
+                self._cache_user(assignee)
 
         # Story points (heuristic over common Jira custom fields)
         story_points: float | None = None
@@ -1046,9 +1063,13 @@ class JiraCloudClient(JiraClientProtocol):
             updated = updated.model_copy(update={"rank": target_rank})
         return updated
 
-    async def get_myself(self) -> JiraUser | None:
+    async def get_myself(self, force_refresh: bool = False) -> JiraUser | None:
         """Fetch current authenticated Jira user from /rest/api/3/myself."""
-        if self._myself_user is not None:
+        if (
+            not force_refresh
+            and self._myself_user is not None
+            and (time.monotonic() - self._myself_fetched_at) < 300.0
+        ):
             return self._myself_user
         try:
             res = await self._send_request("GET", "/rest/api/3/myself")
@@ -1067,12 +1088,12 @@ class JiraCloudClient(JiraClientProtocol):
                         avatar_url=avatar_url,
                     )
                     self._myself_user = user
-                    self._user_cache[disp_name.strip().lower()] = user
-                    self._user_cache[acc_id] = user
+                    self._myself_fetched_at = time.monotonic()
+                    self._cache_user(user)
                     return user
         except Exception as exc:
             logger.debug("Failed to fetch /rest/api/3/myself: %s", exc)
-        return None
+        return self._myself_user
 
     async def search_users(self, query: str = "", project_key: str | None = None) -> list[JiraUser]:
         """Search Jira users by query string or project assignable users."""
@@ -1086,6 +1107,8 @@ class JiraCloudClient(JiraClientProtocol):
                 )
                 if res.status_code == 200:
                     for u in res.json():
+                        if u.get("active") is False:
+                            continue
                         acc_id = u.get("accountId")
                         disp_name = u.get("displayName") or "Unknown"
                         avatar_urls = u.get("avatarUrls") or {}
@@ -1097,8 +1120,7 @@ class JiraCloudClient(JiraClientProtocol):
                                 avatar_url=avatar_url,
                             )
                             results.append(user)
-                            self._user_cache[disp_name.strip().lower()] = user
-                            self._user_cache[acc_id] = user
+                            self._cache_user(user)
             except Exception as exc:
                 logger.debug("Assignable user search failed for %s: %s", query, exc)
 
@@ -1111,6 +1133,8 @@ class JiraCloudClient(JiraClientProtocol):
                 )
                 if res.status_code == 200:
                     for u in res.json():
+                        if u.get("active") is False:
+                            continue
                         acc_id = u.get("accountId")
                         disp_name = u.get("displayName") or "Unknown"
                         avatar_urls = u.get("avatarUrls") or {}
@@ -1122,8 +1146,7 @@ class JiraCloudClient(JiraClientProtocol):
                                 avatar_url=avatar_url,
                             )
                             results.append(user)
-                            self._user_cache[disp_name.strip().lower()] = user
-                            self._user_cache[acc_id] = user
+                            self._cache_user(user)
             except Exception as exc:
                 logger.debug("General user search failed for %s: %s", query, exc)
 
@@ -1180,20 +1203,34 @@ class JiraCloudClient(JiraClientProtocol):
         if not proj and self.settings.jira_board_id and not self.settings.jira_board_id.isdigit():
             proj = self.settings.jira_board_id.split("-")[0].upper()
 
-        users_map: dict[str, JiraUser] = {}
-        myself = await self.get_myself()
+        cloud_users: list[JiraUser] = []
+        if proj:
+            try:
+                cloud_users = await self.search_users(query="", project_key=proj)
+            except Exception as exc:
+                logger.debug("Failed fetching cloud assignable users: %s", exc)
+
+        if cloud_users:
+            # Authoritative live roster from Jira Cloud: prune stale/removed users from cache
+            # and keep _myself_user aligned if renamed.
+            users_map: dict[str, JiraUser] = {}
+            for u in cloud_users:
+                if u.account_id:
+                    users_map[u.account_id] = u
+            self._user_cache.clear()
+            for u in users_map.values():
+                self._cache_user(u)
+            return list(users_map.values())
+
+        # Offline / fallback when project assignable search could not run or returned empty
+        users_map = {}
+        myself = await self.get_myself(force_refresh=True)
         if myself:
             users_map[myself.account_id] = myself
 
-        for u in self._user_cache.values():
-            users_map[u.account_id] = u
-
-        try:
-            cloud_users = await self.search_users(query="", project_key=proj)
-            for u in cloud_users:
+        for key, u in self._user_cache.items():
+            if key == u.account_id:
                 users_map[u.account_id] = u
-        except Exception as exc:
-            logger.debug("Failed fetching cloud assignable users: %s", exc)
 
         return list(users_map.values())
 

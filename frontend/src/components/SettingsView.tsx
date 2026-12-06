@@ -20,6 +20,7 @@ export function SettingsView() {
     issues,
     availableUsers,
     currentUser,
+    currentUserAccountId,
     accountTypes,
     setAccountType,
     celebrationSoundEnabled,
@@ -70,8 +71,8 @@ export function SettingsView() {
   }, []);
 
   const people = useMemo(
-    () => getAssigneesFromBoard(issues, availableUsers, currentUser),
-    [issues, availableUsers, currentUser]
+    () => getAssigneesFromBoard(issues, availableUsers, currentUser, currentUserAccountId),
+    [issues, availableUsers, currentUser, currentUserAccountId]
   );
 
   return (
@@ -165,7 +166,7 @@ export function SettingsView() {
             const type = getAccountType(accountTypes, person.displayName);
             return (
               <li
-                key={person.displayName}
+                key={person.accountId || person.displayName}
                 className="flex items-center justify-between gap-3 px-3 py-2"
               >
                 <div className="flex items-center gap-2 min-w-0">

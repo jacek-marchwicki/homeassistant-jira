@@ -1,8 +1,132 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">TestApp Integrator</string>
-    <string name="hello_world">Hello World!</string>
-    <string name="package_name">com.jacek.test.app</string>
+    <string name="package_name" translatable="false">com.jacek.test.app</string>
+
+    <!-- Main Configuration Screen -->
+    <string name="config_title">Kiosk Configuration</string>
+
+    <!-- System Permissions -->
+    <string name="section_permissions_title">System Permissions</string>
+    <string name="permission_overlay_title">Display Over Other Apps</string>
+    <string name="permission_overlay_granted">Granted (Required for lockscreen trigger)</string>
+    <string name="permission_overlay_missing">Missing (Required to launch from background)</string>
+    <string name="permission_grant_button">Grant</string>
+    <string name="permission_granted_cd">Granted</string>
+    <string name="permission_notifications_title">Notifications</string>
+    <string name="permission_notifications_granted">Granted</string>
+    <string name="permission_notifications_missing">Missing (Required for Foreground Service)</string>
+    <string name="permission_allow_button">Allow</string>
+
+    <!-- Lockscreen Kiosk Service -->
+    <string name="service_card_title">Lockscreen Kiosk Service</string>
+    <string name="service_status_running">Running (triggers kiosk on screen off/on)</string>
+    <string name="service_status_stopped">Stopped</string>
+
+    <!-- Auto-Start After Reboot Strings -->
+    <string name="setting_auto_start_boot_title">Auto-Start After Reboot</string>
+    <string name="setting_auto_start_boot_desc_ready">Automatically launches Kiosk and restores monitoring service after device reboot</string>
+    <string name="setting_auto_start_boot_desc_no_overlay">Grant Display Over Other Apps permission above for automatic launch (shows notification fallback otherwise)</string>
+    <string name="setting_auto_start_boot_desc_disabled">Disabled — app will not launch automatically when the device restarts</string>
+
+    <string name="boot_notification_channel_name">Auto-Start After Reboot</string>
+    <string name="boot_notification_channel_desc">Fallback notification to open Home Tasks Manager after reboot when automatic launch is blocked</string>
+    <string name="boot_notification_title">Home Tasks Manager Ready</string>
+    <string name="boot_notification_text">Tap to open Kiosk. Grant Display Over Other Apps permission for automatic launch after reboot.</string>
+    <string name="boot_notification_action_open">Open Kiosk</string>
+
+    <!-- URL Configuration -->
+    <string name="section_url_title">Kiosk URL Configuration</string>
+    <string name="url_field_label">Webpage URL</string>
+    <string name="url_save_button">Save URL</string>
+    <string name="url_quick_presets">Quick Presets:</string>
+    <string name="url_preset_ha_local">HA Local (http)</string>
+    <string name="url_preset_ha_demo">HA Demo (https)</string>
+    <string name="url_preset_google" translatable="false">Google</string>
+    <string name="url_preset_wikipedia" translatable="false">Wikipedia</string>
+
+    <!-- Webpage Zoom -->
+    <string name="section_zoom_title">Webpage Zoom Level</string>
+
+    <!-- Allowed Webpages / Whitelist -->
+    <string name="section_whitelist_title">Limit Allowed Webpages</string>
+    <string name="whitelist_desc_restricted">Only allowed domains can be opened</string>
+    <string name="whitelist_desc_unrestricted">All webpages permitted</string>
+    <string name="whitelist_default_host">Default Kiosk host (%1$s) is always allowed.</string>
+    <string name="whitelist_add_domain_label">Add allowed domain (e.g. auth.local)</string>
+    <string name="whitelist_add_button">Add</string>
+    <string name="whitelist_additional_domains">Additional Allowed Domains:</string>
+    <string name="whitelist_remove_cd">Remove</string>
+
+    <!-- App Theme -->
+    <string name="section_theme_title">App Theme</string>
+    <string name="theme_desc_system">System default (auto matches device setting)</string>
+    <string name="theme_desc_light">Force Light theme</string>
+    <string name="theme_desc_dark">Force Dark theme</string>
+    <string name="theme_option_system">System</string>
+    <string name="theme_option_light">Light</string>
+    <string name="theme_option_dark">Dark</string>
+
+    <!-- App Language -->
+    <string name="setting_language_title">Language</string>
+    <string name="setting_language_system">System default</string>
+    <string name="setting_language_system_with_value">System default (%1$s)</string>
+    <string name="setting_language_english">English</string>
+    <string name="setting_language_polish">Polski</string>
+    <string name="setting_language_desc_os">Managed in Android system app language settings</string>
+    <string name="setting_language_desc_in_app">Choose the language for the app and dashboard</string>
+    <string name="setting_language_change_button">Change</string>
+    <string name="setting_language_dialog_title">Choose Language</string>
+
+    <!-- Kiosk Layout & Behavior -->
+    <string name="section_behavior_title">Kiosk Layout &amp; Behavior</string>
+    <string name="setting_status_bar_inset_title">Pass Status Bar Inset to Webpage</string>
+    <string name="setting_status_bar_inset_desc">Injects safe-area padding so content is not behind status bar</string>
+    <string name="setting_keep_screen_on_title">Keep Screen On (Wake Screen Lock)</string>
+    <string name="setting_keep_screen_on_desc">Prevents the kiosk screen from sleeping while active</string>
+    <string name="setting_keep_screen_on_unplugged_title">Keep Awake When Unplugged</string>
+    <string name="setting_keep_screen_on_unplugged_desc_on">Wake screen lock stays active even when the charger is disconnected</string>
+    <string name="setting_keep_screen_on_unplugged_desc_off">Wake screen lock stays active only while connected to a charger</string>
+    <string name="setting_floating_exit_title">Show Floating Unlock Button</string>
+    <string name="setting_floating_exit_desc">Displays an on-screen Unlock / Reload bar</string>
+
+    <!-- WebView Storage & Cache -->
+    <string name="section_web_storage_title">WebView Storage &amp; Cache</string>
+    <string name="storage_clear_cache_title">Clear Web Cache</string>
+    <string name="storage_clear_cache_desc">Clears cached web pages, stylesheets, images, and network files</string>
+    <string name="storage_clear_cache_button">Clear Cache</string>
+    <string name="storage_clear_data_title">Clear Web App Data</string>
+    <string name="storage_clear_data_desc">Clears cookies, local storage, session storage, databases, and saved logins</string>
+    <string name="storage_clear_data_button">Clear All Data</string>
+    <string name="dialog_clear_data_title">Clear All Web Data?</string>
+    <string name="dialog_clear_data_message">This will delete all cookies, local storage, databases, and saved session data for all web pages in the app. You will be logged out of active sessions (e.g. Home Assistant).</string>
+    <string name="action_cancel">Cancel</string>
+
+    <!-- Main Action Buttons -->
+    <string name="action_open_webpage_preview">Open Webpage (Preview in App)</string>
+    <string name="action_launch_kiosk_directly">Launch Kiosk Directly</string>
+
+    <!-- Toasts -->
+    <string name="toast_url_saved">URL Saved</string>
+    <string name="toast_web_cache_cleared">Web cache cleared</string>
+    <string name="toast_web_app_data_cleared">Web app data (cookies &amp; storage) cleared</string>
+    <string name="toast_overlay_permission_required">Overlay permission required</string>
+    <string name="toast_navigation_blocked_policy">Navigation to %1$s is blocked by kiosk policy</string>
+    <string name="toast_navigation_blocked_preview">Blocked navigation to: %1$s</string>
+
+    <!-- Kiosk & Preview Controls -->
+    <string name="kiosk_reload_cd">Reload</string>
+    <string name="kiosk_unlock">Unlock</string>
+    <string name="preview_default_title">Preview</string>
+    <string name="preview_back_cd">Back to Config</string>
+    <string name="preview_open_external_cd">Open in External Browser</string>
+
+    <!-- ScreenStateService Notification -->
+    <string name="service_notification_channel_name">Kiosk Monitor Service</string>
+    <string name="service_notification_channel_desc">Maintains lockscreen monitoring for the kiosk web view</string>
+    <string name="service_notification_title">Kiosk Lockscreen Monitor</string>
+    <string name="service_notification_text">Kiosk active: %1$s</string>
+    <string name="service_notification_action_open">Open Kiosk</string>
 
     <!-- Error Screen Strings -->
     <string name="error_no_internet_title">No Internet Connection</string>
@@ -27,23 +151,4 @@
     <string name="error_retrying">Retrying…</string>
     <string name="error_auto_retry_countdown">Auto-refreshing in %1$d s</string>
     <string name="error_url_label">URL: %1$s</string>
-
-    <!-- Auto-Start After Reboot Strings -->
-    <string name="setting_auto_start_boot_title">Auto-Start After Reboot</string>
-    <string name="setting_auto_start_boot_desc_ready">Automatically launches Kiosk and restores monitoring service after device reboot</string>
-    <string name="setting_auto_start_boot_desc_no_overlay">Grant Display Over Other Apps permission above for automatic launch (shows notification fallback otherwise)</string>
-    <string name="setting_auto_start_boot_desc_disabled">Disabled — app will not launch automatically when the device restarts</string>
-
-    <string name="boot_notification_channel_name">Auto-Start After Reboot</string>
-    <string name="boot_notification_channel_desc">Fallback notification to open Home Tasks Manager after reboot when automatic launch is blocked</string>
-    <string name="boot_notification_title">Home Tasks Manager Ready</string>
-    <string name="boot_notification_text">Tap to open Kiosk. Grant Display Over Other Apps permission for automatic launch after reboot.</string>
-    <string name="boot_notification_action_open">Open Kiosk</string>
-
-    <!-- Keep Screen On / Wake Screen Lock Settings -->
-    <string name="setting_keep_screen_on_title">Keep Screen On (Wake Screen Lock)</string>
-    <string name="setting_keep_screen_on_desc">Prevents the kiosk screen from sleeping while active</string>
-    <string name="setting_keep_screen_on_unplugged_title">Keep Awake When Unplugged</string>
-    <string name="setting_keep_screen_on_unplugged_desc_on">Wake screen lock stays active even when the charger is disconnected</string>
-    <string name="setting_keep_screen_on_unplugged_desc_off">Wake screen lock stays active only while connected to a charger</string>
 </resources>

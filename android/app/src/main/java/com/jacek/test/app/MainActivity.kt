@@ -52,6 +52,7 @@ class MainActivity : AppCompatActivity() {
     private var keepScreenOnWhenUnplugged by mutableStateOf(KioskPreferences.DEFAULT_KEEP_SCREEN_ON_WHEN_UNPLUGGED)
     private var showFloatingExit by mutableStateOf(true)
     private var currentThemeMode by mutableStateOf(ThemeMode.SYSTEM)
+    private var selectedAppLanguageTag by mutableStateOf<String?>(null)
     private var appLocaleTag by mutableStateOf(AppLocaleManager.LANG_EN)
 
     private var currentScreen by mutableStateOf<Screen>(Screen.Config)
@@ -82,6 +83,7 @@ class MainActivity : AppCompatActivity() {
 
         setContent {
             val statusBarHeightDp = WindowInsets.statusBars.asPaddingValues().calculateTopPadding().value.toInt()
+            val systemLocaleIntent = AppLocaleManager.createSystemAppLocaleSettingsIntent(this)
 
             TestAppTheme(themeMode = currentThemeMode) {
                 Surface(
@@ -97,6 +99,9 @@ class MainActivity : AppCompatActivity() {
                                 restrictUrls = restrictUrls,
                                 allowedDomains = allowedDomains,
                                 themeMode = currentThemeMode,
+                                selectedAppLanguageTag = selectedAppLanguageTag,
+                                effectiveLanguageTag = appLocaleTag,
+                                usesSystemLanguageSettings = systemLocaleIntent != null,
                                 hasOverlayPermission = hasOverlayPermission,
                                 hasNotificationPermission = hasNotificationPermission,
                                 isServiceRunning = isServiceRunning,
@@ -107,7 +112,7 @@ class MainActivity : AppCompatActivity() {
                                 onSaveUrl = { newUrl ->
                                     preferences.kioskUrl = newUrl
                                     currentUrl = preferences.kioskUrl
-                                    Toast.makeText(this, "URL Saved", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(this, getString(R.string.toast_url_saved), Toast.LENGTH_SHORT).show()
                                 },
                                 onChangeZoom = { newZoom ->
                                     preferences.pageZoom = newZoom
@@ -117,6 +122,16 @@ class MainActivity : AppCompatActivity() {
                                     preferences.themeMode = newMode
                                     currentThemeMode = newMode
                                     recreate()
+                                },
+                                onOpenSystemLanguageSettings = {
+                                    AppLocaleManager.createSystemAppLocaleSettingsIntent(this)?.let { intent ->
+                                        startActivity(intent)
+                                    }
+                                },
+                                onSelectAppLanguage = { tag ->
+                                    AppLocaleManager.setAppLanguageTag(tag)
+                                    selectedAppLanguageTag = AppLocaleManager.getSelectedAppLanguageTag()
+                                    appLocaleTag = AppLocaleManager.getEffectiveLanguageTag(this)
                                 },
                                 onToggleStatusBarPadding = { enabled ->
                                     preferences.injectStatusBarPadding = enabled
@@ -170,12 +185,20 @@ class MainActivity : AppCompatActivity() {
                                 onLaunchKioskDirectly = { launchKioskDirectly() },
                                 onClearWebCache = {
                                     WebDataManager.clearWebCache(this@MainActivity) {
-                                        Toast.makeText(this@MainActivity, "Web cache cleared", Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(
+                                            this@MainActivity,
+                                            getString(R.string.toast_web_cache_cleared),
+                                            Toast.LENGTH_SHORT
+                                        ).show()
                                     }
                                 },
                                 onClearWebAppData = {
                                     WebDataManager.clearWebAppData(this@MainActivity) {
-                                        Toast.makeText(this@MainActivity, "Web app data (cookies & storage) cleared", Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(
+                                            this@MainActivity,
+                                            getString(R.string.toast_web_app_data_cleared),
+                                            Toast.LENGTH_SHORT
+                                        ).show()
                                     }
                                 }
                             )
@@ -219,6 +242,7 @@ class MainActivity : AppCompatActivity() {
         currentThemeMode = preferences.themeMode
         isServiceRunning = preferences.isServiceEnabled
         autoStartOnBoot = preferences.autoStartOnBoot
+        selectedAppLanguageTag = AppLocaleManager.getSelectedAppLanguageTag()
         appLocaleTag = AppLocaleManager.getEffectiveLanguageTag(this)
     }
 
@@ -250,7 +274,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun startKioskService() {
         if (!Settings.canDrawOverlays(this)) {
-            Toast.makeText(this, "Overlay permission required", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, getString(R.string.toast_overlay_permission_required), Toast.LENGTH_SHORT).show()
             return
         }
         val intent = Intent(this, ScreenStateService::class.java)

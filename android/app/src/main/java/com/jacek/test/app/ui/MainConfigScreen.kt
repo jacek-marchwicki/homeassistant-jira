@@ -1,5 +1,6 @@
 package com.jacek.test.app.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -23,6 +24,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.DeleteForever
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.OpenInBrowser
@@ -40,11 +42,11 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -68,6 +70,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.jacek.test.app.R
+import com.jacek.test.app.data.AppLocaleManager
 import com.jacek.test.app.data.KioskPreferences
 import com.jacek.test.app.data.ThemeMode
 import kotlin.math.roundToInt
@@ -81,6 +84,9 @@ fun MainConfigScreen(
     restrictUrls: Boolean,
     allowedDomains: Set<String>,
     themeMode: ThemeMode = ThemeMode.SYSTEM,
+    selectedAppLanguageTag: String? = null,
+    effectiveLanguageTag: String = AppLocaleManager.LANG_EN,
+    usesSystemLanguageSettings: Boolean = false,
     hasOverlayPermission: Boolean,
     hasNotificationPermission: Boolean,
     isServiceRunning: Boolean,
@@ -91,6 +97,8 @@ fun MainConfigScreen(
     onSaveUrl: (String) -> Unit,
     onChangeZoom: (Int) -> Unit,
     onChangeThemeMode: (ThemeMode) -> Unit = {},
+    onOpenSystemLanguageSettings: () -> Unit = {},
+    onSelectAppLanguage: (String?) -> Unit = {},
     onToggleStatusBarPadding: (Boolean) -> Unit,
     onToggleRestrictUrls: (Boolean) -> Unit,
     onAddAllowedDomain: (String) -> Unit,
@@ -111,23 +119,34 @@ fun MainConfigScreen(
     var zoomSliderValue by remember(pageZoom) { mutableFloatStateOf(pageZoom.toFloat()) }
     var newDomainInput by remember { mutableStateOf("") }
     var showClearDataDialog by remember { mutableStateOf(false) }
+    var showLanguageDialog by remember { mutableStateOf(false) }
 
     val presets = listOf(
-        "HA Local (http)" to "http://homeassistant.local:8123",
-        "HA Demo (https)" to "https://demo.home-assistant.io",
-        "Google" to "https://www.google.com",
-        "Wikipedia" to "https://en.m.wikipedia.org"
+        stringResource(R.string.url_preset_ha_local) to "http://homeassistant.local:8123",
+        stringResource(R.string.url_preset_ha_demo) to "https://demo.home-assistant.io",
+        stringResource(R.string.url_preset_google) to "https://www.google.com",
+        stringResource(R.string.url_preset_wikipedia) to "https://en.m.wikipedia.org"
     )
 
     val zoomPresets = listOf(75, 100, 125, 150)
     val kioskHost = KioskPreferences.extractHost(currentUrl)
+
+    val effectiveLanguageName = when (effectiveLanguageTag) {
+        AppLocaleManager.LANG_PL -> stringResource(R.string.setting_language_polish)
+        else -> stringResource(R.string.setting_language_english)
+    }
+    val currentLanguageSummary = when (selectedAppLanguageTag) {
+        null -> stringResource(R.string.setting_language_system_with_value, effectiveLanguageName)
+        AppLocaleManager.LANG_PL -> stringResource(R.string.setting_language_polish)
+        else -> stringResource(R.string.setting_language_english)
+    }
 
     Scaffold(
         topBar = {
             CenterAlignedTopAppBar(
                 title = {
                     Text(
-                        text = "Kiosk Configuration",
+                        text = stringResource(R.string.config_title),
                         fontWeight = FontWeight.Bold
                     )
                 },
@@ -160,7 +179,7 @@ fun MainConfigScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(
-                        text = "System Permissions",
+                        text = stringResource(R.string.section_permissions_title),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -173,11 +192,17 @@ fun MainConfigScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Display Over Other Apps",
+                                text = stringResource(R.string.permission_overlay_title),
                                 fontWeight = FontWeight.Medium
                             )
                             Text(
-                                text = if (hasOverlayPermission) "Granted (Required for lockscreen trigger)" else "Missing (Required to launch from background)",
+                                text = stringResource(
+                                    if (hasOverlayPermission) {
+                                        R.string.permission_overlay_granted
+                                    } else {
+                                        R.string.permission_overlay_missing
+                                    }
+                                ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = if (hasOverlayPermission) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
                             )
@@ -191,12 +216,12 @@ fun MainConfigScreen(
                             ) {
                                 Icon(Icons.Default.Settings, contentDescription = null)
                                 Spacer(modifier = Modifier.padding(horizontal = 2.dp))
-                                Text("Grant")
+                                Text(stringResource(R.string.permission_grant_button))
                             }
                         } else {
                             Icon(
                                 imageVector = Icons.Default.CheckCircle,
-                                contentDescription = "Granted",
+                                contentDescription = stringResource(R.string.permission_granted_cd),
                                 tint = MaterialTheme.colorScheme.primary
                             )
                         }
@@ -210,11 +235,17 @@ fun MainConfigScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Notifications",
+                                text = stringResource(R.string.permission_notifications_title),
                                 fontWeight = FontWeight.Medium
                             )
                             Text(
-                                text = if (hasNotificationPermission) "Granted" else "Missing (Required for Foreground Service)",
+                                text = stringResource(
+                                    if (hasNotificationPermission) {
+                                        R.string.permission_notifications_granted
+                                    } else {
+                                        R.string.permission_notifications_missing
+                                    }
+                                ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = if (hasNotificationPermission) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
                             )
@@ -223,12 +254,12 @@ fun MainConfigScreen(
                             Button(onClick = onRequestNotificationPermission) {
                                 Icon(Icons.Default.Notifications, contentDescription = null)
                                 Spacer(modifier = Modifier.padding(horizontal = 2.dp))
-                                Text("Allow")
+                                Text(stringResource(R.string.permission_allow_button))
                             }
                         } else {
                             Icon(
                                 imageVector = Icons.Default.CheckCircle,
-                                contentDescription = "Granted",
+                                contentDescription = stringResource(R.string.permission_granted_cd),
                                 tint = MaterialTheme.colorScheme.primary
                             )
                         }
@@ -257,12 +288,18 @@ fun MainConfigScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Lockscreen Kiosk Service",
+                                text = stringResource(R.string.service_card_title),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = if (isServiceRunning) "Running (triggers kiosk on screen off/on)" else "Stopped",
+                                text = stringResource(
+                                    if (isServiceRunning) {
+                                        R.string.service_status_running
+                                    } else {
+                                        R.string.service_status_stopped
+                                    }
+                                ),
                                 style = MaterialTheme.typography.bodySmall
                             )
                         }
@@ -315,7 +352,7 @@ fun MainConfigScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(
-                        text = "Kiosk URL Configuration",
+                        text = stringResource(R.string.section_url_title),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -323,7 +360,7 @@ fun MainConfigScreen(
                     OutlinedTextField(
                         value = urlInput,
                         onValueChange = { urlInput = it },
-                        label = { Text("Webpage URL") },
+                        label = { Text(stringResource(R.string.url_field_label)) },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true
                     )
@@ -338,12 +375,12 @@ fun MainConfigScreen(
                         ) {
                             Icon(Icons.Default.Save, contentDescription = null)
                             Spacer(modifier = Modifier.padding(horizontal = 4.dp))
-                            Text("Save URL")
+                            Text(stringResource(R.string.url_save_button))
                         }
                     }
 
                     Text(
-                        text = "Quick Presets:",
+                        text = stringResource(R.string.url_quick_presets),
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.Medium
                     )
@@ -384,7 +421,7 @@ fun MainConfigScreen(
                             Icon(Icons.Default.ZoomIn, contentDescription = null)
                             Spacer(modifier = Modifier.padding(horizontal = 4.dp))
                             Text(
-                                text = "Webpage Zoom Level",
+                                text = stringResource(R.string.section_zoom_title),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -444,12 +481,18 @@ fun MainConfigScreen(
                             Spacer(modifier = Modifier.padding(horizontal = 4.dp))
                             Column {
                                 Text(
-                                    text = "Limit Allowed Webpages",
+                                    text = stringResource(R.string.section_whitelist_title),
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.SemiBold
                                 )
                                 Text(
-                                    text = if (restrictUrls) "Only allowed domains can be opened" else "All webpages permitted",
+                                    text = stringResource(
+                                        if (restrictUrls) {
+                                            R.string.whitelist_desc_restricted
+                                        } else {
+                                            R.string.whitelist_desc_unrestricted
+                                        }
+                                    ),
                                     style = MaterialTheme.typography.bodySmall
                                 )
                             }
@@ -462,7 +505,7 @@ fun MainConfigScreen(
 
                     if (restrictUrls) {
                         Text(
-                            text = "Default Kiosk host ($kioskHost) is always allowed.",
+                            text = stringResource(R.string.whitelist_default_host, kioskHost),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.primary
                         )
@@ -475,7 +518,7 @@ fun MainConfigScreen(
                             OutlinedTextField(
                                 value = newDomainInput,
                                 onValueChange = { newDomainInput = it },
-                                label = { Text("Add allowed domain (e.g. auth.local)") },
+                                label = { Text(stringResource(R.string.whitelist_add_domain_label)) },
                                 modifier = Modifier.weight(1f),
                                 singleLine = true
                             )
@@ -489,13 +532,13 @@ fun MainConfigScreen(
                                 enabled = newDomainInput.isNotBlank()
                             ) {
                                 Icon(Icons.Default.Add, contentDescription = null)
-                                Text("Add")
+                                Text(stringResource(R.string.whitelist_add_button))
                             }
                         }
 
                         if (allowedDomains.isNotEmpty()) {
                             Text(
-                                text = "Additional Allowed Domains:",
+                                text = stringResource(R.string.whitelist_additional_domains),
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.Medium
                             )
@@ -512,7 +555,7 @@ fun MainConfigScreen(
                                         trailingIcon = {
                                             Icon(
                                                 imageVector = Icons.Default.Close,
-                                                contentDescription = "Remove",
+                                                contentDescription = stringResource(R.string.whitelist_remove_cd),
                                                 modifier = Modifier.height(16.dp)
                                             )
                                         }
@@ -541,15 +584,15 @@ fun MainConfigScreen(
                         Spacer(modifier = Modifier.padding(horizontal = 4.dp))
                         Column {
                             Text(
-                                text = "App Theme",
+                                text = stringResource(R.string.section_theme_title),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold
                             )
                             Text(
                                 text = when (themeMode) {
-                                    ThemeMode.SYSTEM -> "System default (auto matches device setting)"
-                                    ThemeMode.LIGHT -> "Force Light theme"
-                                    ThemeMode.DARK -> "Force Dark theme"
+                                    ThemeMode.SYSTEM -> stringResource(R.string.theme_desc_system)
+                                    ThemeMode.LIGHT -> stringResource(R.string.theme_desc_light)
+                                    ThemeMode.DARK -> stringResource(R.string.theme_desc_dark)
                                 },
                                 style = MaterialTheme.typography.bodySmall
                             )
@@ -565,7 +608,7 @@ fun MainConfigScreen(
                             shape = SegmentedButtonDefaults.itemShape(index = 0, count = 3),
                             icon = { SegmentedButtonDefaults.Icon(active = themeMode == ThemeMode.SYSTEM) }
                         ) {
-                            Text("System")
+                            Text(stringResource(R.string.theme_option_system))
                         }
                         SegmentedButton(
                             selected = themeMode == ThemeMode.LIGHT,
@@ -573,7 +616,7 @@ fun MainConfigScreen(
                             shape = SegmentedButtonDefaults.itemShape(index = 1, count = 3),
                             icon = { SegmentedButtonDefaults.Icon(active = themeMode == ThemeMode.LIGHT) }
                         ) {
-                            Text("Light")
+                            Text(stringResource(R.string.theme_option_light))
                         }
                         SegmentedButton(
                             selected = themeMode == ThemeMode.DARK,
@@ -581,8 +624,72 @@ fun MainConfigScreen(
                             shape = SegmentedButtonDefaults.itemShape(index = 2, count = 3),
                             icon = { SegmentedButtonDefaults.Icon(active = themeMode == ThemeMode.DARK) }
                         ) {
-                            Text("Dark")
+                            Text(stringResource(R.string.theme_option_dark))
                         }
+                    }
+                }
+            }
+
+            // Language Selection Card (OS per-app language on API 33+, in-app fallback on API 26-32)
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            if (usesSystemLanguageSettings) {
+                                onOpenSystemLanguageSettings()
+                            } else {
+                                showLanguageDialog = true
+                            }
+                        }
+                        .padding(16.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Default.Language, contentDescription = null)
+                        Spacer(modifier = Modifier.padding(horizontal = 4.dp))
+                        Column {
+                            Text(
+                                text = stringResource(R.string.setting_language_title),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = currentLanguageSummary,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = stringResource(
+                                    if (usesSystemLanguageSettings) {
+                                        R.string.setting_language_desc_os
+                                    } else {
+                                        R.string.setting_language_desc_in_app
+                                    }
+                                ),
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.padding(horizontal = 4.dp))
+                    OutlinedButton(
+                        onClick = {
+                            if (usesSystemLanguageSettings) {
+                                onOpenSystemLanguageSettings()
+                            } else {
+                                showLanguageDialog = true
+                            }
+                        },
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Text(stringResource(R.string.setting_language_change_button))
                     }
                 }
             }
@@ -597,7 +704,7 @@ fun MainConfigScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(
-                        text = "Kiosk Layout & Behavior",
+                        text = stringResource(R.string.section_behavior_title),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -608,9 +715,12 @@ fun MainConfigScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Pass Status Bar Inset to Webpage", fontWeight = FontWeight.Medium)
                             Text(
-                                "Injects safe-area padding so content is not behind status bar",
+                                text = stringResource(R.string.setting_status_bar_inset_title),
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = stringResource(R.string.setting_status_bar_inset_desc),
                                 style = MaterialTheme.typography.bodySmall
                             )
                         }
@@ -700,9 +810,12 @@ fun MainConfigScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Show Floating Unlock Button", fontWeight = FontWeight.Medium)
                             Text(
-                                "Displays an on-screen Unlock / Reload bar",
+                                text = stringResource(R.string.setting_floating_exit_title),
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = stringResource(R.string.setting_floating_exit_desc),
                                 style = MaterialTheme.typography.bodySmall
                             )
                         }
@@ -724,7 +837,7 @@ fun MainConfigScreen(
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     Text(
-                        text = "WebView Storage & Cache",
+                        text = stringResource(R.string.section_web_storage_title),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -736,9 +849,12 @@ fun MainConfigScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Clear Web Cache", fontWeight = FontWeight.Medium)
                             Text(
-                                "Clears cached web pages, stylesheets, images, and network files",
+                                text = stringResource(R.string.storage_clear_cache_title),
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = stringResource(R.string.storage_clear_cache_desc),
                                 style = MaterialTheme.typography.bodySmall
                             )
                         }
@@ -749,7 +865,7 @@ fun MainConfigScreen(
                         ) {
                             Icon(Icons.Default.Cached, contentDescription = null)
                             Spacer(modifier = Modifier.padding(horizontal = 4.dp))
-                            Text("Clear Cache")
+                            Text(stringResource(R.string.storage_clear_cache_button))
                         }
                     }
 
@@ -760,9 +876,12 @@ fun MainConfigScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Clear Web App Data", fontWeight = FontWeight.Medium)
                             Text(
-                                "Clears cookies, local storage, session storage, databases, and saved logins",
+                                text = stringResource(R.string.storage_clear_data_title),
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = stringResource(R.string.storage_clear_data_desc),
                                 style = MaterialTheme.typography.bodySmall
                             )
                         }
@@ -776,7 +895,7 @@ fun MainConfigScreen(
                         ) {
                             Icon(Icons.Default.DeleteForever, contentDescription = null)
                             Spacer(modifier = Modifier.padding(horizontal = 4.dp))
-                            Text("Clear All Data")
+                            Text(stringResource(R.string.storage_clear_data_button))
                         }
                     }
                 }
@@ -794,7 +913,7 @@ fun MainConfigScreen(
                 ) {
                     Icon(Icons.Default.OpenInBrowser, contentDescription = null)
                     Spacer(modifier = Modifier.padding(horizontal = 4.dp))
-                    Text("Open Webpage (Preview in App)")
+                    Text(stringResource(R.string.action_open_webpage_preview))
                 }
 
                 OutlinedButton(
@@ -804,7 +923,7 @@ fun MainConfigScreen(
                 ) {
                     Icon(Icons.Default.Lock, contentDescription = null)
                     Spacer(modifier = Modifier.padding(horizontal = 4.dp))
-                    Text("Launch Kiosk Directly")
+                    Text(stringResource(R.string.action_launch_kiosk_directly))
                 }
             }
         }
@@ -813,12 +932,8 @@ fun MainConfigScreen(
     if (showClearDataDialog) {
         AlertDialog(
             onDismissRequest = { showClearDataDialog = false },
-            title = { Text("Clear All Web Data?") },
-            text = {
-                Text(
-                    "This will delete all cookies, local storage, databases, and saved session data for all web pages in the app. You will be logged out of active sessions (e.g. Home Assistant)."
-                )
-            },
+            title = { Text(stringResource(R.string.dialog_clear_data_title)) },
+            text = { Text(stringResource(R.string.dialog_clear_data_message)) },
             confirmButton = {
                 Button(
                     onClick = {
@@ -829,12 +944,57 @@ fun MainConfigScreen(
                         containerColor = MaterialTheme.colorScheme.error
                     )
                 ) {
-                    Text("Clear All Data")
+                    Text(stringResource(R.string.storage_clear_data_button))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showClearDataDialog = false }) {
-                    Text("Cancel")
+                    Text(stringResource(R.string.action_cancel))
+                }
+            }
+        )
+    }
+
+    if (showLanguageDialog) {
+        val options: List<Pair<String?, String>> = listOf(
+            null to stringResource(R.string.setting_language_system),
+            AppLocaleManager.LANG_EN to stringResource(R.string.setting_language_english),
+            AppLocaleManager.LANG_PL to stringResource(R.string.setting_language_polish)
+        )
+        AlertDialog(
+            onDismissRequest = { showLanguageDialog = false },
+            title = { Text(stringResource(R.string.setting_language_dialog_title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    options.forEach { (tag, label) ->
+                        val selected = selectedAppLanguageTag == tag
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .clickable {
+                                    showLanguageDialog = false
+                                    onSelectAppLanguage(tag)
+                                }
+                                .padding(horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(
+                                selected = selected,
+                                onClick = {
+                                    showLanguageDialog = false
+                                    onSelectAppLanguage(tag)
+                                }
+                            )
+                            Spacer(modifier = Modifier.padding(horizontal = 4.dp))
+                            Text(text = label, style = MaterialTheme.typography.bodyLarge)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showLanguageDialog = false }) {
+                    Text(stringResource(R.string.action_cancel))
                 }
             }
         )

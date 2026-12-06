@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.1
+
+- feat(backend): link recreated recurring tasks with clones and is cloned by references (HOME-15717)
+
 ## 0.12.0
 
 - feat: add online task completion statistics by week, month, and person with local date picker and header switcher (HOME-15718)

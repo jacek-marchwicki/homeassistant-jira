@@ -308,3 +308,41 @@ describe('Header settings icon', () => {
     });
   });
 });
+
+describe('Header task statistics entry point', () => {
+  it('renders an accessible Stats link with 44x44 touch target that opens Statistics view', async () => {
+    act(() => {
+      useBoardStore.setState({ isStatsOpen: false, currentView: 'people' });
+    });
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(<Header />);
+    });
+
+    const statsLink = container.querySelector('a[aria-label="Task Statistics"]') as HTMLAnchorElement;
+    expect(statsLink).not.toBeNull();
+    expect(statsLink.getAttribute('href')).toBe('/stats');
+    expect(statsLink.className).toContain('min-h-[44px]');
+    expect(statsLink.className).toContain('min-w-[44px]');
+
+    await act(async () => {
+      statsLink.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    });
+    expect(useBoardStore.getState().isStatsOpen).toBe(true);
+
+    // Clicking People view returns from Stats to People view
+    const peopleLink = container.querySelector('a[aria-label="People View"]') as HTMLAnchorElement;
+    await act(async () => {
+      peopleLink.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    });
+    expect(useBoardStore.getState().isStatsOpen).toBe(false);
+    expect(useBoardStore.getState().currentView).toBe('people');
+
+    act(() => {
+      root.unmount();
+    });
+    container.remove();
+  });
+});

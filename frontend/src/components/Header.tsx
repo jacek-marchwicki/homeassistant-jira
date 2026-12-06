@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect, useMemo } from 'react';
 import {
+  BarChart3,
   Check,
   ChevronDown,
   CloudOff,
@@ -37,6 +38,8 @@ export function Header({ canInstall = false, onInstall }: HeaderProps) {
     setTheme,
     currentView,
     setCurrentView,
+    isStatsOpen,
+    openStats,
     openSettings,
     issues,
     columns,
@@ -130,7 +133,7 @@ export function Header({ canInstall = false, onInstall }: HeaderProps) {
               }
             }}
             className={`flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1 sm:py-1.5 rounded-md text-xs transition-colors cursor-pointer select-none no-underline min-h-[32px] sm:min-h-[36px] ${
-              currentView === 'people'
+              !isStatsOpen && currentView === 'people'
                 ? 'bg-[var(--jira-primary)] text-white shadow-xs font-semibold'
                 : 'text-[var(--jira-text-secondary)] hover:text-[var(--jira-text-primary)]'
             }`}
@@ -141,7 +144,7 @@ export function Header({ canInstall = false, onInstall }: HeaderProps) {
             <span className="hidden sm:inline">People</span>
             <span
               className={`ml-0.5 px-1.5 py-0.5 rounded-full text-2xs font-bold ${
-                currentView === 'people'
+                !isStatsOpen && currentView === 'people'
                   ? 'bg-black/20 text-white'
                   : 'bg-[var(--jira-surface)] text-[var(--jira-text-secondary)]'
               }`}
@@ -160,7 +163,7 @@ export function Header({ canInstall = false, onInstall }: HeaderProps) {
               }
             }}
             className={`flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1 sm:py-1.5 rounded-md text-xs transition-colors cursor-pointer select-none no-underline min-h-[32px] sm:min-h-[36px] ${
-              currentView === 'backlog'
+              !isStatsOpen && currentView === 'backlog'
                 ? 'bg-[var(--jira-primary)] text-white shadow-xs font-semibold'
                 : 'text-[var(--jira-text-secondary)] hover:text-[var(--jira-text-primary)]'
             }`}
@@ -171,7 +174,7 @@ export function Header({ canInstall = false, onInstall }: HeaderProps) {
             <span className="hidden sm:inline">Backlog</span>
             <span
               className={`ml-0.5 px-1.5 py-0.5 rounded-full text-2xs font-bold ${
-                currentView === 'backlog'
+                !isStatsOpen && currentView === 'backlog'
                   ? 'bg-black/20 text-white'
                   : 'bg-[var(--jira-surface)] text-[var(--jira-text-secondary)]'
               }`}
@@ -180,6 +183,30 @@ export function Header({ canInstall = false, onInstall }: HeaderProps) {
             </span>
           </a>
         </div>
+
+        {/* Task Statistics Entry Point (Online-Only) */}
+        <a
+          href={buildHref({ kind: 'stats' })}
+          role="button"
+          onClick={(e) => {
+            if (shouldHandleNavigation(e)) {
+              e.preventDefault();
+              openStats();
+            }
+          }}
+          className={`flex items-center justify-center gap-1.5 px-2.5 sm:px-3 rounded-lg border text-xs font-semibold transition-colors cursor-pointer shrink-0 select-none no-underline min-h-[44px] min-w-[44px] ${
+            isStatsOpen
+              ? 'bg-[var(--jira-primary)] border-[var(--jira-primary)] text-white shadow-xs'
+              : 'border-[var(--jira-border)] bg-[var(--jira-canvas)] text-[var(--jira-text-secondary)] hover:text-[var(--jira-text-primary)] hover:bg-[var(--jira-surface-hover)]'
+          }`}
+          title="Task Statistics (Online-only)"
+          aria-label="Task Statistics"
+          aria-current={isStatsOpen ? 'page' : undefined}
+          data-testid="stats-nav-button"
+        >
+          <BarChart3 className="w-4 h-4 shrink-0" />
+          <span className="hidden sm:inline">Stats</span>
+        </a>
 
         {/* Sync & Live WebSocket Status */}
         <a

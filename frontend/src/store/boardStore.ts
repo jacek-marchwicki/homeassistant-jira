@@ -284,6 +284,7 @@ export interface BoardStoreState {
   geminiConfigured: boolean;
   geminiStats: GeminiUsageStats | null;
   isSettingsOpen: boolean;
+  isStatsOpen: boolean;
   errorMessage: string | null;
   rollbackQueue: Record<string, JiraIssue>;
   currentView: DashboardView;
@@ -325,6 +326,8 @@ export interface BoardStoreState {
   fetchAccountTypes: () => Promise<void>;
   openSettings: () => void;
   closeSettings: () => void;
+  openStats: () => void;
+  closeStats: () => void;
   toggleShowChildren: () => void;
   toggleHideImages: () => void;
   setHideImages: (hide: boolean) => void;
@@ -477,6 +480,7 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
   geminiConfigured: initialCache?.geminiConfigured ?? false,
   geminiStats: initialCache?.geminiStats ?? null,
   isSettingsOpen: initialRoute.kind === 'settings',
+  isStatsOpen: initialRoute.kind === 'stats',
   errorMessage: null,
   rollbackQueue: {},
   currentView: initialRoute.kind === 'view' ? initialRoute.view : loadCachedView(),
@@ -609,6 +613,7 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
     pushRoute({ kind: 'settings' });
     set({
       isSettingsOpen: true,
+      isStatsOpen: false,
       editingIssue: null,
       routeTaskKey: null,
       routeTaskStatus: null,
@@ -620,6 +625,26 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
   closeSettings: () => {
     const wasOpen = get().isSettingsOpen;
     set({ isSettingsOpen: false });
+    if (wasOpen) closeOverlayRoute({ kind: 'view', view: get().currentView });
+  },
+
+  openStats: () => {
+    pushRoute({ kind: 'stats' });
+    set({
+      isStatsOpen: true,
+      isSettingsOpen: false,
+      editingIssue: null,
+      routeTaskKey: null,
+      routeTaskStatus: null,
+      routeTaskError: null,
+      isCreateModalOpen: false,
+      isConnectionModalOpen: false,
+    });
+  },
+
+  closeStats: () => {
+    const wasOpen = get().isStatsOpen;
+    set({ isStatsOpen: false });
     if (wasOpen) closeOverlayRoute({ kind: 'view', view: get().currentView });
   },
 
@@ -679,6 +704,7 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
       isCreateModalOpen: false,
       isConnectionModalOpen: false,
       isSettingsOpen: false,
+      isStatsOpen: false,
     });
     try {
       const res = await fetch(getApiUrl(`/api/issues/${encodeURIComponent(key)}`), {
@@ -776,6 +802,7 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
       isCreateModalOpen: false,
       isConnectionModalOpen: false,
       isSettingsOpen: false,
+      isStatsOpen: false,
     });
   },
 
@@ -783,6 +810,18 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
     if (route.kind === 'settings') {
       set({
         isSettingsOpen: true,
+        isStatsOpen: false,
+        isConnectionModalOpen: false,
+        editingIssue: null,
+        routeTaskKey: null,
+        routeTaskStatus: null,
+        routeTaskError: null,
+        isCreateModalOpen: false,
+      });
+    } else if (route.kind === 'stats') {
+      set({
+        isStatsOpen: true,
+        isSettingsOpen: false,
         isConnectionModalOpen: false,
         editingIssue: null,
         routeTaskKey: null,
@@ -794,6 +833,7 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
       set({
         isConnectionModalOpen: true,
         isSettingsOpen: false,
+        isStatsOpen: false,
         isCreateModalOpen: false,
         editingIssue: null,
         routeTaskKey: null,
@@ -809,6 +849,7 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
         isCreateModalOpen: false,
         isConnectionModalOpen: false,
         isSettingsOpen: false,
+        isStatsOpen: false,
         editingIssue: existing || null,
       });
       void get().resolveRouteTask();
@@ -817,6 +858,7 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
         isCreateModalOpen: true,
         isConnectionModalOpen: false,
         isSettingsOpen: false,
+        isStatsOpen: false,
         editingIssue: null,
         routeTaskKey: null,
         routeTaskStatus: null,
@@ -833,6 +875,7 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
         isCreateModalOpen: false,
         isConnectionModalOpen: false,
         isSettingsOpen: false,
+        isStatsOpen: false,
       });
     } else {
       // Root: show the last used view, with no overlays.
@@ -847,6 +890,7 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
         isCreateModalOpen: false,
         isConnectionModalOpen: false,
         isSettingsOpen: false,
+        isStatsOpen: false,
       });
     }
   },

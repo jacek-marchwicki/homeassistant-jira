@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 import httpx
@@ -110,6 +110,7 @@ JIRA_ISSUE_FIELDS: list[str] = [
     "assignee",
     "created",
     "updated",
+    "resolutiondate",
     "duedate",
     "startDate",
     "customfield_10015",  # Start date
@@ -122,6 +123,18 @@ JIRA_ISSUE_FIELDS: list[str] = [
     "rank",
     "customfield_10009",
     "issuelinks",
+]
+
+JIRA_STATS_FIELDS: list[str] = [
+    "summary",
+    "issuetype",
+    "priority",
+    "status",
+    "assignee",
+    "created",
+    "updated",
+    "resolutiondate",
+    "customfield_10027",  # Recreate after
 ]
 
 
@@ -403,6 +416,8 @@ class JiraCloudClient(JiraClientProtocol):
                 description = None
 
         created_at = fields.get("created") or fields.get("created_at")
+        raw_resolved_at = fields.get("resolutiondate") or fields.get("resolved_at")
+        resolved_at = str(raw_resolved_at) if raw_resolved_at is not None else None
         url = self._determine_browse_url(data, key)
 
         # Issue Links (cloned, blocked, relates, etc.)
@@ -509,6 +524,7 @@ class JiraCloudClient(JiraClientProtocol):
             rank=rank,
             created_at=created_at,
             updated_at=updated_at,
+            resolved_at=resolved_at,
             issue_links=issue_links,
         )
 
@@ -643,6 +659,143 @@ class JiraCloudClient(JiraClientProtocol):
                 }
                 if next_page_token:
                     page_params["nextPageToken"] = next_page_token
+
+                next_res = await self._send_request("GET", search_endpoint, params=page_params)
+                self._handle_response_errors(next_res)
+                page_data = next_res.json()
+                page_issues = page_data.get("issues", [])
+                if not page_issues:
+                    break
+                issues_raw.extend(page_issues)
+                page_count += 1
+                next_page_token = page_data.get("nextPageToken")
+                is_last = page_data.get("isLast", False) or (
+                    len(issues_raw) >= total and not next_page_token
+                )
+                if len(page_issues) < 100 and not next_page_token:
+                    break
+
+            return [self._parse_issue(issue) for issue in issues_raw]
+        except httpx.RequestError as exc:
+            raise JiraAPIError(
+                f"Failed to connect to Jira: {self._format_request_error(exc)}", status_code=503
+            ) from exc
+
+    async def get_completed_issues(
+        self,
+        board_id: str,
+        start_date: str,
+        end_date: str,
+    ) -> list[JiraIssue]:
+        """Fetch completed (Done) issues within an inclusive YYYY-MM-DD date range.
+
+        Queries Jira Cloud online using JQL with a 1-day buffer around the requested
+        dates to avoid timezone boundary misses, paginating cleanly up to 2,000 issues.
+        """
+        start_dt = date.fromisoformat(start_date)
+        end_dt = date.fromisoformat(end_date)
+        jql_start = (start_dt - timedelta(days=1)).isoformat()
+        jql_end = (end_dt + timedelta(days=2)).isoformat()
+
+        date_clause = (
+            "statusCategory = Done AND ("
+            f"(resolved >= '{jql_start}' AND resolved < '{jql_end}') OR "
+            f"(resolved is EMPTY AND updated >= '{jql_start}' AND updated < '{jql_end}')"
+            ") ORDER BY updated DESC"
+        )
+        fields_str = ",".join(JIRA_STATS_FIELDS)
+        max_pages = 20
+
+        try:
+            # 1. If board_id is numeric, try Jira Agile API with JQL filter first
+            if board_id and board_id.isdigit():
+                agile_params: dict[str, Any] = {
+                    "jql": date_clause,
+                    "maxResults": 100,
+                    "startAt": 0,
+                    "fields": fields_str,
+                }
+                res = await self._send_request(
+                    "GET",
+                    f"/rest/agile/1.0/board/{board_id}/issue",
+                    params=agile_params,
+                )
+                should_fallback = res.status_code in (400, 404) or (
+                    res.status_code == 401 and "scope does not match" in res.text.lower()
+                )
+                if not should_fallback:
+                    self._handle_response_errors(res)
+                    data = res.json()
+                    issues_raw = list(data.get("issues", []))
+                    total = data.get("total", len(issues_raw))
+                    is_last = data.get("isLast", len(issues_raw) >= total)
+                    page_count = 1
+                    while not is_last and len(issues_raw) < total and page_count < max_pages:
+                        next_params: dict[str, Any] = {
+                            "jql": date_clause,
+                            "maxResults": 100,
+                            "startAt": len(issues_raw),
+                            "fields": fields_str,
+                        }
+                        next_res = await self._send_request(
+                            "GET",
+                            f"/rest/agile/1.0/board/{board_id}/issue",
+                            params=next_params,
+                        )
+                        self._handle_response_errors(next_res)
+                        page_data = next_res.json()
+                        page_issues = page_data.get("issues", [])
+                        if not page_issues:
+                            break
+                        issues_raw.extend(page_issues)
+                        page_count += 1
+                        is_last = page_data.get("isLast", len(issues_raw) >= total)
+                        if len(page_issues) < 100:
+                            break
+                    return [self._parse_issue(issue) for issue in issues_raw]
+
+            # 2. Modern JQL search (/rest/api/3/search/jql with /rest/api/3/search fallback)
+            jql = (
+                f"project = '{board_id}' AND {date_clause}"
+                if (board_id and not board_id.isdigit())
+                else date_clause
+            )
+            search_endpoint = "/rest/api/3/search/jql"
+            search_params: dict[str, Any] = {
+                "jql": jql,
+                "fields": fields_str,
+                "maxResults": 100,
+            }
+            res = await self._send_request("GET", search_endpoint, params=search_params)
+            if res.status_code == 404:
+                search_endpoint = "/rest/api/3/search"
+                search_params["startAt"] = 0
+                res = await self._send_request("GET", search_endpoint, params=search_params)
+
+            self._handle_response_errors(res)
+            data = res.json()
+            issues_raw = list(data.get("issues", []))
+            total = data.get("total", len(issues_raw))
+            next_page_token = data.get("nextPageToken")
+            is_last = data.get("isLast", False) or (
+                len(issues_raw) >= total and not next_page_token
+            )
+
+            page_count = 1
+            while (
+                not is_last
+                and (len(issues_raw) < total or next_page_token)
+                and page_count < max_pages
+            ):
+                page_params: dict[str, Any] = {
+                    "jql": jql,
+                    "fields": fields_str,
+                    "maxResults": 100,
+                }
+                if next_page_token:
+                    page_params["nextPageToken"] = next_page_token
+                else:
+                    page_params["startAt"] = len(issues_raw)
 
                 next_res = await self._send_request("GET", search_endpoint, params=page_params)
                 self._handle_response_errors(next_res)

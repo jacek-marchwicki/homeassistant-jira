@@ -19,6 +19,7 @@ import time
 import uuid
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from datetime import date as date_cls
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal
@@ -70,7 +71,11 @@ from jira_dashboard.domain import (
     JiraStatus,
     JiraUser,
     Priority,
+    StatsPeriod,
     StatusCategory,
+    TaskStatsResponse,
+    aggregate_task_stats,
+    compute_period_range,
     compute_top_rank_and_before_key,
     issue_sort_key,
     rank_before,
@@ -1833,6 +1838,73 @@ async def get_board(refresh: bool = Query(default=False)) -> BoardResponse:
 async def get_gemini_usage_stats() -> GeminiUsageStats:
     """Get Gemini image generation daily usage and limits."""
     return get_gemini_stats()
+
+
+@app.get("/api/stats", response_model=TaskStatsResponse)
+async def get_task_stats(
+    period: StatsPeriod = "month",
+    date: str | None = None,
+    assignee_id: str | None = None,
+) -> TaskStatsResponse:
+    """Compute online-only task completion statistics for a week or month directly from Jira."""
+    anchor_date: date_cls | None = None
+    if date is not None and date.strip():
+        raw_date = date.strip()
+        if len(raw_date) != 10:
+            raise HTTPException(
+                status_code=400,
+                detail="Invalid date format. Expected YYYY-MM-DD.",
+            )
+        try:
+            anchor_date = date_cls.fromisoformat(raw_date)
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=400,
+                detail="Invalid date format. Expected YYYY-MM-DD.",
+            ) from exc
+
+    start_date, end_date, label = compute_period_range(period, anchor_date)
+
+    try:
+        completed_issues = await jira_client.get_completed_issues(
+            settings.jira_board_id,
+            start_date.isoformat(),
+            end_date.isoformat(),
+        )
+    except JiraAPIError as exc:
+        logger.warning("Failed to fetch task statistics from Jira: %s", exc)
+        status_code = (
+            exc.status_code if exc.status_code in (400, 401, 403, 404, 429, 502, 503, 504) else 502
+        )
+        raise HTTPException(status_code=status_code, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.warning("Unexpected error fetching task statistics from Jira: %s", exc)
+        raise HTTPException(
+            status_code=503,
+            detail=f"Unable to reach Jira for statistics: {exc}",
+        ) from exc
+
+    assignable_users: list[JiraUser] = []
+    try:
+        proj = None
+        if settings.jira_board_id and not settings.jira_board_id.isdigit():
+            proj = settings.jira_board_id.split("-")[0].upper()
+        assignable_users = await jira_client.get_assignable_users(
+            board_id=settings.jira_board_id,
+            project_key=proj,
+        )
+    except Exception as exc:
+        logger.debug("Could not fetch assignable users for stats: %s", exc)
+
+    return aggregate_task_stats(
+        issues=completed_issues,
+        period=period,
+        start_date=start_date,
+        end_date=end_date,
+        label=label,
+        assignee_id=assignee_id,
+        available_assignees=assignable_users,
+    )
 
 
 @app.get("/api/users", response_model=list[JiraUser])

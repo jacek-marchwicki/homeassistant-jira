@@ -79,12 +79,19 @@ describe('navigation history', () => {
     expect(buildPath({ kind: 'settings' })).toBe('/settings');
   });
 
+  it('parses and builds the stats route', () => {
+    expect(parseRoute('/stats')).toEqual({ kind: 'stats' });
+    expect(parseRoute('/stats/extra')).toEqual({ kind: 'root' });
+    expect(buildPath({ kind: 'stats' })).toBe('/stats');
+  });
+
   it('buildHref generates full URLs with or without base path', () => {
     expect(buildHref({ kind: 'view', view: 'backlog' })).toBe('/backlog');
     expect(buildHref({ kind: 'task', key: 'HOME-123' })).toBe('/task/HOME-123');
     expect(buildHref({ kind: 'create' })).toBe('/create');
     expect(buildHref({ kind: 'status' })).toBe('/status');
     expect(buildHref({ kind: 'settings' })).toBe('/settings');
+    expect(buildHref({ kind: 'stats' })).toBe('/stats');
   });
 
   it('shouldHandleNavigation accurately distinguishes plain left clicks from modified or right clicks', () => {

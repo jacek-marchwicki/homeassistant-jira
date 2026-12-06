@@ -15,6 +15,7 @@ export type Route =
   | { kind: 'create' }
   | { kind: 'status' }
   | { kind: 'settings' }
+  | { kind: 'stats' }
   | { kind: 'root' };
 
 const VIEWS: RouteView[] = ['people', 'backlog'];
@@ -45,6 +46,7 @@ export function parseRoute(pathname: string): Route {
   if (first === 'create' && segments.length === 1) return { kind: 'create' };
   if (first === 'status' && segments.length === 1) return { kind: 'status' };
   if (first === 'settings' && segments.length === 1) return { kind: 'settings' };
+  if (first === 'stats' && segments.length === 1) return { kind: 'stats' };
   if (segments.length === 1 && (VIEWS as string[]).includes(first)) {
     return { kind: 'view', view: first as RouteView };
   }
@@ -64,6 +66,8 @@ export function buildPath(route: Route): string {
       return '/status';
     case 'settings':
       return '/settings';
+    case 'stats':
+      return '/stats';
     default:
       return '/';
   }

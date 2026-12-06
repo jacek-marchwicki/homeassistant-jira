@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BarChart3,
   Calendar,
@@ -15,9 +15,12 @@ import {
   WifiOff,
 } from 'lucide-react';
 import { AssigneeAvatar } from './AssigneeAvatar.tsx';
-import { StatsPeriod, TaskStatsResponse } from '../types/jira.ts';
+import { JiraUser, StatsPeriod, TaskStatsResponse } from '../types/jira.ts';
 import { getApiUrl } from '../utils/paths.ts';
 import {
+  canNavigateNext,
+  clampAnchorDateToPresent,
+  computeLocalPeriodRange,
   computeSharePercent,
   formatAnchorDate,
   isCurrentPeriod,
@@ -27,23 +30,29 @@ import {
 export interface StatsViewProps {
   /** Optional initial anchor date (YYYY-MM-DD), useful for deterministic testing. */
   initialDate?: string;
+  /** Optional reference 'today' Date for deterministic current/future boundary checks in tests. */
+  today?: Date;
 }
 
-export function StatsView({ initialDate }: StatsViewProps = {}) {
+export function StatsView({ initialDate, today }: StatsViewProps = {}) {
+  const getToday = useCallback(() => today ?? new Date(), [today]);
+
   const [period, setPeriod] = useState<StatsPeriod>('month');
-  const [anchorDate, setAnchorDate] = useState<string>(
-    () => initialDate || formatAnchorDate(new Date())
+  const [anchorDate, setAnchorDate] = useState<string>(() =>
+    clampAnchorDateToPresent('month', initialDate || formatAnchorDate(today ?? new Date()), today ?? new Date())
   );
   const [selectedAssigneeId, setSelectedAssigneeId] = useState<string | null>(null);
   const [recurringOnly, setRecurringOnly] = useState<boolean>(false);
 
   const [stats, setStats] = useState<TaskStatsResponse | null>(null);
+  const [availableAssignees, setAvailableAssignees] = useState<JiraUser[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const [isOnline, setIsOnline] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? navigator.onLine !== false : true
   );
   const [retryCounter, setRetryCounter] = useState<number>(0);
+  const requestIdRef = useRef<number>(0);
 
   // Track browser online/offline transitions live (feature is strictly online-only)
   useEffect(() => {
@@ -63,7 +72,7 @@ export function StatsView({ initialDate }: StatsViewProps = {}) {
   }, []);
 
   const fetchStats = useCallback(
-    async (signal: AbortSignal) => {
+    async (signal: AbortSignal, requestId: number) => {
       if (typeof navigator !== 'undefined' && navigator.onLine === false) {
         setIsOnline(false);
         setIsLoading(false);
@@ -99,13 +108,16 @@ export function StatsView({ initialDate }: StatsViewProps = {}) {
           throw new Error(detail);
         }
         const data = (await res.json()) as TaskStatsResponse;
-        if (!signal.aborted) {
+        if (!signal.aborted && requestId === requestIdRef.current) {
           setStats(data);
+          if (Array.isArray(data.available_assignees)) {
+            setAvailableAssignees(data.available_assignees);
+          }
           setIsLoading(false);
           setError(null);
         }
       } catch (err) {
-        if (signal.aborted) return;
+        if (signal.aborted || requestId !== requestIdRef.current) return;
         const msg =
           err instanceof Error && err.message
             ? err.message
@@ -118,19 +130,48 @@ export function StatsView({ initialDate }: StatsViewProps = {}) {
   );
 
   useEffect(() => {
+    const requestId = ++requestIdRef.current;
     if (!isOnline) {
       setIsLoading(false);
       return;
     }
     const controller = new AbortController();
-    void fetchStats(controller.signal);
+    void fetchStats(controller.signal, requestId);
     return () => controller.abort();
   }, [fetchStats, isOnline, retryCounter]);
 
-  const onCurrentPeriod = useMemo(
-    () => isCurrentPeriod(anchorDate, period),
-    [anchorDate, period]
+  const localPeriod = useMemo(
+    () => computeLocalPeriodRange(period, anchorDate),
+    [period, anchorDate]
   );
+
+  const referenceNow = getToday();
+  const onCurrentPeriod = isCurrentPeriod(anchorDate, period, referenceNow);
+  const canGoNext = canNavigateNext(period, anchorDate, referenceNow);
+
+  const handlePeriodChange = (nextPeriod: StatsPeriod) => {
+    setPeriod(nextPeriod);
+    setAnchorDate((current) => clampAnchorDateToPresent(nextPeriod, current, getToday()));
+  };
+
+  const handlePrevPeriod = () => {
+    setAnchorDate((current) => shiftAnchorDate(current, period, -1));
+  };
+
+  const handleNextPeriod = () => {
+    setAnchorDate((current) => {
+      const now = getToday();
+      if (!canNavigateNext(period, current, now)) {
+        return current;
+      }
+      const shifted = shiftAnchorDate(current, period, 1);
+      return clampAnchorDateToPresent(period, shifted, now);
+    });
+  };
+
+  const handleCurrentPeriod = () => {
+    setAnchorDate(formatAnchorDate(getToday()));
+  };
 
   const visibleTasks = useMemo(() => {
     if (!stats) return [];
@@ -211,7 +252,7 @@ export function StatsView({ initialDate }: StatsViewProps = {}) {
           >
             <button
               type="button"
-              onClick={() => setPeriod('week')}
+              onClick={() => handlePeriodChange('week')}
               aria-pressed={period === 'week'}
               data-testid="stats-period-week"
               className={`min-h-[44px] px-4 rounded-md text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
@@ -224,7 +265,7 @@ export function StatsView({ initialDate }: StatsViewProps = {}) {
             </button>
             <button
               type="button"
-              onClick={() => setPeriod('month')}
+              onClick={() => handlePeriodChange('month')}
               aria-pressed={period === 'month'}
               data-testid="stats-period-month"
               className={`min-h-[44px] px-4 rounded-md text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
@@ -243,7 +284,7 @@ export function StatsView({ initialDate }: StatsViewProps = {}) {
           <div className="flex items-center gap-1.5 sm:gap-2">
             <button
               type="button"
-              onClick={() => setAnchorDate((d) => shiftAnchorDate(d, period, -1))}
+              onClick={handlePrevPeriod}
               aria-label={`Previous ${period}`}
               title={`Previous ${period}`}
               data-testid="stats-prev-period"
@@ -258,17 +299,18 @@ export function StatsView({ initialDate }: StatsViewProps = {}) {
                 className="text-sm font-semibold text-[var(--jira-text-primary)] whitespace-nowrap"
                 data-testid="stats-period-label"
               >
-                {stats?.label || anchorDate}
+                {localPeriod.label}
               </span>
             </div>
 
             <button
               type="button"
-              onClick={() => setAnchorDate((d) => shiftAnchorDate(d, period, 1))}
+              onClick={handleNextPeriod}
+              disabled={!canGoNext}
               aria-label={`Next ${period}`}
-              title={`Next ${period}`}
+              title={canGoNext ? `Next ${period}` : `Cannot navigate past current ${period}`}
               data-testid="stats-next-period"
-              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg border border-[var(--jira-border)] bg-[var(--jira-canvas)] text-[var(--jira-text-secondary)] hover:text-[var(--jira-text-primary)] hover:bg-[var(--jira-surface-hover)] transition-colors cursor-pointer"
+              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg border border-[var(--jira-border)] bg-[var(--jira-canvas)] text-[var(--jira-text-secondary)] hover:text-[var(--jira-text-primary)] hover:bg-[var(--jira-surface-hover)] transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-[var(--jira-canvas)] disabled:hover:text-[var(--jira-text-secondary)]"
             >
               <ChevronRight className="w-5 h-5" />
             </button>
@@ -276,7 +318,7 @@ export function StatsView({ initialDate }: StatsViewProps = {}) {
             {!onCurrentPeriod && (
               <button
                 type="button"
-                onClick={() => setAnchorDate(formatAnchorDate(new Date()))}
+                onClick={handleCurrentPeriod}
                 data-testid="stats-current-period"
                 className="min-h-[44px] px-3 rounded-lg border border-[var(--jira-primary)]/40 bg-[var(--jira-primary)]/10 text-[var(--jira-primary)] hover:bg-[var(--jira-primary)] hover:text-white text-xs font-semibold transition-colors cursor-pointer"
               >
@@ -342,7 +384,7 @@ export function StatsView({ initialDate }: StatsViewProps = {}) {
             <span>All People</span>
           </button>
 
-          {(stats?.available_assignees || []).map((person) => {
+          {availableAssignees.map((person) => {
             const accId = person.account_id || person.accountId || '';
             const name = person.display_name || person.displayName || 'Unknown';
             if (!accId) return null;
@@ -416,7 +458,7 @@ export function StatsView({ initialDate }: StatsViewProps = {}) {
             <span>Retry</span>
           </button>
         </section>
-      ) : isLoading && !stats ? (
+      ) : isLoading ? (
         <section
           role="status"
           aria-live="polite"
@@ -430,17 +472,6 @@ export function StatsView({ initialDate }: StatsViewProps = {}) {
         </section>
       ) : stats ? (
         <div className="mt-5 space-y-5 relative">
-          {isLoading && (
-            <div
-              className="flex items-center gap-2 text-xs text-[var(--jira-text-secondary)]"
-              role="status"
-              data-testid="stats-refreshing"
-            >
-              <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--jira-primary)]" />
-              <span>Updating statistics...</span>
-            </div>
-          )}
-
           {/* Summary KPI Cards */}
           <section
             aria-label="Summary metrics"
@@ -460,7 +491,7 @@ export function StatsView({ initialDate }: StatsViewProps = {}) {
                 {stats.total_completed}
               </div>
               <p className="mt-1 text-xs text-[var(--jira-text-muted)]">
-                {stats.start_date} – {stats.end_date}
+                {localPeriod.startDate} – {localPeriod.endDate}
               </p>
             </div>
 

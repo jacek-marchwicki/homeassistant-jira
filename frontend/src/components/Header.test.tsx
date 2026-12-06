@@ -310,7 +310,7 @@ describe('Header settings icon', () => {
 });
 
 describe('Header task statistics entry point', () => {
-  it('renders an accessible Stats link with 44x44 touch target that opens Statistics view', async () => {
+  it('renders Stats inside the People/Backlog switcher box with mutually exclusive active state and 44x44 touch targets', async () => {
     act(() => {
       useBoardStore.setState({ isStatsOpen: false, currentView: 'people' });
     });
@@ -321,24 +321,59 @@ describe('Header task statistics entry point', () => {
       root.render(<Header />);
     });
 
-    const statsLink = container.querySelector('a[aria-label="Task Statistics"]') as HTMLAnchorElement;
+    const switcher = container.querySelector('[data-testid="board-view-switcher"]');
+    expect(switcher).not.toBeNull();
+
+    const peopleLink = switcher?.querySelector('a[aria-label="People View"]') as HTMLAnchorElement;
+    const backlogLink = switcher?.querySelector('a[aria-label="Backlog View"]') as HTMLAnchorElement;
+    const statsLink = switcher?.querySelector('a[aria-label="Task Statistics"]') as HTMLAnchorElement;
+
+    expect(peopleLink).not.toBeNull();
+    expect(backlogLink).not.toBeNull();
     expect(statsLink).not.toBeNull();
     expect(statsLink.getAttribute('href')).toBe('/stats');
     expect(statsLink.className).toContain('min-h-[44px]');
     expect(statsLink.className).toContain('min-w-[44px]');
 
+    // Initially People is active, Backlog and Stats are inactive
+    expect(peopleLink.getAttribute('aria-current')).toBe('page');
+    expect(backlogLink.getAttribute('aria-current')).toBeNull();
+    expect(statsLink.getAttribute('aria-current')).toBeNull();
+
+    // Clicking Stats activates Stats and deactivates People & Backlog
+    await act(async () => {
+      statsLink.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    });
+    expect(useBoardStore.getState().isStatsOpen).toBe(true);
+    expect(statsLink.getAttribute('aria-current')).toBe('page');
+    expect(statsLink.className).toContain('bg-[var(--jira-primary)]');
+    expect(peopleLink.getAttribute('aria-current')).toBeNull();
+    expect(peopleLink.className).not.toContain('bg-[var(--jira-primary)]');
+    expect(backlogLink.getAttribute('aria-current')).toBeNull();
+    expect(backlogLink.className).not.toContain('bg-[var(--jira-primary)]');
+
+    // Clicking Backlog while Stats is open closes Stats and activates Backlog
+    await act(async () => {
+      backlogLink.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    });
+    expect(useBoardStore.getState().isStatsOpen).toBe(false);
+    expect(useBoardStore.getState().currentView).toBe('backlog');
+    expect(backlogLink.getAttribute('aria-current')).toBe('page');
+    expect(statsLink.getAttribute('aria-current')).toBeNull();
+
+    // Open Stats again, then click People to return to People view
     await act(async () => {
       statsLink.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
     });
     expect(useBoardStore.getState().isStatsOpen).toBe(true);
 
-    // Clicking People view returns from Stats to People view
-    const peopleLink = container.querySelector('a[aria-label="People View"]') as HTMLAnchorElement;
     await act(async () => {
       peopleLink.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
     });
     expect(useBoardStore.getState().isStatsOpen).toBe(false);
     expect(useBoardStore.getState().currentView).toBe('people');
+    expect(peopleLink.getAttribute('aria-current')).toBe('page');
+    expect(statsLink.getAttribute('aria-current')).toBeNull();
 
     act(() => {
       root.unmount();

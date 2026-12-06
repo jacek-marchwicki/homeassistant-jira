@@ -120,9 +120,11 @@ export function Header({ canInstall = false, onInstall }: HeaderProps) {
           </div>
         </div>
 
-        {/* View Switcher: People vs Backlog - Text hidden on mobile in favor of icons */}
-        <div className="flex items-center p-0.5 sm:p-1 rounded-lg border border-[var(--jira-border)] bg-[var(--jira-canvas)] shrink-0">
-
+        {/* View Switcher: People, Backlog, Stats - Text hidden on mobile in favor of icons */}
+        <div
+          className="flex items-center p-0.5 sm:p-1 rounded-lg border border-[var(--jira-border)] bg-[var(--jira-canvas)] shrink-0"
+          data-testid="board-view-switcher"
+        >
           <a
             href={buildHref({ kind: 'view', view: 'people' })}
             role="button"
@@ -132,15 +134,16 @@ export function Header({ canInstall = false, onInstall }: HeaderProps) {
                 setCurrentView('people');
               }
             }}
-            className={`flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1 sm:py-1.5 rounded-md text-xs transition-colors cursor-pointer select-none no-underline min-h-[32px] sm:min-h-[36px] ${
+            className={`flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1 sm:py-1.5 rounded-md text-xs transition-colors cursor-pointer select-none no-underline min-h-[44px] min-w-[44px] ${
               !isStatsOpen && currentView === 'people'
                 ? 'bg-[var(--jira-primary)] text-white shadow-xs font-semibold'
                 : 'text-[var(--jira-text-secondary)] hover:text-[var(--jira-text-primary)]'
             }`}
             title="People View (Grouped by Assignee)"
             aria-label="People View"
+            aria-current={!isStatsOpen && currentView === 'people' ? 'page' : undefined}
           >
-            <Users className="w-3.5 h-3.5" />
+            <Users className="w-3.5 h-3.5 shrink-0" />
             <span className="hidden sm:inline">People</span>
             <span
               className={`ml-0.5 px-1.5 py-0.5 rounded-full text-2xs font-bold ${
@@ -162,15 +165,16 @@ export function Header({ canInstall = false, onInstall }: HeaderProps) {
                 setCurrentView('backlog');
               }
             }}
-            className={`flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1 sm:py-1.5 rounded-md text-xs transition-colors cursor-pointer select-none no-underline min-h-[32px] sm:min-h-[36px] ${
+            className={`flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1 sm:py-1.5 rounded-md text-xs transition-colors cursor-pointer select-none no-underline min-h-[44px] min-w-[44px] ${
               !isStatsOpen && currentView === 'backlog'
                 ? 'bg-[var(--jira-primary)] text-white shadow-xs font-semibold'
                 : 'text-[var(--jira-text-secondary)] hover:text-[var(--jira-text-primary)]'
             }`}
             title="Backlog View (List of Issues)"
             aria-label="Backlog View"
+            aria-current={!isStatsOpen && currentView === 'backlog' ? 'page' : undefined}
           >
-            <ListTodo className="w-3.5 h-3.5" />
+            <ListTodo className="w-3.5 h-3.5 shrink-0" />
             <span className="hidden sm:inline">Backlog</span>
             <span
               className={`ml-0.5 px-1.5 py-0.5 rounded-full text-2xs font-bold ${
@@ -182,31 +186,30 @@ export function Header({ canInstall = false, onInstall }: HeaderProps) {
               {backlogIssues.length}
             </span>
           </a>
-        </div>
 
-        {/* Task Statistics Entry Point (Online-Only) */}
-        <a
-          href={buildHref({ kind: 'stats' })}
-          role="button"
-          onClick={(e) => {
-            if (shouldHandleNavigation(e)) {
-              e.preventDefault();
-              openStats();
-            }
-          }}
-          className={`flex items-center justify-center gap-1.5 px-2.5 sm:px-3 rounded-lg border text-xs font-semibold transition-colors cursor-pointer shrink-0 select-none no-underline min-h-[44px] min-w-[44px] ${
-            isStatsOpen
-              ? 'bg-[var(--jira-primary)] border-[var(--jira-primary)] text-white shadow-xs'
-              : 'border-[var(--jira-border)] bg-[var(--jira-canvas)] text-[var(--jira-text-secondary)] hover:text-[var(--jira-text-primary)] hover:bg-[var(--jira-surface-hover)]'
-          }`}
-          title="Task Statistics (Online-only)"
-          aria-label="Task Statistics"
-          aria-current={isStatsOpen ? 'page' : undefined}
-          data-testid="stats-nav-button"
-        >
-          <BarChart3 className="w-4 h-4 shrink-0" />
-          <span className="hidden sm:inline">Stats</span>
-        </a>
+          <a
+            href={buildHref({ kind: 'stats' })}
+            role="button"
+            onClick={(e) => {
+              if (shouldHandleNavigation(e)) {
+                e.preventDefault();
+                openStats();
+              }
+            }}
+            className={`flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1 sm:py-1.5 rounded-md text-xs transition-colors cursor-pointer select-none no-underline min-h-[44px] min-w-[44px] ${
+              isStatsOpen
+                ? 'bg-[var(--jira-primary)] text-white shadow-xs font-semibold'
+                : 'text-[var(--jira-text-secondary)] hover:text-[var(--jira-text-primary)]'
+            }`}
+            title="Task Statistics (Online-only)"
+            aria-label="Task Statistics"
+            aria-current={isStatsOpen ? 'page' : undefined}
+            data-testid="stats-nav-button"
+          >
+            <BarChart3 className="w-3.5 h-3.5 shrink-0" />
+            <span className="hidden sm:inline">Stats</span>
+          </a>
+        </div>
 
         {/* Sync & Live WebSocket Status */}
         <a

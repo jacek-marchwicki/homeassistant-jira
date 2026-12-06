@@ -6,6 +6,8 @@ import { TaskStatsResponse } from '../types/jira.ts';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
+const REF_TODAY = new Date(2026, 11, 6); // Sunday, Dec 6, 2026 (W49: Nov 30 - Dec 6)
+
 const MOCK_MONTH_STATS: TaskStatsResponse = {
   period: 'month',
   start_date: '2026-12-01',
@@ -94,7 +96,7 @@ describe('StatsView component', () => {
     vi.restoreAllMocks();
   });
 
-  it('displays loading indicator before stats resolve and renders KPIs, people, and recurring counts', async () => {
+  it('displays local formatted period label immediately while stats are loading and renders KPIs once resolved', async () => {
     let resolveFetch!: (val: Response) => void;
     global.fetch = vi.fn().mockImplementation(
       () =>
@@ -104,9 +106,13 @@ describe('StatsView component', () => {
     );
 
     await act(async () => {
-      root.render(<StatsView initialDate="2026-12-06" />);
+      root.render(<StatsView initialDate="2026-12-06" today={REF_TODAY} />);
     });
 
+    // Period label is already formatted locally before fetch resolves!
+    expect(container.querySelector('[data-testid="stats-period-label"]')?.textContent).toBe(
+      'December 2026'
+    );
     expect(container.querySelector('[data-testid="stats-loading"]')).not.toBeNull();
 
     await act(async () => {
@@ -118,9 +124,6 @@ describe('StatsView component', () => {
     });
 
     expect(container.querySelector('[data-testid="stats-loading"]')).toBeNull();
-    expect(container.querySelector('[data-testid="stats-period-label"]')?.textContent).toBe(
-      'December 2026'
-    );
     expect(container.querySelector('[data-testid="kpi-total-done"]')?.textContent).toContain('16');
     expect(container.querySelector('[data-testid="kpi-recurring-done"]')?.textContent).toContain(
       '12'
@@ -148,69 +151,178 @@ describe('StatsView component', () => {
     expect(rows[1].textContent).toContain('One-off');
   });
 
-  it('switches between Week and Month and navigates Previous / Next periods', async () => {
+  it('updates date picker label instantaneously when switching dates/periods while request is still pending', async () => {
+    const resolvers: Array<(val: Response) => void> = [];
+    global.fetch = vi.fn().mockImplementation(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolvers.push(resolve);
+        })
+    );
+
+    await act(async () => {
+      root.render(<StatsView initialDate="2026-12-06" today={REF_TODAY} />);
+    });
+
+    // Resolve initial December 2026 load
+    await act(async () => {
+      resolvers.shift()?.({
+        ok: true,
+        json: async () => MOCK_MONTH_STATS,
+      } as Response);
+      await Promise.resolve();
+    });
+    expect(container.querySelector('[data-testid="stats-period-label"]')?.textContent).toBe(
+      'December 2026'
+    );
+
+    // Click Previous -> label immediately becomes November 2026 BEFORE fetch resolves!
+    await act(async () => {
+      (container.querySelector('[data-testid="stats-prev-period"]') as HTMLButtonElement).click();
+    });
+    expect(container.querySelector('[data-testid="stats-period-label"]')?.textContent).toBe(
+      'November 2026'
+    );
+    expect(container.querySelector('[data-testid="stats-loading"]')).not.toBeNull();
+
+    // Click Previous again while November is still pending -> label immediately becomes October 2026!
+    await act(async () => {
+      (container.querySelector('[data-testid="stats-prev-period"]') as HTMLButtonElement).click();
+    });
+    expect(container.querySelector('[data-testid="stats-period-label"]')?.textContent).toBe(
+      'October 2026'
+    );
+
+    // Resolve October (latest) first, then stale November second -> October data must win
+    const novResolve = resolvers.shift()!;
+    const octResolve = resolvers.shift()!;
+
+    await act(async () => {
+      octResolve({
+        ok: true,
+        json: async () => ({
+          ...MOCK_MONTH_STATS,
+          label: 'October 2026',
+          total_completed: 7,
+          recurring_completed: 5,
+          one_off_completed: 2,
+        }),
+      } as Response);
+      await Promise.resolve();
+    });
+    expect(container.querySelector('[data-testid="kpi-total-done"]')?.textContent).toContain('7');
+
+    // Late stale November response must be ignored
+    await act(async () => {
+      novResolve({
+        ok: true,
+        json: async () => ({
+          ...MOCK_MONTH_STATS,
+          label: 'November 2026',
+          total_completed: 99,
+        }),
+      } as Response);
+      await Promise.resolve();
+    });
+    expect(container.querySelector('[data-testid="kpi-total-done"]')?.textContent).toContain('7');
+    expect(container.querySelector('[data-testid="stats-period-label"]')?.textContent).toBe(
+      'October 2026'
+    );
+
+    // Switch to Week -> label updates immediately to week format before fetch resolves
+    await act(async () => {
+      (container.querySelector('[data-testid="stats-period-week"]') as HTMLButtonElement).click();
+    });
+    expect(container.querySelector('[data-testid="stats-period-label"]')?.textContent).toBe(
+      'Sep 28 \u2013 Oct 4, 2026 (W40)'
+    );
+    expect(container.querySelector('[data-testid="stats-loading"]')).not.toBeNull();
+  });
+
+  it('disables Next button on current month and current week, and re-enables after navigating to past periods', async () => {
     const fetchMock = vi.fn().mockImplementation(async (url: string) => {
       const parsed = new URL(url, 'http://localhost');
       const period = parsed.searchParams.get('period') || 'month';
-      const dateParam = parsed.searchParams.get('date') || '2026-12-06';
       return {
         ok: true,
         json: async () => ({
           ...MOCK_MONTH_STATS,
           period,
-          label: `${period}:${dateParam}`,
         }),
       } as Response;
     });
     global.fetch = fetchMock;
 
     await act(async () => {
-      root.render(<StatsView initialDate="2026-12-06" />);
+      root.render(<StatsView initialDate="2026-12-06" today={REF_TODAY} />);
     });
 
-    expect(fetchMock).toHaveBeenCalledWith(
-      '/api/stats?period=month&date=2026-12-06',
-      expect.objectContaining({ credentials: 'include' })
+    const nextBtn = () =>
+      container.querySelector('[data-testid="stats-next-period"]') as HTMLButtonElement;
+    const prevBtn = () =>
+      container.querySelector('[data-testid="stats-prev-period"]') as HTMLButtonElement;
+
+    // On current month (Dec 2026): Next is disabled
+    expect(nextBtn().disabled).toBe(true);
+    expect(nextBtn().className).toContain('disabled:opacity-40');
+    expect(nextBtn().className).toContain('disabled:cursor-not-allowed');
+    const callsBeforeBlockedClick = fetchMock.mock.calls.length;
+    await act(async () => {
+      nextBtn().click();
+    });
+    expect(fetchMock.mock.calls.length).toBe(callsBeforeBlockedClick);
+    expect(container.querySelector('[data-testid="stats-period-label"]')?.textContent).toBe(
+      'December 2026'
     );
 
-    // Click Previous month -> 2026-11-01
+    // Click Previous month -> Nov 2026: Next becomes enabled
     await act(async () => {
-      (container.querySelector('[data-testid="stats-prev-period"]') as HTMLButtonElement).click();
+      prevBtn().click();
     });
+    expect(container.querySelector('[data-testid="stats-period-label"]')?.textContent).toBe(
+      'November 2026'
+    );
+    expect(nextBtn().disabled).toBe(false);
     expect(fetchMock).toHaveBeenLastCalledWith(
       '/api/stats?period=month&date=2026-11-01',
       expect.any(Object)
     );
-    expect(container.querySelector('[data-testid="stats-period-label"]')?.textContent).toBe(
-      'month:2026-11-01'
-    );
 
-    // Click Next month -> 2026-12-01
+    // Click Next month -> back to Dec 2026: Next becomes disabled again
     await act(async () => {
-      (container.querySelector('[data-testid="stats-next-period"]') as HTMLButtonElement).click();
+      nextBtn().click();
     });
-    expect(fetchMock).toHaveBeenLastCalledWith(
-      '/api/stats?period=month&date=2026-12-01',
-      expect.any(Object)
+    expect(container.querySelector('[data-testid="stats-period-label"]')?.textContent).toBe(
+      'December 2026'
     );
+    expect(nextBtn().disabled).toBe(true);
 
-    // Switch to Week
+    // Switch to Week (2026-12-01 is in W49, same ISO week as Dec 6, 2026): Next is disabled
     await act(async () => {
       (container.querySelector('[data-testid="stats-period-week"]') as HTMLButtonElement).click();
     });
-    expect(fetchMock).toHaveBeenLastCalledWith(
-      '/api/stats?period=week&date=2026-12-01',
-      expect.any(Object)
+    expect(container.querySelector('[data-testid="stats-period-label"]')?.textContent).toBe(
+      'Nov 30 \u2013 Dec 6, 2026 (W49)'
     );
+    expect(nextBtn().disabled).toBe(true);
 
-    // Previous week -> 2026-11-24
+    // Click Previous week -> W48: Next becomes enabled
     await act(async () => {
-      (container.querySelector('[data-testid="stats-prev-period"]') as HTMLButtonElement).click();
+      prevBtn().click();
     });
-    expect(fetchMock).toHaveBeenLastCalledWith(
-      '/api/stats?period=week&date=2026-11-24',
-      expect.any(Object)
+    expect(container.querySelector('[data-testid="stats-period-label"]')?.textContent).toBe(
+      'Nov 23 \u2013 29, 2026 (W48)'
     );
+    expect(nextBtn().disabled).toBe(false);
+
+    // Click Current -> jumps back to current week W49 and Next is disabled again
+    await act(async () => {
+      (container.querySelector('[data-testid="stats-current-period"]') as HTMLButtonElement).click();
+    });
+    expect(container.querySelector('[data-testid="stats-period-label"]')?.textContent).toBe(
+      'Nov 30 \u2013 Dec 6, 2026 (W49)'
+    );
+    expect(nextBtn().disabled).toBe(true);
   });
 
   it('filters by person (including zero-task users and Unassigned) and toggles Recurring Only', async () => {
@@ -242,7 +354,7 @@ describe('StatsView component', () => {
     global.fetch = fetchMock;
 
     await act(async () => {
-      root.render(<StatsView initialDate="2026-12-06" />);
+      root.render(<StatsView initialDate="2026-12-06" today={REF_TODAY} />);
     });
 
     // Toggle Recurring Only -> only recurring tasks shown
@@ -296,7 +408,7 @@ describe('StatsView component', () => {
     global.fetch = fetchMock;
 
     await act(async () => {
-      root.render(<StatsView initialDate="2026-12-06" />);
+      root.render(<StatsView initialDate="2026-12-06" today={REF_TODAY} />);
     });
 
     expect(fetchMock).not.toHaveBeenCalled();
@@ -330,7 +442,7 @@ describe('StatsView component', () => {
     global.fetch = fetchMock;
 
     await act(async () => {
-      root.render(<StatsView initialDate="2026-12-06" />);
+      root.render(<StatsView initialDate="2026-12-06" today={REF_TODAY} />);
     });
 
     expect(container.querySelector('[data-testid="stats-offline-state"]')).not.toBeNull();
@@ -356,7 +468,7 @@ describe('StatsView component', () => {
     global.fetch = fetchMock;
 
     await act(async () => {
-      root.render(<StatsView initialDate="2026-12-06" />);
+      root.render(<StatsView initialDate="2026-12-06" today={REF_TODAY} />);
     });
 
     expect(fetchMock).toHaveBeenCalledWith(

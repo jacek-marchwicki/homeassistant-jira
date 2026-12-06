@@ -376,6 +376,47 @@ export function getAvailableStatuses(columns: BoardColumn[]): StatusOption[] {
 }
 
 /**
+ * Formats a local calendar year, 0-based month index, and day into YYYY-MM-DD.
+ */
+export function formatLocalIsoDate(year: number, monthIndex: number, day: number): string {
+  const y = String(year).padStart(4, '0');
+  const m = String(monthIndex + 1).padStart(2, '0');
+  const d = String(day).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+/**
+ * Computes a local calendar date offset by `offsetDays` from `now` as YYYY-MM-DD.
+ * Uses local noon to safely handle month-end, leap year, year-end, and DST transitions.
+ */
+export function getLocalIsoDateWithOffset(offsetDays: number, now: Date = new Date()): string {
+  const target = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate() + offsetDays,
+    12,
+    0,
+    0,
+    0
+  );
+  return formatLocalIsoDate(target.getFullYear(), target.getMonth(), target.getDate());
+}
+
+/**
+ * Returns today's local calendar date as YYYY-MM-DD.
+ */
+export function getTodayIsoDate(now: Date = new Date()): string {
+  return getLocalIsoDateWithOffset(0, now);
+}
+
+/**
+ * Returns tomorrow's local calendar date as YYYY-MM-DD.
+ */
+export function getTomorrowIsoDate(now: Date = new Date()): string {
+  return getLocalIsoDateWithOffset(1, now);
+}
+
+/**
  * Parses a date string (YYYY-MM-DD or ISO timestamp) into a Date object in local time.
  */
 export function parseDate(dateStr?: string | null): Date | null {

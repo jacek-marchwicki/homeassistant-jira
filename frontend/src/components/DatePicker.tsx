@@ -1,6 +1,11 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { Calendar, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, X } from 'lucide-react';
+import {
+  formatLocalIsoDate,
+  getTodayIsoDate,
+  getTomorrowIsoDate,
+} from '../utils/boardUtils.ts';
 
 export interface DatePickerProps {
   id?: string;
@@ -28,13 +33,6 @@ const MONTH_NAMES = [
 ];
 
 const WEEK_DAYS = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'];
-
-function formatDateToIso(year: number, monthIndex: number, day: number): string {
-  const y = String(year).padStart(4, '0');
-  const m = String(monthIndex + 1).padStart(2, '0');
-  const d = String(day).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-}
 
 function parseIsoDate(val: string): Date | null {
   if (!val || !/^\d{4}-\d{2}-\d{2}$/.test(val)) return null;
@@ -78,16 +76,13 @@ export function DatePicker({
     return parseIsoDate(value || '') || new Date();
   });
 
-  const todayStr = (() => {
-    const now = new Date();
-    return formatDateToIso(now.getFullYear(), now.getMonth(), now.getDate());
-  })();
+  const todayStr = getTodayIsoDate();
 
   const updatePosition = useCallback(() => {
     if (!containerRef.current) return;
     const rect = containerRef.current.getBoundingClientRect();
     const popoverWidth = 288; // w-72
-    const popoverHeight = 340;
+    const popoverHeight = 360;
     const margin = 8;
 
     const spaceBelow = window.innerHeight - rect.bottom;
@@ -177,7 +172,7 @@ export function DatePicker({
     } else {
       const parsed = parseIsoDate(inputValue.trim());
       if (parsed) {
-        const formatted = formatDateToIso(parsed.getFullYear(), parsed.getMonth(), parsed.getDate());
+        const formatted = formatLocalIsoDate(parsed.getFullYear(), parsed.getMonth(), parsed.getDate());
         setInputValue(formatted);
         onChange(formatted);
       }
@@ -230,8 +225,18 @@ export function DatePicker({
   };
 
   const handleSelectToday = () => {
-    setInputValue(todayStr);
-    onChange(todayStr);
+    const dateStr = getTodayIsoDate();
+    setInputValue(dateStr);
+    onChange(dateStr);
+    setViewDate(parseIsoDate(dateStr) || new Date());
+    setIsOpen(false);
+  };
+
+  const handleSelectTomorrow = () => {
+    const dateStr = getTomorrowIsoDate();
+    setInputValue(dateStr);
+    onChange(dateStr);
+    setViewDate(parseIsoDate(dateStr) || new Date());
     setIsOpen(false);
   };
 
@@ -256,7 +261,7 @@ export function DatePicker({
   const prevMonthDays = new Date(viewYear, viewMonth, 0).getDate();
   for (let i = firstDayOfWeek - 1; i >= 0; i--) {
     const d = prevMonthDays - i;
-    const dateStr = formatDateToIso(
+    const dateStr = formatLocalIsoDate(
       viewMonth === 0 ? viewYear - 1 : viewYear,
       viewMonth === 0 ? 11 : viewMonth - 1,
       d
@@ -266,14 +271,14 @@ export function DatePicker({
 
   // Current month days
   for (let d = 1; d <= daysInMonth; d++) {
-    const dateStr = formatDateToIso(viewYear, viewMonth, d);
+    const dateStr = formatLocalIsoDate(viewYear, viewMonth, d);
     days.push({ dateStr, dayNum: d, isCurrentMonth: true });
   }
 
   // Trailing days to fill last week row
   const remaining = (7 - (days.length % 7)) % 7;
   for (let d = 1; d <= remaining; d++) {
-    const dateStr = formatDateToIso(
+    const dateStr = formatLocalIsoDate(
       viewMonth === 11 ? viewYear + 1 : viewYear,
       viewMonth === 11 ? 0 : viewMonth + 1,
       d
@@ -476,23 +481,35 @@ export function DatePicker({
             </div>
 
             {/* Popover Actions */}
-            <div className="mt-3 pt-2 border-t border-[var(--jira-border-subtle)] flex items-center justify-between text-xs">
-              <button
-                type="button"
-                data-testid="date-picker-today"
-                onClick={handleSelectToday}
-                aria-label="Select today"
-                className="px-2 py-1 rounded text-[var(--jira-primary)] hover:bg-[var(--jira-primary)]/10 font-semibold transition-colors cursor-pointer"
-              >
-                Today
-              </button>
+            <div className="mt-3 pt-2 border-t border-[var(--jira-border-subtle)] flex items-center justify-between gap-1 text-xs">
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  data-testid="date-picker-today"
+                  onClick={handleSelectToday}
+                  aria-label="Select today"
+                  className="min-h-[44px] min-w-[44px] px-2.5 py-1.5 inline-flex items-center justify-center rounded-md text-[var(--jira-primary)] hover:bg-[var(--jira-primary)]/10 font-semibold transition-colors cursor-pointer"
+                >
+                  Today
+                </button>
+
+                <button
+                  type="button"
+                  data-testid="date-picker-tomorrow"
+                  onClick={handleSelectTomorrow}
+                  aria-label="Select tomorrow"
+                  className="min-h-[44px] min-w-[44px] px-2.5 py-1.5 inline-flex items-center justify-center rounded-md text-[var(--jira-primary)] hover:bg-[var(--jira-primary)]/10 font-semibold transition-colors cursor-pointer"
+                >
+                  Tomorrow
+                </button>
+              </div>
 
               <button
                 type="button"
                 data-testid="date-picker-clear"
                 onClick={handleClearPicker}
                 aria-label="Clear date from picker"
-                className="px-2 py-1 rounded text-[var(--jira-text-muted)] hover:text-red-400 hover:bg-red-500/10 transition-colors cursor-pointer"
+                className="min-h-[44px] min-w-[44px] px-2.5 py-1.5 inline-flex items-center justify-center rounded-md text-[var(--jira-text-muted)] hover:text-red-400 hover:bg-red-500/10 transition-colors cursor-pointer"
               >
                 Clear
               </button>

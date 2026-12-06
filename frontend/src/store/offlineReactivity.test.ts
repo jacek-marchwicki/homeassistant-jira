@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { useBoardStore } from './boardStore.ts';
+import { useBoardStore, LOCAL_STORAGE_OUTBOX_KEY } from './boardStore.ts';
 import { JiraIssue, BoardColumn } from '../types/jira.ts';
 import {
   splitIssuesByBacklog,
@@ -7,6 +7,10 @@ import {
   filterIssuesForColumn,
   getActiveBoardColumns,
   splitReadyIssues,
+  getTomorrowIsoDate,
+  isIssueActive,
+  isIssueOverdue,
+  isIssueExpedited,
 } from '../utils/boardUtils.ts';
 
 const testColumns: BoardColumn[] = [
@@ -654,5 +658,95 @@ describe('Cross-View & Filter Offline Reactivity', () => {
       expect.stringContaining('/api/issues/PROJ-601'),
       expect.objectContaining({ method: 'PATCH' })
     );
+  });
+
+  it('scheduling a task to tomorrow while offline updates optimistically, enqueues to outbox, and flushes cleanly on reconnect', async () => {
+    const fixedNow = new Date(2026, 9, 5, 10, 0, 0); // 2026-10-05 local
+    const tomorrowStr = getTomorrowIsoDate(fixedNow);
+    expect(tomorrowStr).toBe('2026-10-06');
+
+    const activeTask: JiraIssue = {
+      id: '701',
+      key: 'PROJ-701',
+      summary: 'Task to postpone until tomorrow',
+      status: { id: '11', name: 'To Do', category: 'todo' },
+      assignee: { accountId: 'usr-jacek', displayName: 'Jacek Marchwicki' },
+      priority: 'medium',
+      issue_type: 'task',
+      start_date: '2026-10-05',
+      due_date: '2026-10-05',
+    };
+
+    useBoardStore.setState({
+      issues: [activeTask],
+      columns: testColumns,
+      currentUser: 'Jacek Marchwicki',
+      activeFilters: ['my', 'active', 'hide_epics'],
+      offlineOutbox: [],
+      syncStatus: 'synced',
+      pendingSyncCount: 0,
+    });
+
+    // 1. Offline network failure
+    global.fetch = vi.fn().mockRejectedValue(new Error('Network offline'));
+
+    // 2. Schedule task to tomorrow optimistically
+    await useBoardStore.getState().updateIssueOptimistic('PROJ-701', {
+      start_date: tomorrowStr,
+      due_date: tomorrowStr,
+    });
+
+    // 3. Verify immediate optimistic state update
+    const updatedIssue = useBoardStore.getState().issues.find((i) => i.key === 'PROJ-701');
+    expect(updatedIssue).toBeDefined();
+    expect(updatedIssue?.start_date).toBe('2026-10-06');
+    expect(updatedIssue?.due_date).toBe('2026-10-06');
+    expect(updatedIssue?._optimisticState).toBe('pending');
+    expect(isIssueActive(updatedIssue!, fixedNow)).toBe(false);
+    expect(isIssueOverdue(updatedIssue!, fixedNow)).toBe(false);
+    expect(isIssueExpedited(updatedIssue!, fixedNow)).toBe(false);
+
+    // Filtered out of active-today view, still visible when active filter is off
+    const activeFiltered = filterIssues(useBoardStore.getState().issues, {
+      activeFilters: ['my', 'active', 'hide_epics'],
+      currentUser: 'Jacek Marchwicki',
+      now: fixedNow,
+    });
+    expect(activeFiltered).toHaveLength(0);
+
+    // 4. Verify offline outbox persisted in store and localStorage
+    const outbox = useBoardStore.getState().offlineOutbox;
+    expect(outbox).toHaveLength(1);
+    expect(outbox[0].action).toBe('update_issue');
+    expect(outbox[0].issueKey).toBe('PROJ-701');
+    expect(outbox[0].payload).toEqual({
+      start_date: '2026-10-06',
+      due_date: '2026-10-06',
+    });
+    expect(useBoardStore.getState().syncStatus).toBe('offline');
+    expect(useBoardStore.getState().pendingSyncCount).toBe(1);
+
+    const persistedOutboxRaw = localStorage.getItem(LOCAL_STORAGE_OUTBOX_KEY);
+    expect(persistedOutboxRaw).toContain('2026-10-06');
+
+    // 5. Reconnect and flush offline outbox
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        ...activeTask,
+        start_date: tomorrowStr,
+        due_date: tomorrowStr,
+      }),
+    } as Response);
+
+    await useBoardStore.getState().flushOfflineQueue();
+
+    expect(useBoardStore.getState().offlineOutbox).toHaveLength(0);
+    expect(useBoardStore.getState().syncStatus).toBe('synced');
+    expect(useBoardStore.getState().pendingSyncCount).toBe(0);
+    const flushedIssue = useBoardStore.getState().issues.find((i) => i.key === 'PROJ-701');
+    expect(flushedIssue?.start_date).toBe('2026-10-06');
+    expect(flushedIssue?.due_date).toBe('2026-10-06');
+    expect(flushedIssue?._optimisticState).toBe('synced');
   });
 });

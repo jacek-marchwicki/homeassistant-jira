@@ -6,6 +6,7 @@ import { JiraIssue } from '../types/jira.ts';
 import {
   AssigneePerson,
   getAccountType,
+  getLatestCompletedAtMs,
   isPersonAllDoneForDay,
   splitReadyAndDoneIssues,
 } from '../utils/boardUtils.ts';
@@ -70,6 +71,7 @@ export function PeopleColumn({
     !searchQuery.trim() &&
     isPersonAllDoneForDay({ overdue, expedited, inProgress, other, done });
   const activeMascotId = resolveMascotId(celebrationMascot, currentDateKey);
+  const latestCompletedAtMs = showAllTasksDoneCard ? getLatestCompletedAtMs(done) : null;
 
   return (
     <div
@@ -116,13 +118,15 @@ export function PeopleColumn({
         <SortableContext items={issueSortableIds} strategy={verticalListSortingStrategy}>
           {hasSpecialSections ? (
             <div className="flex flex-col gap-4 flex-1">
-              {/* 0. All-Tasks-Done Cartoon Card (animated for children, static for parents) */}
+              {/* 0. All-Tasks-Done Cartoon Card (animated for children up to 2 min, static for parents) */}
               {showAllTasksDoneCard && (
                 <AllTasksDoneCard
                   personName={person.displayName}
                   completedCount={done.length}
                   mascotId={activeMascotId}
                   animated={isChildAccount}
+                  completedAtMs={latestCompletedAtMs}
+                  nowMs={now?.getTime()}
                 />
               )}
 

@@ -807,8 +807,13 @@ describe('Cross-View & Filter Offline Reactivity', () => {
         json: async () => ({
           ...childTask,
           status: { id: '13', name: 'Done', category: 'done' },
+          updated_at: new Date().toISOString(),
         }),
       } as Response);
+
+      // Optimistic completion timestamp is recorded immediately for the 2-minute animation window
+      const optimisticUpdatedAt = useBoardStore.getState().issues[0].updated_at;
+      expect(optimisticUpdatedAt).toBeDefined();
 
       await useBoardStore.getState().flushOfflineQueue();
       expect(useBoardStore.getState().offlineOutbox).toHaveLength(0);

@@ -266,8 +266,9 @@
   transform-origin: center bottom;
 }
 
-.mascot-hop-active .mascot-stage {
-  animation: mascotHappyHop 620ms cubic-bezier(0.34, 1.56, 0.64, 1);
+.mascot-hop-active .mascot-stage,
+.mascot-hop-active .mascot-stage.mascot-static {
+  animation: mascotHappyHop 620ms cubic-bezier(0.34, 1.56, 0.64, 1) !important;
 }
 
 .mascot-idle .mascot-body {
@@ -508,7 +509,9 @@
   .all-done-overlay-stage,
   .all-done-overlay-sunburst,
   .mascot-stage,
-  .mascot-stage * {
+  .mascot-stage *,
+  .mascot-hop-active .mascot-stage,
+  .mascot-hop-active .mascot-stage.mascot-static {
     animation: none !important;
   }
 }

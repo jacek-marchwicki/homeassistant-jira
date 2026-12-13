@@ -208,7 +208,7 @@ export function PeopleBoard({ now }: PeopleBoardProps) {
                 key={colId}
                 person={person}
                 issues={personIssues}
-                now={effectiveNow}
+                now={now}
                 isHighlighted={overTargetId === `people-column-${colId}`}
               />
             );

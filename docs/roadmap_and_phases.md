@@ -888,4 +888,23 @@ This document details the architectural phases, delivered features, and evolutio
   - Full-stack Playwright E2E test (`24. Theme switcher lives in Settings tab`) and updated visual regression snapshots (including `settings-view-desktop-light.png`, `settings-view-mobile-kiosk.png`, and decluttered header snapshots) in [`fullstack_e2e.spec.ts`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/tests/integration/fullstack_e2e.spec.ts) and [`screenshots.spec.ts`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/tests/visual/screenshots.spec.ts).
   - Verified with full local CI (`./scripts/run_ci_locally.py --visual --e2e`).
 
+---
+
+### Phase 29: Auto-Stop All-Tasks-Done Celebration Animation After 2 Minutes (HOME-15807)
+
+- **Overview**:
+  Bounded the persistent child "All Done for Today!" celebration card (`AllTasksDoneCard`) continuous animations (spinning sunburst and infinite SVG mascot idle loops) to automatically stop after 2 minutes (`120_000 ms`), preserving the encouraging celebration upon finishing all tasks while keeping always-on wallboards and tablets calm and power-efficient afterward.
+- **Key Enhancements**:
+  - **Pure Completion-Timestamp Window Helpers (`boardUtils.ts`)**:
+    - Added `ALL_DONE_ANIMATION_DURATION_MS = 2 * 60 * 1000`, `getLatestCompletedAtMs(doneIssues)`, and `getRemainingCelebrationAnimationMs(completedAtMs, nowMs, durationMs)` in [`frontend/src/utils/boardUtils.ts`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/utils/boardUtils.ts), handling missing timestamps and minor server/client clock skew cleanly.
+  - **2-Minute Auto-Stop & Sleep/Reload Resilience (`AllTasksDoneCard.tsx`, `PeopleColumn.tsx`, `PeopleBoard.tsx`, `theme.css`)**:
+    - Updated [`AllTasksDoneCard.tsx`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/components/AllTasksDoneCard.tsx) to automatically transition from animated (`data-animated="true"`, sunburst active, mascot `variant="idle"`) to static (`data-animated="false"`, `.all-done-card-static`, sunburst removed, mascot `variant="static"`) once 2 minutes elapse since the final task completion, while keeping the celebratory card, completion count, and interactive one-tap mascot hop (`triggerMascotHopSparkle`) working for children without restarting infinite loops.
+    - Added `visibilitychange` and `focus` deadline checks so wallboards waking from sleep past the 2-minute mark stop animating immediately, and guarded mounted cards so background sync or offline reconnect timestamp updates never restart an already-stopped animation.
+    - Wired `getLatestCompletedAtMs(done)` in [`PeopleColumn.tsx`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/components/PeopleColumn.tsx) and passed explicit test clock `now` cleanly from [`PeopleBoard.tsx`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/components/PeopleBoard.tsx) so page reloads or tab switches more than 2 minutes after completion render statically right away.
+    - Updated [`theme.css`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/tokens/theme.css) so explicit child mascot taps still play the brief `620ms` hop on a static mascot while respecting `prefers-reduced-motion: reduce`.
+- **Testing & Verification**:
+  - Unit, component, and offline reactivity tests in [`boardUtils.test.ts`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/utils/boardUtils.test.ts), [`AllTasksDoneCard.test.tsx`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/components/AllTasksDoneCard.test.tsx), [`PeopleColumn.test.tsx`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/components/PeopleColumn.test.tsx), and [`offlineReactivity.test.ts`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/store/offlineReactivity.test.ts).
+  - Full-stack Playwright E2E test (`25. All-Tasks-Done card animation stops automatically after 2 minutes`) in [`fullstack_e2e.spec.ts`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/tests/integration/fullstack_e2e.spec.ts) and visual regression verification in [`screenshots.spec.ts`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/tests/visual/screenshots.spec.ts).
+  - Verified with full local CI (`./scripts/run_ci_locally.py --visual --e2e`).
+
 

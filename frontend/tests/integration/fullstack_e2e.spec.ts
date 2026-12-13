@@ -1160,6 +1160,56 @@ test.describe('Full-Stack Dashboard Integration (Frontend <-> FastAPI <-> Fake J
     await expect(page.getByTestId('theme-option-dark')).toHaveAttribute('aria-checked', 'true');
     await expect(page.locator('html')).not.toHaveAttribute('data-theme', /.+/);
   });
+
+  test('25. All-Tasks-Done card animation stops automatically after 2 minutes (HOME-15807)', async ({ page }) => {
+    // Install controllable Playwright clock before navigating so timers & Date.now stay in sync
+    await page.clock.install();
+    await page.goto('/');
+    await expect(page.locator('h1')).toHaveText('Engineering Sprint Board');
+
+    // 1. Mark Alex Lead as Child and pick Astro-Dino mascot
+    await page.locator('header [aria-label="Settings"]').click();
+    await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeVisible();
+
+    const saved = page.waitForResponse(
+      (res) =>
+        res.url().includes('/api/account-types') &&
+        res.request().method() === 'PUT' &&
+        res.status() === 200
+    );
+    await page.getByRole('radio', { name: 'Alex Lead Child' }).click();
+    await saved;
+
+    await page.getByTestId('mascot-option-astro-dino').click();
+    await page.locator('[aria-label="Back to board"]').click();
+
+    const alexCol = page.getByTestId('people-column-usr-2');
+    await expect(alexCol).toBeVisible();
+
+    // 2. Mark Alex Lead's final active task (PROJ-98) as Done
+    const doneBtn = alexCol.locator('button[aria-label="Mark PROJ-98 as Done"]');
+    await expect(doneBtn).toBeVisible();
+    await doneBtn.click();
+
+    const card = alexCol.getByTestId('all-tasks-done-card');
+    const mascot = alexCol.getByTestId('mascot-astro-dino');
+    const sunburst = alexCol.getByTestId('all-done-card-sunburst');
+
+    // 3. Initially animated (idle mascot + spinning sunburst)
+    await expect(card).toBeVisible();
+    await expect(card).toHaveAttribute('data-animated', 'true');
+    await expect(mascot).toHaveAttribute('data-variant', 'idle');
+    await expect(sunburst).toBeVisible();
+
+    // 4. Advance browser clock by 2 minutes -> continuous animation stops while card stays visible
+    await page.clock.fastForward(2 * 60 * 1000);
+
+    await expect(card).toBeVisible();
+    await expect(card).toHaveAttribute('data-animated', 'false');
+    await expect(mascot).toHaveAttribute('data-variant', 'static');
+    await expect(sunburst).toHaveCount(0);
+    await expect(card).toContainText('All done for today!');
+  });
 });
 
 

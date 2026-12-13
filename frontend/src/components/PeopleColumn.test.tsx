@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { createRoot } from 'react-dom/client';
 import { act } from 'react';
 import { DndContext } from '@dnd-kit/core';
@@ -27,6 +27,11 @@ describe('PeopleColumn Component', () => {
       currentUser: 'Jacek Marchwicki',
       issues: [],
     });
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    container.remove();
   });
 
   it('renders person header with displayName, initials avatar, and issue count', async () => {
@@ -203,7 +208,63 @@ describe('PeopleColumn Component', () => {
     );
   });
 
-  it('renders AllTasksDoneCard for a child column when all active tasks are completed today', async () => {
+  it('renders animated AllTasksDoneCard for a recently completed child column and stops animating after 2 minutes', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(mockNow);
+      useBoardStore.setState({
+        accountTypes: { tommy: 'child' },
+        celebrationMascot: 'astro-dino',
+        currentDateKey: '2026-10-05',
+        searchQuery: '',
+      });
+
+      const issues: JiraIssue[] = [
+        {
+          id: '1',
+          key: 'HOME-1',
+          summary: 'Brush teeth',
+          priority: 'medium',
+          status: { id: 'col-done', name: 'Done', category: 'done' },
+          assignee: { displayName: 'Tommy', accountId: 'usr-tommy' },
+          updated_at: new Date(mockNow.getTime() - 15 * 1000).toISOString(),
+        },
+      ];
+
+      await act(async () => {
+        root.render(
+          <DndContext>
+            <PeopleColumn
+              person={{ displayName: 'Tommy', accountId: 'usr-tommy' }}
+              issues={issues}
+              now={mockNow}
+            />
+          </DndContext>
+        );
+      });
+
+      const card = container.querySelector('[data-testid="all-tasks-done-card"]');
+      expect(card).not.toBeNull();
+      expect(card?.getAttribute('data-animated')).toBe('true');
+      const mascot = container.querySelector('[data-testid="mascot-astro-dino"]');
+      expect(mascot).not.toBeNull();
+      expect(mascot?.getAttribute('data-variant')).toBe('idle');
+      expect(container.textContent).toContain('Brush teeth');
+
+      // Advance past the remaining 105 seconds -> animation stops automatically at 2 minutes
+      await act(async () => {
+        vi.advanceTimersByTime(105 * 1000);
+      });
+      expect(card?.getAttribute('data-animated')).toBe('false');
+      expect(
+        container.querySelector('[data-testid="mascot-astro-dino"]')?.getAttribute('data-variant')
+      ).toBe('static');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('renders AllTasksDoneCard statically for a child column when all tasks were finished more than 2 minutes ago', async () => {
     useBoardStore.setState({
       accountTypes: { tommy: 'child' },
       celebrationMascot: 'astro-dino',
@@ -237,10 +298,11 @@ describe('PeopleColumn Component', () => {
 
     const card = container.querySelector('[data-testid="all-tasks-done-card"]');
     expect(card).not.toBeNull();
-    expect(card?.getAttribute('data-animated')).toBe('true');
+    expect(card?.getAttribute('data-animated')).toBe('false');
     const mascot = container.querySelector('[data-testid="mascot-astro-dino"]');
     expect(mascot).not.toBeNull();
-    expect(mascot?.getAttribute('data-variant')).toBe('idle');
+    expect(mascot?.getAttribute('data-variant')).toBe('static');
+    expect(container.querySelector('[data-testid="all-done-mascot-button"]')).not.toBeNull();
     expect(container.textContent).toContain('Brush teeth');
   });
 

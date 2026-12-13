@@ -38,6 +38,9 @@ import {
   getAccountType,
   isPersonAllDoneForDay,
   isLastActiveTaskForPerson,
+  ALL_DONE_ANIMATION_DURATION_MS,
+  getLatestCompletedAtMs,
+  getRemainingCelebrationAnimationMs,
 } from './boardUtils.ts';
 import { BoardColumn, JiraIssue } from '../types/jira.ts';
 
@@ -2120,5 +2123,71 @@ describe('All-tasks-done detection helpers (HOME-15784)', () => {
     expect(
       isLastActiveTaskForPerson(alreadyDone, [alreadyDone], homeColumns, filterOpts)
     ).toBe(false);
+  });
+
+  it('getLatestCompletedAtMs extracts the latest valid completion timestamp across updated_at / updatedAt', () => {
+    expect(getLatestCompletedAtMs([])).toBeNull();
+    expect(
+      getLatestCompletedAtMs([
+        {
+          id: '1',
+          key: 'HOME-20',
+          summary: 'No timestamp',
+          priority: 'medium',
+          status: { id: '10004', name: 'Done', category: 'done' },
+        },
+        {
+          id: '2',
+          key: 'HOME-21',
+          summary: 'Invalid timestamp',
+          priority: 'medium',
+          status: { id: '10004', name: 'Done', category: 'done' },
+          updated_at: 'not-a-date',
+        },
+      ])
+    ).toBeNull();
+
+    const earlier = '2026-10-05T11:55:00.000Z';
+    const latest = '2026-10-05T11:59:30.000Z';
+    expect(
+      getLatestCompletedAtMs([
+        {
+          id: '3',
+          key: 'HOME-22',
+          summary: 'First done',
+          priority: 'medium',
+          status: { id: '10004', name: 'Done', category: 'done' },
+          updated_at: earlier,
+        },
+        {
+          id: '4',
+          key: 'HOME-23',
+          summary: 'Second done',
+          priority: 'medium',
+          status: { id: '10004', name: 'Done', category: 'done' },
+          updatedAt: latest,
+        },
+      ])
+    ).toBe(Date.parse(latest));
+  });
+
+  it('getRemainingCelebrationAnimationMs bounds celebration animations to 2 minutes', () => {
+    expect(ALL_DONE_ANIMATION_DURATION_MS).toBe(2 * 60 * 1000);
+
+    const nowMs = Date.parse('2026-10-05T12:00:00.000Z');
+
+    // Missing timestamp defaults to full 2-minute window
+    expect(getRemainingCelebrationAnimationMs(null, nowMs)).toBe(120_000);
+    expect(getRemainingCelebrationAnimationMs(undefined, nowMs)).toBe(120_000);
+
+    // Completed 30s ago -> 90s left
+    expect(getRemainingCelebrationAnimationMs(nowMs - 30_000, nowMs)).toBe(90_000);
+
+    // Completed exactly 2 minutes ago or earlier -> 0ms left
+    expect(getRemainingCelebrationAnimationMs(nowMs - 120_000, nowMs)).toBe(0);
+    expect(getRemainingCelebrationAnimationMs(nowMs - 5 * 60 * 1000, nowMs)).toBe(0);
+
+    // Clock skew (timestamp slightly in the future) clamps to full duration, never exceeding 2 minutes
+    expect(getRemainingCelebrationAnimationMs(nowMs + 15_000, nowMs)).toBe(120_000);
   });
 });

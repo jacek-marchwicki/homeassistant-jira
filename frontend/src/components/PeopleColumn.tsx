@@ -76,7 +76,7 @@ export function PeopleColumn({
       ref={setNodeRef}
       data-testid={`people-column-${columnId}`}
       data-is-over={isOver ? 'true' : 'false'}
-      className={`flex flex-col rounded-xl border p-3 min-h-[400px] flex-1 min-w-[280px] transition-all duration-150 ${
+      className={`flex flex-col rounded-xl border p-3 min-h-[400px] flex-1 min-w-0 xl:min-w-[280px] transition-all duration-150 ${
         isOver
           ? 'border-[var(--jira-primary)] bg-[var(--jira-surface-hover)]/30 ring-2 ring-[var(--jira-primary)] shadow-lg shadow-[var(--jira-primary)]/10'
           : 'border-[var(--jira-border)] bg-[var(--jira-surface)]'
@@ -112,10 +112,10 @@ export function PeopleColumn({
       </div>
 
       {/* Issues List with Ready-style Sections */}
-      <div className="flex flex-col gap-2.5 flex-1">
+      <div className="flex flex-col gap-2.5 flex-1 min-w-0">
         <SortableContext items={issueSortableIds} strategy={verticalListSortingStrategy}>
           {hasSpecialSections ? (
-            <div className="flex flex-col gap-4 flex-1">
+            <div className="flex flex-col gap-4 flex-1 min-w-0">
               {/* 0. All-Tasks-Done Cartoon Card (animated for children, static for parents) */}
               {showAllTasksDoneCard && (
                 <AllTasksDoneCard

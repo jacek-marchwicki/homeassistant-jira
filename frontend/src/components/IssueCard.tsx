@@ -149,13 +149,13 @@ export function IssueCard({
       onClick={handleCardClick}
       data-testid={`issue-card-${issue.key}`}
       data-sortable-id={itemId}
-      className={`group relative p-3 rounded-lg bg-[var(--jira-surface-elevated)] border transition-all shadow-sm cursor-pointer select-none touch-manipulation ${
+      className={`group relative p-3 rounded-lg bg-[var(--jira-surface-elevated)] border transition-all shadow-sm cursor-pointer select-none touch-manipulation min-w-0 ${
         issue._optimisticState === 'pending'
           ? 'border-[var(--jira-primary)] ring-2 ring-[var(--jira-primary)]/30 animate-pulse'
           : 'border-[var(--jira-border)] hover:border-[var(--jira-primary)]/50'
       } ${isDragOverlay ? 'shadow-xl ring-2 ring-[var(--jira-primary)] cursor-grabbing' : ''}`}
     >
-      <div className="flex items-center justify-between mb-1.5 pointer-events-auto">
+      <div className="flex items-center justify-between gap-2 min-w-0 mb-1.5 pointer-events-auto">
         <a
           href={taskHref}
           onClick={(e) => {
@@ -196,7 +196,7 @@ export function IssueCard({
 
       <p
         title={t('issue.clickToEdit', { key: issue.key })}
-        className={`text-sm font-medium mb-3 line-clamp-2 ${
+        className={`text-sm font-medium mb-3 line-clamp-2 break-words ${
           hasBackground ? 'drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]' : ''
         } ${
           isDone
@@ -219,18 +219,24 @@ export function IssueCard({
         </a>
       </p>
 
-      <div className="flex items-center justify-between text-xs text-[var(--jira-text-secondary)]">
-        <div className="flex items-center gap-1.5">
+      <div
+        data-testid="issue-card-footer"
+        className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 min-w-0 text-xs text-[var(--jira-text-secondary)]"
+      >
+        <div className="flex items-center gap-1.5 shrink-0">
           <PriorityIcon priority={issue.priority} />
-          <span className="text-2xs font-bold uppercase text-[var(--jira-text-secondary)]">
+          <span className="text-2xs font-bold uppercase whitespace-nowrap text-[var(--jira-text-secondary)]">
             {translatePriority(issue.priority)}
           </span>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div
+          data-testid="issue-card-metadata"
+          className="flex flex-wrap items-center justify-end gap-1.5 min-w-0 ml-auto"
+        >
           {dueDateStr && (
             <span
-              className={`flex items-center gap-1 text-2xs font-semibold px-1.5 py-0.5 rounded border ${
+              className={`flex items-center gap-1 text-2xs font-semibold px-1.5 py-0.5 rounded border whitespace-nowrap shrink-0 ${
                 isOverdue
                   ? 'bg-rose-500/15 text-rose-400 border-rose-500/30 font-bold'
                   : isExpedited
@@ -253,7 +259,7 @@ export function IssueCard({
 
           {(issue.recreate_after ?? issue.recreateAfter) && (
             <span
-              className="flex items-center gap-1 text-2xs font-semibold px-1.5 py-0.5 rounded border bg-[var(--jira-canvas)] text-[var(--jira-text-secondary)] border-[var(--jira-border-subtle)]"
+              className="flex items-center gap-1 text-2xs font-semibold px-1.5 py-0.5 rounded border whitespace-nowrap shrink-0 bg-[var(--jira-canvas)] text-[var(--jira-text-secondary)] border-[var(--jira-border-subtle)]"
               title={t('issue.recreateAfterTitle', {
                 value: issue.recreate_after ?? issue.recreateAfter ?? '',
               })}
@@ -272,7 +278,7 @@ export function IssueCard({
                 : dateStr;
               return (
                 <span
-                  className="flex items-center gap-1 text-2xs font-semibold px-1.5 py-0.5 rounded border bg-emerald-500/10 text-emerald-400 border-emerald-500/25"
+                  className="flex items-center gap-1 text-2xs font-semibold px-1.5 py-0.5 rounded border whitespace-nowrap shrink-0 bg-emerald-500/10 text-emerald-400 border-emerald-500/25"
                   title={t('issue.doneUpdatedAt', { date: dateStr ?? '' })}
                 >
                   <CheckCircle2 className="w-3 h-3 shrink-0" />

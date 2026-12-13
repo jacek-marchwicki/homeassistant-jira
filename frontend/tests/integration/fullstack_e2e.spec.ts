@@ -1160,6 +1160,159 @@ test.describe('Full-Stack Dashboard Integration (Frontend <-> FastAPI <-> Fake J
     await expect(page.getByTestId('theme-option-dark')).toHaveAttribute('aria-checked', 'true');
     await expect(page.locator('html')).not.toHaveAttribute('data-theme', /.+/);
   });
+
+  test('25. People board has no horizontal scrolling with dense card metadata at 1280x800 and 375x800 (HOME-15804)', async ({ page }) => {
+    const nowIso = new Date().toISOString();
+    const fourUsers = [
+      { account_id: 'usr-jacek', display_name: 'Jacek', avatar_url: null },
+      { account_id: 'usr-ania', display_name: 'Ania', avatar_url: null },
+      { account_id: 'usr-luna', display_name: 'Luna', avatar_url: null },
+      { account_id: 'usr-zoja', display_name: 'Zoja', avatar_url: null },
+    ];
+    const denseBoardPayload = {
+      board_id: 'home-1',
+      board_name: 'HOME Board',
+      sprint_name: 'Active Issues',
+      jira_url: 'https://example.atlassian.net',
+      columns: [
+        { id: 'col-todo', name: 'Ready', category: 'todo', status_ids: ['10003'] },
+        { id: 'col-inprogress', name: 'In Progress', category: 'inprogress', status_ids: ['10004'] },
+        { id: 'col-done', name: 'Done', category: 'done', status_ids: ['10005'] },
+      ],
+      issues: [
+        {
+          id: '1',
+          key: 'HOME-15804',
+          summary: 'Home Tasks Manager - fix horizontal scrolling',
+          priority: 'medium',
+          status: { id: '10003', name: 'Ready', category: 'todo' },
+          assignee: { account_id: 'usr-jacek', display_name: 'Jacek' },
+          updated_at: nowIso,
+        },
+        {
+          id: '2',
+          key: 'HOME-15805',
+          summary: 'https://home-taskmanager-4ln37ygzvq-ew.a.run.app/task/HOME-15804-unbroken-url-regression-check',
+          priority: 'high',
+          status: { id: '10003', name: 'Ready', category: 'todo' },
+          assignee: { account_id: 'usr-ania', display_name: 'Ania' },
+          updated_at: nowIso,
+        },
+        {
+          id: '3',
+          key: 'HOME-15806',
+          summary: 'Regular task for Luna',
+          priority: 'medium',
+          status: { id: '10003', name: 'Ready', category: 'todo' },
+          assignee: { account_id: 'usr-luna', display_name: 'Luna' },
+          updated_at: nowIso,
+        },
+        {
+          id: '4',
+          key: 'HOME-15828',
+          summary: 'Regulacja aparatu do zębów Zoi',
+          priority: 'highest',
+          status: { id: '10005', name: 'Done', category: 'done' },
+          assignee: { account_id: 'usr-zoja', display_name: 'Zoja' },
+          due_date: '2026-12-12',
+          recreate_after: '2d',
+          updated_at: nowIso,
+        },
+      ],
+    };
+
+    await page.route('**/api/board**', async (route) => {
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(denseBoardPayload) });
+    });
+    await page.route('**/api/users**', async (route) => {
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(fourUsers) });
+    });
+
+    for (const locale of ['pl', 'en'] as const) {
+      await page.addInitScript(
+        ({ loc }) => {
+          localStorage.setItem('ha_jira_current_user', 'Jacek');
+          localStorage.setItem('ha_jira_current_user_account_id', 'usr-jacek');
+          localStorage.setItem('ha_jira_language_v1', loc);
+        },
+        { loc: locale }
+      );
+
+      for (const viewport of [
+        { width: 1280, height: 800 },
+        { width: 375, height: 800 },
+      ]) {
+        await page.setViewportSize(viewport);
+        await page.goto('/people', { waitUntil: 'domcontentloaded' });
+        await expect(page.getByTestId('issue-card-HOME-15828')).toBeVisible();
+        await expect(page.getByTestId('people-column-usr-zoja')).toBeVisible();
+
+        const metrics = await page.evaluate(() => {
+          const doc = document.documentElement;
+          const main = document.querySelector('main');
+          const boardRow = main?.firstElementChild as HTMLElement | null;
+          const columns = Array.from(document.querySelectorAll<HTMLElement>('[data-testid^="people-column-"]')).map(
+            (col) => ({
+              id: col.getAttribute('data-testid'),
+              scrollWidth: col.scrollWidth,
+              clientWidth: col.clientWidth,
+            })
+          );
+          const cards = Array.from(document.querySelectorAll<HTMLElement>('article[data-testid^="issue-card-"]')).map(
+            (card) => {
+              const cardRect = card.getBoundingClientRect();
+              const maxChildRight = Math.max(
+                ...Array.from(card.querySelectorAll<HTMLElement>('*')).map((el) => el.getBoundingClientRect().right),
+                cardRect.right
+              );
+              return {
+                id: card.getAttribute('data-testid'),
+                scrollWidth: card.scrollWidth,
+                clientWidth: card.clientWidth,
+                cardRight: Math.round(cardRect.right),
+                maxChildRight: Math.round(maxChildRight),
+              };
+            }
+          );
+          return {
+            docScrollWidth: doc.scrollWidth,
+            docClientWidth: doc.clientWidth,
+            boardRowScrollWidth: boardRow?.scrollWidth ?? 0,
+            boardRowClientWidth: boardRow?.clientWidth ?? 0,
+            columns,
+            cards,
+          };
+        });
+
+        expect(
+          metrics.docScrollWidth,
+          `document horizontal overflow at ${viewport.width}x${viewport.height} (${locale})`
+        ).toBeLessThanOrEqual(metrics.docClientWidth);
+        expect(
+          metrics.boardRowScrollWidth,
+          `PeopleBoard row horizontal overflow at ${viewport.width}x${viewport.height} (${locale})`
+        ).toBeLessThanOrEqual(metrics.boardRowClientWidth);
+
+        for (const col of metrics.columns) {
+          expect(
+            col.scrollWidth,
+            `column ${col.id} overflow at ${viewport.width}x${viewport.height} (${locale})`
+          ).toBeLessThanOrEqual(col.clientWidth);
+        }
+
+        for (const card of metrics.cards) {
+          expect(
+            card.scrollWidth,
+            `card ${card.id} overflow at ${viewport.width}x${viewport.height} (${locale})`
+          ).toBeLessThanOrEqual(card.clientWidth);
+          expect(
+            card.maxChildRight,
+            `card ${card.id} child exceeds right edge at ${viewport.width}x${viewport.height} (${locale})`
+          ).toBeLessThanOrEqual(card.cardRight + 1);
+        }
+      }
+    }
+  });
 });
 
 

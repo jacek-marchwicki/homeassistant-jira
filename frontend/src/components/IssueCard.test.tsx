@@ -633,4 +633,57 @@ describe('IssueCard component', () => {
     expect(scheduleAllDoneMock).not.toHaveBeenCalled();
     triggerSpy.mockRestore();
   });
+
+  it('wraps dense footer metadata pills without horizontal overflow (HOME-15804)', async () => {
+    const denseDoneIssue: JiraIssue = {
+      id: '15828',
+      key: 'HOME-15828',
+      summary: 'https://home-taskmanager-4ln37ygzvq-ew.a.run.app/task/HOME-15804-very-long-unbroken-link',
+      priority: 'highest',
+      status: { id: 'col-done', name: 'Done', category: 'done' },
+      assignee: { displayName: 'Zoja' },
+      due_date: '2026-12-12',
+      recreate_after: '2d',
+      updated_at: '2026-12-13T19:02:00.000Z',
+    };
+
+    act(() => {
+      useBoardStore.setState({
+        issues: [denseDoneIssue],
+      });
+    });
+
+    await act(async () => {
+      root.render(
+        <DndContext>
+          <SortableContext items={[denseDoneIssue.key]}>
+            <IssueCard issue={denseDoneIssue} now={new Date('2026-12-13T20:00:00.000Z')} />
+          </SortableContext>
+        </DndContext>
+      );
+    });
+
+    const card = container.querySelector('[data-testid="issue-card-HOME-15828"]');
+    expect(card).not.toBeNull();
+    expect(card?.className).toContain('min-w-0');
+
+    const summary = card?.querySelector('p');
+    expect(summary?.className).toContain('break-words');
+
+    const footer = card?.querySelector('[data-testid="issue-card-footer"]');
+    expect(footer).not.toBeNull();
+    expect(footer?.className).toContain('flex-wrap');
+    expect(footer?.className).toContain('min-w-0');
+
+    const metaGroup = card?.querySelector('[data-testid="issue-card-metadata"]');
+    expect(metaGroup).not.toBeNull();
+    expect(metaGroup?.className).toContain('flex-wrap');
+
+    // Individual metadata pills should stay on one line instead of breaking mid-date/mid-time
+    const pills = metaGroup?.querySelectorAll('span.rounded.border');
+    expect(pills?.length).toBe(3);
+    pills?.forEach((pill) => {
+      expect(pill.className).toContain('whitespace-nowrap');
+    });
+  });
 });

@@ -1308,6 +1308,12 @@ export function splitReadyAndDoneIssues(
 }
 
 /**
+ * Duration (2 minutes) that continuous all-tasks-done celebration animations
+ * remain active before automatically stopping to keep always-on screens calm.
+ */
+export const ALL_DONE_ANIMATION_DURATION_MS = 2 * 60 * 1000;
+
+/**
  * Returns true when a person has zero active tasks (Overdue, Expedited, In Progress, or To Do)
  * and at least one task completed within the last 24 hours.
  */
@@ -1319,6 +1325,45 @@ export function isPersonAllDoneForDay(sections: ReadyAndDoneSections): boolean {
     sections.other.length === 0 &&
     sections.done.length > 0
   );
+}
+
+/**
+ * Extracts the latest valid completion timestamp (epoch ms) from a list of done issues.
+ * Returns null if no issue contains a valid `updated_at` / `updatedAt` timestamp.
+ */
+export function getLatestCompletedAtMs(doneIssues: JiraIssue[]): number | null {
+  let latestMs: number | null = null;
+  for (const issue of doneIssues) {
+    const raw = issue.updated_at ?? issue.updatedAt;
+    if (!raw) continue;
+    const parsed = Date.parse(raw);
+    if (!Number.isFinite(parsed)) continue;
+    if (latestMs === null || parsed > latestMs) {
+      latestMs = parsed;
+    }
+  }
+  return latestMs;
+}
+
+/**
+ * Computes how many milliseconds of continuous celebration animation remain
+ * given the latest task completion timestamp and the current clock time.
+ *
+ * - Missing/invalid completion timestamps default to the full `durationMs` window.
+ * - Future timestamps (minor server/client clock skew) clamp to `durationMs`.
+ * - Once `durationMs` has elapsed, returns `0`.
+ */
+export function getRemainingCelebrationAnimationMs(
+  completedAtMs: number | null | undefined,
+  nowMs: number,
+  durationMs: number = ALL_DONE_ANIMATION_DURATION_MS
+): number {
+  const safeDuration = Math.max(0, durationMs);
+  if (completedAtMs == null || !Number.isFinite(completedAtMs)) {
+    return safeDuration;
+  }
+  const elapsedMs = Math.max(0, nowMs - completedAtMs);
+  return Math.max(0, safeDuration - elapsedMs);
 }
 
 /**

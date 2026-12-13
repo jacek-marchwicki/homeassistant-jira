@@ -2,6 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import { CheckCircle2 } from 'lucide-react';
 import { MascotId } from '../utils/celebrationMascots.ts';
 import { triggerMascotHopSparkle } from '../utils/celebrationEffects.ts';
+import {
+  ALL_DONE_ANIMATION_DURATION_MS,
+  getRemainingCelebrationAnimationMs,
+} from '../utils/boardUtils.ts';
 import { CartoonVictoryMascot } from './CartoonVictoryMascot.tsx';
 import { useTranslation } from '../i18n/index.ts';
 
@@ -11,24 +15,96 @@ export interface AllTasksDoneCardProps {
   mascotId: MascotId;
   /** When false (e.g. parent profiles), renders the mascot statically without animations or hop sparkles. */
   animated?: boolean;
+  /**
+   * Epoch ms timestamp when the latest task was completed.
+   * Bounds continuous celebration animations to `animationDurationMs` (default 2 minutes)
+   * even across page reloads or tab switches.
+   */
+  completedAtMs?: number | null;
+  /** Optional reference timestamp (ms) for deterministic calculations in tests. Defaults to `Date.now()`. */
+  nowMs?: number;
+  /** Continuous animation duration before automatically stopping (default 2 minutes). */
+  animationDurationMs?: number;
 }
 
 /**
  * Persistent celebratory card rendered at the top of a person's column once
  * all scheduled tasks for the day are completed.
+ *
+ * Continuous background animations (sunburst spin + idle mascot loops) play for
+ * up to `animationDurationMs` (2 minutes by default) and then automatically stop
+ * so always-on wallboards and tablets do not animate indefinitely.
  */
 export function AllTasksDoneCard({
   personName,
   completedCount,
   mascotId,
   animated = true,
+  completedAtMs = null,
+  nowMs,
+  animationDurationMs = ALL_DONE_ANIMATION_DURATION_MS,
 }: AllTasksDoneCardProps) {
   const [isHopping, setIsHopping] = useState(false);
+  const [isAnimationActive, setIsAnimationActive] = useState<boolean>(() => {
+    if (!animated) return false;
+    return (
+      getRemainingCelebrationAnimationMs(
+        completedAtMs,
+        nowMs ?? Date.now(),
+        animationDurationMs
+      ) > 0
+    );
+  });
   const hopTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const completedAtRef = useRef<number | null>(completedAtMs);
+  const nowMsRef = useRef<number | undefined>(nowMs);
+  completedAtRef.current = completedAtMs;
+  nowMsRef.current = nowMs;
   const { t, tp } = useTranslation();
 
   const firstName = personName.trim().split(/\s+/)[0] || personName;
   const mascotName = t(`mascot.${mascotId}`);
+
+  useEffect(() => {
+    if (!animated) {
+      setIsAnimationActive(false);
+      return;
+    }
+
+    const referenceNow = nowMsRef.current ?? Date.now();
+    const remainingMs = getRemainingCelebrationAnimationMs(
+      completedAtRef.current,
+      referenceNow,
+      animationDurationMs
+    );
+
+    if (remainingMs <= 0) {
+      setIsAnimationActive(false);
+      return;
+    }
+
+    setIsAnimationActive(true);
+    const deadlineMs = Date.now() + remainingMs;
+
+    const stopTimer = setTimeout(() => {
+      setIsAnimationActive(false);
+    }, remainingMs);
+
+    const checkDeadline = () => {
+      if (document.visibilityState !== 'hidden' && Date.now() >= deadlineMs) {
+        setIsAnimationActive(false);
+      }
+    };
+
+    document.addEventListener('visibilitychange', checkDeadline);
+    window.addEventListener('focus', checkDeadline);
+
+    return () => {
+      clearTimeout(stopTimer);
+      document.removeEventListener('visibilitychange', checkDeadline);
+      window.removeEventListener('focus', checkDeadline);
+    };
+  }, [animated, animationDurationMs]);
 
   useEffect(() => {
     return () => {
@@ -54,15 +130,16 @@ export function AllTasksDoneCard({
   return (
     <section
       data-testid="all-tasks-done-card"
-      data-animated={animated ? 'true' : 'false'}
+      data-animated={isAnimationActive ? 'true' : 'false'}
       aria-label={t('celebration.cardAria', { name: firstName })}
       className={`all-done-card-surface ${
-        animated ? '' : 'all-done-card-static'
+        isAnimationActive ? '' : 'all-done-card-static'
       } relative overflow-hidden rounded-2xl border p-4 flex flex-col items-center text-center gap-2`}
     >
-      {animated && (
+      {isAnimationActive && (
         <div
           aria-hidden="true"
+          data-testid="all-done-card-sunburst"
           className="all-done-card-sunburst pointer-events-none absolute -inset-[40%]"
         />
       )}
@@ -79,7 +156,11 @@ export function AllTasksDoneCard({
             isHopping ? 'mascot-hop-active' : ''
           }`}
         >
-          <CartoonVictoryMascot mascotId={mascotId} variant="idle" size={136} />
+          <CartoonVictoryMascot
+            mascotId={mascotId}
+            variant={isAnimationActive ? 'idle' : 'static'}
+            size={136}
+          />
         </button>
       ) : (
         <div className="relative z-10 flex items-center justify-center">

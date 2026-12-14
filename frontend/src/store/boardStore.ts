@@ -2083,7 +2083,7 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
       const finalCreated: JiraIssue = {
         ...created,
         rank: createdRank,
-        _optimisticState: 'synced',
+        _optimisticState: isTempIssueKey(created.key) ? 'pending' : 'synced',
       };
 
       let shouldReplaceRoute = false;
@@ -2116,6 +2116,18 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
         replaceRoute({ kind: 'task', key: finalCreated.key });
       }
       persistCurrentBoardState(get);
+      if (isTempIssueKey(finalCreated.key)) {
+        const stuckKey = finalCreated.key;
+        setTimeout(() => {
+          const currentState = get();
+          if (
+            currentState.issues.some((i) => i.key === stuckKey) &&
+            currentState.offlineOutbox.length === 0
+          ) {
+            void currentState.loadBoard({ silent: true });
+          }
+        }, 5000);
+      }
       return finalCreated;
     } catch (err) {
       if (isServerRejectionError(err)) {
@@ -2654,6 +2666,13 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
           lastSeenSeq: Math.max(state.lastSeenSeq ?? 0, msg.synced_seq as number),
         }));
       }
+      const currentState = get();
+      if (
+        currentState.issues.some((i) => isTempIssueKey(i.key)) &&
+        currentState.offlineOutbox.length === 0
+      ) {
+        void currentState.loadBoard({ silent: true });
+      }
       return;
     }
 
@@ -2693,8 +2712,9 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
           tempIndex = state.issues.findIndex((i) => i.key === tempKey);
         }
         if (tempIndex === -1) {
+          const incomingSummary = (incomingIssue.summary || '').trim();
           tempIndex = state.issues.findIndex(
-            (i) => isTempIssueKey(i.key) && i.summary === incomingIssue.summary
+            (i) => isTempIssueKey(i.key) && (i.summary || '').trim() === incomingSummary
           );
         }
 
@@ -2716,7 +2736,7 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
           state.editingIssue &&
             ((tempKey && state.editingIssue.key === tempKey) ||
               (isTempIssueKey(state.editingIssue.key) &&
-                state.editingIssue.summary === incomingIssue.summary))
+                (state.editingIssue.summary || '').trim() === (incomingIssue.summary || '').trim()))
         );
 
         if (state.routeTaskKey && state.routeTaskKey === incomingIssue.key) {

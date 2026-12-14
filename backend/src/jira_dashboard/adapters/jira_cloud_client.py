@@ -935,21 +935,30 @@ class JiraCloudClient(JiraClientProtocol):
             # 1. Match by specific target status name or ID
             if target_status:
                 cleaned_target = target_status.strip().lower()
+                raw_target = target_status.strip()
                 for t in available:
                     to_status = t.get("to", {})
                     to_id = str(to_status.get("id", ""))
                     to_name = to_status.get("name", "").strip().lower()
                     t_name = t.get("name", "").strip().lower()
-                    if (
-                        to_id == target_status
-                        or to_name == cleaned_target
-                        or t_name == cleaned_target
-                    ):
+                    if to_id == raw_target or to_name == cleaned_target or t_name == cleaned_target:
                         target_trans_id = str(t.get("id"))
                         break
 
-            # 2. Match by category if no status match found
-            if not target_trans_id and target_category:
+                # If explicit target_status was not in available transitions, check if the issue
+                # is ALREADY in target_status (idempotent no-op). NEVER silently fall back to
+                # target_category (which could move Ready -> Backlog when both are TODO).
+                if not target_trans_id:
+                    current = await self.get_issue(issue_key)
+                    if current is not None and (
+                        current.status.name.strip().lower() == cleaned_target
+                        or str(current.status.id) == raw_target
+                    ):
+                        return current
+
+            # 2. Match by category ONLY when no explicit target_status was requested
+            if not target_trans_id and not target_status and target_category:
+                fallback_todo_id: str | None = None
                 for t in available:
                     to_status = t.get("to", {})
                     to_name = to_status.get("name", "")
@@ -957,8 +966,17 @@ class JiraCloudClient(JiraClientProtocol):
                     cat_key = cat_info.get("key", "")
                     cat = map_category_key(cat_key, to_name)
                     if cat == target_category:
+                        if (
+                            target_category == StatusCategory.TODO
+                            and to_name.strip().lower() == "backlog"
+                        ):
+                            if fallback_todo_id is None:
+                                fallback_todo_id = str(t.get("id"))
+                            continue
                         target_trans_id = str(t.get("id"))
                         break
+                if not target_trans_id and fallback_todo_id is not None:
+                    target_trans_id = fallback_todo_id
 
             if not target_trans_id:
                 available_names = [
@@ -1412,34 +1430,52 @@ class JiraCloudClient(JiraClientProtocol):
                 f"Failed to connect to Jira: {self._format_request_error(exc)}", status_code=503
             ) from exc
 
-        if status_name or (status_category and status_category != StatusCategory.TODO):
-            try:
-                await self.transition_issue(
-                    issue_key, target_category=status_category, target_status=status_name
-                )
-            except Exception as exc:
-                logger.warning("Issue %s created but transition failed: %s", issue_key, exc)
-
-        if rank or rank_before_key:
-            try:
-                await self.rank_issue(
-                    issue_key,
-                    rank_before_key=rank_before_key,
-                    target_rank=rank,
-                )
-            except Exception as rank_exc:
-                logger.debug("Ranking issue %s on Jira Cloud failed: %s", issue_key, rank_exc)
-
         created_issue: JiraIssue | None = None
         try:
             created_issue = await self.get_issue(issue_key)
         except Exception as fetch_exc:
             logger.warning(
                 "Issue %s was created in Jira but post-create get_issue failed: %s; "
-                "returning best-effort issue to prevent duplicate creation retries",
+                "using best-effort issue to prevent duplicate creation retries",
                 issue_key,
                 fetch_exc,
             )
+
+        needs_transition = False
+        if created_issue is not None:
+            if status_name:
+                needs_transition = (
+                    created_issue.status.name.strip().lower() != status_name.strip().lower()
+                )
+            elif status_category:
+                needs_transition = created_issue.status.category != status_category
+        elif status_name or (status_category and status_category != StatusCategory.TODO):
+            needs_transition = True
+
+        if needs_transition:
+            try:
+                if status_name:
+                    transitioned = await self.transition_issue(issue_key, target_status=status_name)
+                else:
+                    transitioned = await self.transition_issue(
+                        issue_key, target_category=status_category
+                    )
+                if transitioned is not None:
+                    created_issue = transitioned
+            except Exception as exc:
+                logger.warning("Issue %s created but transition failed: %s", issue_key, exc)
+
+        if rank or rank_before_key:
+            try:
+                ranked = await self.rank_issue(
+                    issue_key,
+                    rank_before_key=rank_before_key,
+                    target_rank=rank,
+                )
+                if ranked is not None:
+                    created_issue = ranked
+            except Exception as rank_exc:
+                logger.debug("Ranking issue %s on Jira Cloud failed: %s", issue_key, rank_exc)
 
         if not created_issue:
             now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")

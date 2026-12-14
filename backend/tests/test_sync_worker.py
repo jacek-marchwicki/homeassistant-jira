@@ -332,11 +332,11 @@ def test_sync_worker_create_issue_preserves_top_rank_and_passes_rank_before_key(
         assert created_call_kwargs.get("rank_before_key") == "PROJ-101"
         assert created_call_kwargs.get("rank") == "0|i00000:"
 
-        # Rank API was invoked to place before PROJ-101
-        assert ranked_call_kwargs.get("rank_before_key") == "PROJ-101"
-        assert ranked_call_kwargs.get("target_rank") == "0|i00000:"
+        # sync_worker must NOT double-call rank_issue because create_issue already received
+        # rank_before_key & rank (HOME-15806)
+        assert ranked_call_kwargs == {}
 
-        # SQLite issue has top rank
+        # SQLite issue still normalized to requested top rank
         assert len(broadcast_events) == 1
         created_key = broadcast_events[0]["issue_key"]
         stored = storage.get_issue(created_key)

@@ -28,12 +28,17 @@ def test_poll_board_issues_detects_delta_and_broadcasts(monkeypatch) -> None:
         # Execute direct poll
         await poll_board_issues("engineering-1", force=True)
 
-        # Verify broadcast was called with updated issue
+        # Verify broadcast was called with updated PROJ-101 issue
         assert mock_broadcast.called
-        kwargs = mock_broadcast.call_args[1]
-        args = mock_broadcast.call_args[0]
-        event_type = kwargs.get("event_type") or (args[0] if len(args) > 0 else None)
-        message = kwargs.get("message") or (args[1] if len(args) > 1 else None)
+        proj_101_calls = [
+            call
+            for call in mock_broadcast.call_args_list
+            if (call.kwargs.get("message") or call.args[1]).get("issue_key") == "PROJ-101"
+        ]
+        assert len(proj_101_calls) == 1
+        call = proj_101_calls[0]
+        event_type = call.kwargs.get("event_type") or call.args[0]
+        message = call.kwargs.get("message") or call.args[1]
         assert event_type == "issue_transitioned"
         assert message["event"] == "issue_transitioned"
         assert message["issue_key"] == "PROJ-101"
@@ -221,3 +226,55 @@ def test_cold_startup_board_cache_reuses_fresh_storage_and_refreshes_when_stale_
     assert res_stale.status_code == 200
     assert res_stale.json()["issues"][0]["key"] == "HOME-902"
     assert mock_get_issues.await_count == 2
+
+
+def test_poll_board_issues_broadcasts_issue_created_for_new_issues_after_seed(
+    monkeypatch,
+) -> None:
+    """After initial seeding, polling newly discovered issues broadcasts issue_created."""
+    from jira_dashboard.domain.models import IssueType, JiraIssue, JiraStatus, Priority
+
+    async def _test() -> None:
+        existing = JiraIssue(
+            id="301",
+            key="HOME-301",
+            summary="Existing Task",
+            issue_type=IssueType.TASK,
+            priority=Priority.MEDIUM,
+            status=JiraStatus(id="10", name="Ready", category=StatusCategory.TODO),
+            updated_at="2026-10-05T10:00:00Z",
+        )
+        brand_new = JiraIssue(
+            id="302",
+            key="HOME-302",
+            summary="Newly Discovered Task",
+            issue_type=IssueType.TASK,
+            priority=Priority.HIGH,
+            status=JiraStatus(id="10", name="Ready", category=StatusCategory.TODO),
+            updated_at="2026-10-05T10:05:00Z",
+        )
+
+        main._cached_issue_state.clear()
+        mock_broadcast = AsyncMock()
+        monkeypatch.setattr(main, "broadcast_mutation_event", mock_broadcast)
+
+        # First poll seeds _cached_issue_state -> no broadcasts
+        monkeypatch.setattr(
+            main.jira_client, "get_board_issues", AsyncMock(return_value=[existing])
+        )
+        await poll_board_issues("HOME", force=True)
+        assert not mock_broadcast.called
+
+        # Second poll discovers brand_new -> must broadcast issue_created
+        monkeypatch.setattr(
+            main.jira_client, "get_board_issues", AsyncMock(return_value=[existing, brand_new])
+        )
+        await poll_board_issues("HOME", force=True)
+
+        assert mock_broadcast.call_count == 1
+        kwargs = mock_broadcast.call_args.kwargs
+        assert kwargs["event_type"] == "issue_created"
+        assert kwargs["message"]["event"] == "issue_created"
+        assert kwargs["message"]["issue_key"] == "HOME-302"
+
+    asyncio.run(_test())

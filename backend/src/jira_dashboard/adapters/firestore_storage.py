@@ -278,8 +278,12 @@ class FirestoreStorage:
         issue_key: str,
         payload: dict[str, Any],
         base_updated_at: str | None = None,
+        initial_status: str = "pending",
+        worker_id: str | None = None,
     ) -> int:
         now = time.time()
+        claimed_at = now if initial_status == "in_progress" else None
+        effective_worker_id = worker_id if initial_status == "in_progress" else None
         mut_doc_id = self._mutation_doc_id(client_mutation_id)
         mut_ref = self.client.collection("outbox_mutations").document(mut_doc_id)
         meta_ref = self.client.collection("outbox_meta").document("counter")
@@ -308,11 +312,11 @@ class FirestoreStorage:
                     "issue_key": issue_key,
                     "payload": payload,
                     "base_updated_at": base_updated_at,
-                    "status": "pending",
+                    "status": initial_status,
                     "error_message": None,
                     "retry_count": 0,
-                    "claimed_at": None,
-                    "worker_id": None,
+                    "claimed_at": claimed_at,
+                    "worker_id": effective_worker_id,
                     "created_issue_key": None,
                     "created_at": now,
                     "updated_at": now,
@@ -350,11 +354,11 @@ class FirestoreStorage:
                 "issue_key": issue_key,
                 "payload": payload,
                 "base_updated_at": base_updated_at,
-                "status": "pending",
+                "status": initial_status,
                 "error_message": None,
                 "retry_count": 0,
-                "claimed_at": None,
-                "worker_id": None,
+                "claimed_at": claimed_at,
+                "worker_id": effective_worker_id,
                 "created_issue_key": None,
                 "created_at": now,
                 "updated_at": now,
@@ -600,15 +604,46 @@ class FirestoreStorage:
         from datetime import datetime, timezone
 
         now_iso = datetime.now(timezone.utc).isoformat()
+        stream_ref = self.client.collection("board_streams").document(board_id)
+
+        if hasattr(self.client, "transaction"):
+            from google.cloud import firestore
+
+            tx = self.client.transaction()
+
+            @firestore.transactional
+            def _append_in_tx(transaction: Any) -> int:
+                stream_doc = stream_ref.get(transaction=transaction)
+                current_seq = (
+                    int((stream_doc.to_dict() or {}).get("current_seq", 0))
+                    if stream_doc.exists
+                    else 0
+                )
+                new_seq = current_seq + 1
+                event_doc = stream_ref.collection("events").document(str(new_seq))
+                transaction.set(
+                    event_doc,
+                    {
+                        "seq": new_seq,
+                        "event_type": event_type,
+                        "payload": payload,
+                        "created_at": now_iso,
+                    },
+                )
+                transaction.set(stream_ref, {"current_seq": new_seq, "updated_at": now_iso})
+                return new_seq
+
+            return int(_append_in_tx(tx))
+
         with self._lock:
-            stream_ref = self.client.collection("board_streams").document(board_id)
             stream_doc = stream_ref.get()
             current_seq = (
                 int((stream_doc.to_dict() or {}).get("current_seq", 0)) if stream_doc.exists else 0
             )
             new_seq = current_seq + 1
-            stream_ref.set({"current_seq": new_seq, "updated_at": now_iso})
 
+            # Write event document BEFORE advancing current_seq so readers never
+            # observe a current_seq whose event doc does not yet exist.
             event_doc = stream_ref.collection("events").document(str(new_seq))
             event_doc.set(
                 {
@@ -618,6 +653,7 @@ class FirestoreStorage:
                     "created_at": now_iso,
                 }
             )
+            stream_ref.set({"current_seq": new_seq, "updated_at": now_iso})
             return new_seq
 
     def get_board_events_since(

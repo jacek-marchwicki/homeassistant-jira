@@ -229,19 +229,7 @@ class JiraSyncWorker:
             )
 
         if rank_to_set and (not real_issue.rank or real_issue.rank > rank_to_set):
-            if rank_before_key:
-                try:
-                    real_issue = await self.jira_client.rank_issue(
-                        real_issue.key,
-                        rank_before_key=rank_before_key,
-                        target_rank=rank_to_set,
-                    )
-                except Exception as rank_exc:
-                    logger.debug(
-                        "Ranking after creation for %s skipped/failed: %s", real_issue.key, rank_exc
-                    )
-            if not real_issue.rank or real_issue.rank > rank_to_set:
-                real_issue = real_issue.model_copy(update={"rank": rank_to_set})
+            real_issue = real_issue.model_copy(update={"rank": rank_to_set})
 
         # Persist durable alias and remap pending follow-up mutations before deleting temp key
         if temp_key != real_issue.key:

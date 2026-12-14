@@ -191,9 +191,9 @@ def test_websocket_receives_sequenced_deletions_comments_and_account_types() -> 
 
 
 def test_websocket_receives_issue_created_and_sync_worker_resolution_with_board_id() -> None:
-    """Verify that WebSocket clients on custom board_id receive prompt issue_created events
-
-    both upon optimistic creation and upon sync_worker resolution of temp_key (HOME-15503).
+    """Verify WebSocket clients on custom board_id receive prompt issue_created events
+    both on the online fast-path (canonical key immediately) and on the offline fallback
+    followed by sync_worker resolution (HOME-15503 / HOME-15806).
     """
     import asyncio
 
@@ -213,37 +213,77 @@ def test_websocket_receives_issue_created_and_sync_worker_resolution_with_board_
             msg = ws.receive_json()
         assert msg["event"] == "catchup_complete"
 
-        # 1. Post new issue to /api/issues specifying board_id="HOME"
-        create_resp = client.post(
+        # A. Online fast-path: returns canonical HOME-... key immediately and broadcasts it
+        online_resp = client.post(
             "/api/issues",
             json={
-                "summary": "Real-time task on HOME board",
+                "summary": "Online fast-path task on HOME board",
                 "issue_type": "task",
                 "priority": "high",
                 "board_id": board_id,
+                "temp_key": "TMP-onlinews1234",
+            },
+        )
+        assert online_resp.status_code == 201
+        online_key = online_resp.json()["key"]
+        assert online_key.startswith("HOME-")
+        assert not online_key.startswith("HOME-TEMP-")
+
+        online_ws_msg = ws.receive_json()
+        assert online_ws_msg["event"] == "outbox_delta"
+        assert online_ws_msg["board_id"] == "HOME"
+        assert online_ws_msg["type"] == "issue_created"
+        assert online_ws_msg["payload"]["issue_key"] == online_key
+        assert online_ws_msg["payload"]["temp_key"] == "TMP-onlinews1234"
+
+        # B. Offline fallback (503): returns temp key, broadcasts optimistic issue_created,
+        # then sync_worker.drain_once() resolves to real key once Jira recovers
+        client.post(
+            "/api/test/simulate-error",
+            json={
+                "enable": True,
+                "status_code": 503,
+                "message": "Jira Offline",
+                "target": "all",
+            },
+        )
+        create_resp = client.post(
+            "/api/issues",
+            json={
+                "summary": "Offline task on HOME board",
+                "issue_type": "task",
+                "priority": "high",
+                "board_id": board_id,
+                "temp_key": "TMP-offlinews123",
             },
         )
         assert create_resp.status_code == 201
-        created_data = create_resp.json()
-        temp_key = created_data["key"]
-        assert temp_key.startswith("HOME-TEMP-")
+        temp_key = create_resp.json()["key"]
+        assert temp_key == "TMP-offlinews123"
 
-        # 2. Verify optimistic issue_created broadcast arrived on WebSocket for board="HOME"
+        # Drain any background-image/gemini events until we see our optimistic issue_created
         live_create_msg = ws.receive_json()
+        while not (
+            live_create_msg.get("type") == "issue_created"
+            and live_create_msg.get("payload", {}).get("issue_key") == temp_key
+        ):
+            live_create_msg = ws.receive_json()
         assert live_create_msg["event"] == "outbox_delta"
         assert live_create_msg["board_id"] == "HOME"
-        assert live_create_msg["type"] == "issue_created"
-        assert live_create_msg["payload"]["issue_key"] == temp_key
         assert live_create_msg["payload"]["board_id"] == "HOME"
 
-        # 3. Allow sync_worker to process outbox item and broadcast real issue
+        # Recover Jira and drain outbox
+        client.post("/api/test/simulate-error", json={"enable": False})
         asyncio.run(sync_worker.drain_once())
 
-        # 4. Verify resolved issue_created arrives on WebSocket with temp_key and real key
         resolved_msg = ws.receive_json()
+        while not (
+            resolved_msg.get("type") == "issue_created"
+            and resolved_msg.get("payload", {}).get("temp_key") == temp_key
+        ):
+            resolved_msg = ws.receive_json()
         assert resolved_msg["event"] == "outbox_delta"
         assert resolved_msg["board_id"] == "HOME"
-        assert resolved_msg["type"] == "issue_created"
         assert resolved_msg["payload"]["temp_key"] == temp_key
-        assert not resolved_msg["payload"]["issue_key"].startswith("HOME-TEMP-")
+        assert not resolved_msg["payload"]["issue_key"].startswith("TMP-")
         assert resolved_msg["payload"]["issue"]["key"] == resolved_msg["payload"]["issue_key"]

@@ -621,3 +621,145 @@ class TestFirestoreReplaceAllIssuesOptimization(unittest.TestCase):
         assert client.batch_commits == [450, 50]
         assert client.sets == 500
         assert len(storage.get_issues()) == 500
+
+    def test_append_board_event_writes_event_doc_before_updating_current_seq(self) -> None:
+        """Non-transactional fallback writes events/{new_seq} before board_streams.current_seq."""
+        import sys
+
+        tests_dir = Path(__file__).resolve().parent
+        if str(tests_dir) not in sys.path:
+            sys.path.insert(0, str(tests_dir))
+
+        from mocks.fake_firestore import (
+            FakeCollectionReference,
+            FakeDocumentReference,
+            FakeFirestoreClient,
+        )
+
+        from jira_dashboard.adapters.firestore_storage import FirestoreStorage
+
+        write_order: list[str] = []
+
+        class OrderTrackingDocRef(FakeDocumentReference):
+            def __init__(self, doc_id: str, col: FakeCollectionReference, path: str) -> None:
+                super().__init__(doc_id, col)
+                self._path = path
+                self._subcollections: dict[str, OrderTrackingColRef] = {}
+
+            def collection(self, name: str) -> OrderTrackingColRef:
+                if name not in self._subcollections:
+                    self._subcollections[name] = OrderTrackingColRef(
+                        name, prefix=f"{self._path}/{name}"
+                    )
+                return self._subcollections[name]
+
+            def set(self, document_data: dict, merge: bool = False) -> None:
+                write_order.append(self._path)
+                super().set(document_data, merge=merge)
+
+        class OrderTrackingColRef(FakeCollectionReference):
+            def __init__(self, name: str, prefix: str | None = None) -> None:
+                super().__init__(name)
+                self._prefix = prefix or name
+
+            def document(self, document_id: str | None = None) -> OrderTrackingDocRef:
+                doc_id = document_id or "auto"
+                return OrderTrackingDocRef(doc_id, self, f"{self._prefix}/{doc_id}")
+
+        class OrderTrackingClient(FakeFirestoreClient):
+            def collection(self, collection_name: str) -> OrderTrackingColRef:
+                if collection_name not in self._collections:
+                    self._collections[collection_name] = OrderTrackingColRef(collection_name)
+                return self._collections[collection_name]  # type: ignore[return-value]
+
+        client = OrderTrackingClient()
+        storage = FirestoreStorage(client=client)
+        seq = storage.append_board_event("HOME", "issue_created", {"issue_key": "HOME-1"})
+        assert seq == 1
+        assert write_order == ["board_streams/HOME/events/1", "board_streams/HOME"]
+
+    def test_append_board_event_uses_firestore_transaction_when_supported(self) -> None:
+        """When Firestore client supports transaction(), append_board_event runs atomically."""
+        import sys
+        import types
+        from unittest.mock import patch
+
+        tests_dir = Path(__file__).resolve().parent
+        if str(tests_dir) not in sys.path:
+            sys.path.insert(0, str(tests_dir))
+
+        from mocks.fake_firestore import (
+            FakeCollectionReference,
+            FakeDocumentReference,
+            FakeFirestoreClient,
+        )
+
+        from jira_dashboard.adapters.firestore_storage import FirestoreStorage
+
+        tx_ops: list[str] = []
+
+        class FakeTx:
+            def set(self, doc_ref: object, data: dict, merge: bool = False) -> None:
+                tx_ops.append(getattr(doc_ref, "_path", ""))
+                doc_ref.set(data, merge=merge)  # type: ignore[attr-defined]
+
+        class TxDocRef(FakeDocumentReference):
+            def __init__(self, doc_id: str, col: FakeCollectionReference, path: str) -> None:
+                super().__init__(doc_id, col)
+                self._path = path
+                self._subcollections: dict[str, TxColRef] = {}
+
+            def collection(self, name: str) -> TxColRef:
+                if name not in self._subcollections:
+                    self._subcollections[name] = TxColRef(name, prefix=f"{self._path}/{name}")
+                return self._subcollections[name]
+
+            def get(self, transaction: object = None):  # type: ignore[override]
+                return super().get()
+
+        class TxColRef(FakeCollectionReference):
+            def __init__(self, name: str, prefix: str | None = None) -> None:
+                super().__init__(name)
+                self._prefix = prefix or name
+
+            def document(self, document_id: str | None = None) -> TxDocRef:
+                doc_id = document_id or "auto"
+                return TxDocRef(doc_id, self, f"{self._prefix}/{doc_id}")
+
+        class TxClient(FakeFirestoreClient):
+            def __init__(self) -> None:
+                super().__init__()
+                self.tx_created = 0
+
+            def transaction(self) -> FakeTx:
+                self.tx_created += 1
+                return FakeTx()
+
+            def collection(self, collection_name: str) -> TxColRef:
+                if collection_name not in self._collections:
+                    self._collections[collection_name] = TxColRef(collection_name)
+                return self._collections[collection_name]  # type: ignore[return-value]
+
+        fake_firestore_mod = types.ModuleType("google.cloud.firestore")
+        fake_firestore_mod.transactional = lambda fn: fn  # type: ignore[attr-defined]
+        fake_cloud_mod = types.ModuleType("google.cloud")
+        fake_cloud_mod.firestore = fake_firestore_mod  # type: ignore[attr-defined]
+
+        client = TxClient()
+        storage = FirestoreStorage(client=client)
+        with patch.dict(
+            sys.modules,
+            {"google.cloud": fake_cloud_mod, "google.cloud.firestore": fake_firestore_mod},
+        ):
+            seq1 = storage.append_board_event("HOME", "issue_created", {"issue_key": "HOME-1"})
+            seq2 = storage.append_board_event("HOME", "issue_updated", {"issue_key": "HOME-1"})
+
+        assert seq1 == 1
+        assert seq2 == 2
+        assert client.tx_created == 2
+        assert tx_ops == [
+            "board_streams/HOME/events/1",
+            "board_streams/HOME",
+            "board_streams/HOME/events/2",
+            "board_streams/HOME",
+        ]

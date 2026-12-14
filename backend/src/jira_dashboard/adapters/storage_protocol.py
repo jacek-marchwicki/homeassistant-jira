@@ -105,6 +105,8 @@ class StorageProtocol(Protocol):
         issue_key: str,
         payload: dict[str, Any],
         base_updated_at: str | None = None,
+        initial_status: str = "pending",
+        worker_id: str | None = None,
     ) -> int:
         """Enqueue an offline mutation transaction idempotently and return its integer ID."""
         ...

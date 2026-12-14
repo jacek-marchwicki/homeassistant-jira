@@ -462,11 +462,14 @@ class TestPresentationApi(unittest.TestCase):
 
         conn = main_module.storage._get_connection()
         cur = conn.execute(
-            "SELECT * FROM sync_outbox WHERE action_type = 'create_issue' AND issue_key = ?;",
-            (created["key"],),
+            "SELECT * FROM sync_outbox "
+            "WHERE action_type = 'create_issue' AND (issue_key = ? OR created_issue_key = ?);",
+            (created["key"], created["key"]),
         )
         row = cur.fetchone()
         self.assertIsNotNone(row)
+        self.assertEqual(row["status"], "completed")
+        self.assertEqual(row["created_issue_key"], created["key"])
         payload = json.loads(row["payload_json"])
         if top_key:
             self.assertEqual(payload.get("rank_before_key"), top_key)

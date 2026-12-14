@@ -495,6 +495,85 @@ class TestOfflinePresentationApi(unittest.TestCase):
             [],
         )
 
+    def test_create_issue_online_fast_path_returns_canonical_key_saves_alias_and_is_idempotent(
+        self,
+    ) -> None:
+        """When Jira is online, POST /api/issues creates inline, returns canonical key,
+        saves TMP-... alias, and replays idempotently without creating duplicates."""
+        temp_key = "TMP-fast123456789"
+        res1 = self.client.post(
+            "/api/issues",
+            json={
+                "summary": "Online Fast Path Task",
+                "description": "Created directly online",
+                "issue_type": "task",
+                "priority": "high",
+                "status_category": "todo",
+                "board_id": "HOME",
+                "temp_key": temp_key,
+                "client_mutation_id": "mut-online-fast-1",
+            },
+        )
+        self.assertEqual(res1.status_code, 201)
+        created = res1.json()
+        real_key = created["key"]
+        # Returned key must already be canonical (not TMP-/TEMP-)
+        self.assertTrue(real_key.startswith("HOME-"))
+        self.assertFalse(real_key.startswith("TMP-"))
+        self.assertNotIn("-TEMP-", real_key)
+
+        # Alias saved & resolves TMP-... -> HOME-xyz
+        self.assertEqual(storage.resolve_issue_key(temp_key), real_key)
+        get_alias = self.client.get(f"/api/issues/{temp_key}")
+        self.assertEqual(get_alias.status_code, 200)
+        self.assertEqual(get_alias.json()["key"], real_key)
+
+        # Outbox item already completed (no pending duplicate work)
+        self.assertEqual(storage.get_pending_outbox(), [])
+        outbox_rec = storage.get_outbox_by_mutation_id("mut-online-fast-1")
+        self.assertIsNotNone(outbox_rec)
+        self.assertEqual(outbox_rec["status"], "completed")
+        self.assertEqual(outbox_rec["created_issue_key"], real_key)
+
+        # Idempotent retry returns exact same canonical key without creating a second Jira issue
+        jira_before = self.client.get("/api/test/jira/issues").json()
+        res2 = self.client.post(
+            "/api/issues",
+            json={
+                "summary": "Online Fast Path Task",
+                "board_id": "HOME",
+                "temp_key": temp_key,
+                "client_mutation_id": "mut-online-fast-1",
+            },
+        )
+        self.assertEqual(res2.status_code, 201)
+        self.assertEqual(res2.json()["key"], real_key)
+        jira_after = self.client.get("/api/test/jira/issues").json()
+        self.assertEqual(len(jira_after), len(jira_before))
+
+    def test_create_issue_non_transient_4xx_cleans_up_temp_issue_and_returns_error(self) -> None:
+        """Non-transient 400 rejection from Jira must return 400 and clean up local temp issue."""
+        self.client.post(
+            "/api/test/simulate-error",
+            json={
+                "enable": True,
+                "status_code": 400,
+                "message": "Invalid issue field value",
+                "target": "all",
+            },
+        )
+        temp_key = "TMP-bad400123456"
+        res = self.client.post(
+            "/api/issues",
+            json={
+                "summary": "Rejected Task",
+                "temp_key": temp_key,
+            },
+        )
+        self.assertEqual(res.status_code, 400)
+        self.assertIsNone(storage.get_issue(temp_key))
+        self.assertEqual(storage.get_pending_outbox(), [])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -112,3 +112,70 @@ def test_record_and_publish_event() -> None:
             store.close()
 
     asyncio.run(_test())
+
+
+def test_record_and_publish_dispatches_locally_even_when_event_bus_fails() -> None:
+    """Pub/Sub publish failure must NOT prevent local WebSocket subscribers receiving events."""
+
+    async def _test() -> None:
+        from jira_dashboard.presentation.event_router import AsyncioEventRouter
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            store = SQLiteStorage(Path(tmp_dir) / "test.db")
+            store.init_db()
+            mock_bus = AsyncMock()
+            mock_bus.publish_wake_up.side_effect = RuntimeError("Pub/Sub unavailable")
+            router = AsyncioEventRouter(storage=store, event_bus=mock_bus)
+
+            queue = router.subscribe("eng-1")
+
+            seq = await router.record_and_publish_event(
+                board_id="eng-1",
+                event_type="issue_created",
+                payload={"issue_key": "HOME-999"},
+            )
+            assert seq == 1
+            assert not queue.empty()
+            item = await queue.get()
+            assert item["seq"] == 1
+            assert item["payload"]["issue_key"] == "HOME-999"
+
+            router.unsubscribe("eng-1", queue)
+            store.close()
+
+    asyncio.run(_test())
+
+
+def test_handle_wake_up_does_not_advance_seq_when_storage_returns_empty() -> None:
+    """If get_board_events_since returns empty (transient replication gap), do NOT advance
+    _last_dispatched_seq so a subsequent wake-up still delivers the event."""
+
+    async def _test() -> None:
+        from jira_dashboard.presentation.event_router import AsyncioEventRouter
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            store = SQLiteStorage(Path(tmp_dir) / "test.db")
+            store.init_db()
+            mock_bus = AsyncMock()
+            router = AsyncioEventRouter(storage=store, event_bus=mock_bus)
+
+            queue = router.subscribe("eng-1")
+
+            # Wake-up arrives for seq=1 BEFORE event doc is readable
+            await router.handle_wake_up("eng-1", seq=1)
+            assert queue.empty()
+            assert router._last_dispatched_seq.get("eng-1", 0) == 0
+
+            # Now event 1 becomes visible in storage and wake-up arrives again
+            store.append_board_event("eng-1", "issue_created", {"issue_key": "HOME-1"})
+            await router.handle_wake_up("eng-1", seq=1)
+
+            assert not queue.empty()
+            item = await queue.get()
+            assert item["seq"] == 1
+            assert item["payload"]["issue_key"] == "HOME-1"
+
+            router.unsubscribe("eng-1", queue)
+            store.close()
+
+    asyncio.run(_test())

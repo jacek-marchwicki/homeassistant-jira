@@ -680,10 +680,14 @@ class SQLiteStorage:
         issue_key: str,
         payload: dict[str, Any],
         base_updated_at: str | None = None,
+        initial_status: str = "pending",
+        worker_id: str | None = None,
     ) -> int:
         """Enqueue an asynchronous mutation into the outbox idempotently by client_mutation_id."""
         now = time.time()
         payload_json = json.dumps(payload)
+        claimed_at = now if initial_status == "in_progress" else None
+        effective_worker_id = worker_id if initial_status == "in_progress" else None
         with self._lock:
             conn = self._get_connection()
             with conn:
@@ -691,8 +695,9 @@ class SQLiteStorage:
                     """
                     INSERT OR IGNORE INTO sync_outbox (
                         client_mutation_id, action_type, issue_key, payload_json,
-                        base_updated_at, status, retry_count, created_at, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, 'pending', 0, ?, ?);
+                        base_updated_at, status, retry_count, claimed_at, worker_id,
+                        created_at, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?);
                     """,
                     (
                         client_mutation_id,
@@ -700,6 +705,9 @@ class SQLiteStorage:
                         issue_key,
                         payload_json,
                         base_updated_at,
+                        initial_status,
+                        claimed_at,
+                        effective_worker_id,
                         now,
                         now,
                     ),

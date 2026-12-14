@@ -202,7 +202,7 @@ async def broadcast_mutation_event(
             new_seq,
         )
     except Exception as exc:
-        logger.debug("Could not record outbox event for %s: %s", event_type, exc)
+        logger.warning("Could not record outbox event for %s: %s", event_type, exc)
 
 
 def _issue_state_signature(issue: JiraIssue) -> str:
@@ -394,10 +394,26 @@ async def poll_board_issues(board_id: str, *, force: bool = False) -> None:
     if _cached_board_response is not None:
         _cached_board_response.issues = issues
         _board_cache_timestamp = time.time()
+    was_seeded = bool(_cached_issue_state)
     for issue in issues:
         state_signature = _issue_state_signature(issue)
         prev_signature = _cached_issue_state.get(issue.key)
-        if prev_signature is not None and prev_signature != state_signature:
+        if prev_signature is None:
+            if was_seeded:
+                logger.info("Polling detected newly created issue %s", issue.key)
+                await broadcast_mutation_event(
+                    event_type="issue_created",
+                    message={
+                        "event": "issue_created",
+                        "issue_key": issue.key,
+                        "board_id": board_id,
+                        "status_category": issue.status.category.value,
+                        "status_name": issue.status.name,
+                        "issue": issue.model_dump(),
+                    },
+                    board_id=board_id,
+                )
+        elif prev_signature != state_signature:
             logger.info("Polling detected update on issue %s", issue.key)
             await broadcast_mutation_event(
                 event_type="issue_transitioned",
@@ -2275,8 +2291,8 @@ async def transition_issue(key: str, request: TransitionRequest) -> JiraIssue:
         },
     )
 
-    # 4. Trigger async outbox processing without blocking response
-    asyncio.create_task(sync_worker.process_next_pending())
+    # 4. Trigger async outbox draining without blocking response
+    asyncio.create_task(sync_worker.drain_once())
 
     return updated_issue
 
@@ -2371,8 +2387,8 @@ async def rank_issue(key: str, request: RankIssueRequest) -> JiraIssue:
         },
     )
 
-    # 4. Trigger async outbox processing without blocking response
-    asyncio.create_task(sync_worker.process_next_pending())
+    # 4. Trigger async outbox draining without blocking response
+    asyncio.create_task(sync_worker.drain_once())
 
     return updated_issue
 
@@ -2514,8 +2530,8 @@ async def update_issue(key: str, request: IssueUpdateRequest) -> JiraIssue:
         },
     )
 
-    # 4. Trigger async outbox processing without blocking response
-    asyncio.create_task(sync_worker.process_next_pending())
+    # 4. Trigger async outbox draining without blocking response
+    asyncio.create_task(sync_worker.drain_once())
 
     return updated_issue
 
@@ -2687,8 +2703,10 @@ async def create_issue(
         updated_at=now_iso,
     )
 
-    # 1. Enqueue outbox action idempotently by client_mutation_id BEFORE persisting temp issue
+    # 1. Enqueue and atomically claim outbox item BEFORE calling Jira inline so
+    # JiraSyncWorker cannot concurrently claim and double-create the same mutation.
     mutation_id = provided_mutation_id or str(uuid.uuid4())
+    request_worker_id = f"http-create-{uuid.uuid4().hex[:8]}"
     payload = request.model_dump(exclude_unset=True)
     payload.pop("client_mutation_id", None)
     payload.pop("temp_key", None)
@@ -2712,23 +2730,27 @@ async def create_issue(
         issue_key=temp_key,
         payload=payload,
         base_updated_at=None,
+        initial_status="in_progress",
+        worker_id=request_worker_id,
     )
 
-    if provided_mutation_id:
-        stored_outbox = storage.get_outbox_item(outbox_id)
-        if stored_outbox is not None and stored_outbox.get("issue_key") != temp_key:
-            existing_issue = _resolve_existing_issue_for_outbox(
-                stored_outbox, fallback_issue=created_issue
+    stored_outbox = storage.get_outbox_item(outbox_id)
+    if stored_outbox is not None and (
+        stored_outbox.get("issue_key") != temp_key
+        or stored_outbox.get("worker_id") != request_worker_id
+    ):
+        existing_issue = _resolve_existing_issue_for_outbox(
+            stored_outbox, fallback_issue=created_issue
+        )
+        if existing_issue is not None:
+            logger.info(
+                "Concurrent replay of POST /api/issues for mutation %s -> returning %s",
+                mutation_id,
+                existing_issue.key,
             )
-            if existing_issue is not None:
-                logger.info(
-                    "Concurrent replay of POST /api/issues for mutation %s -> returning %s",
-                    provided_mutation_id,
-                    existing_issue.key,
-                )
-                return existing_issue
+            return existing_issue
 
-    # 2. Immediate local persistence
+    # 2. Immediate local persistence under temp_key so concurrent reads/edits see it
     storage.upsert_issue(created_issue)
     _cached_issue_state[created_issue.key] = _issue_state_signature(created_issue)
     if _cached_board_response is not None:
@@ -2737,29 +2759,133 @@ async def create_issue(
         ]
         _cached_board_response.issues.sort(key=issue_sort_key)
 
-    # 3. Broadcast delta and record outbox event matching target_board_id
+    # 3. Online fast-path: create directly in Jira inline; fall back to offline outbox on transient
+    # errors or reject cleanly on non-transient 4xx errors.
+    try:
+        real_issue = await jira_client.create_issue(
+            summary=request.summary,
+            description=request.description,
+            issue_type=request.issue_type,
+            priority=request.priority,
+            status_category=target_cat,
+            status_name=request.status_name,
+            status_id=target_id,
+            assignee_name=assignee.display_name if assignee else None,
+            assignee_account_id=acc_id if assignee else None,
+            story_points=request.story_points,
+            due_date=request.due_date,
+            start_date=request.start_date,
+            recreate_after=request.recreate_after,
+            board_id=target_board_id,
+            project_key=proj_prefix,
+            rank=new_rank,
+            rank_before_key=rank_before_key,
+        )
+    except JiraAPIError as exc:
+        if exc.status_code not in (429, 500, 502, 503, 504):
+            # Non-transient 4xx rejection: clean up local temp issue and surface error
+            storage.delete_issue(temp_key)
+            _cached_issue_state.pop(temp_key, None)
+            if _cached_board_response is not None:
+                _cached_board_response.issues = [
+                    x for x in _cached_board_response.issues if x.key != temp_key
+                ]
+            storage.update_outbox_status(outbox_id, "failed", error_message=str(exc))
+            raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+
+        logger.warning(
+            "Inline Jira create failed transiently for %s (%s); falling back to offline outbox",
+            temp_key,
+            exc,
+        )
+        storage.update_outbox_status(outbox_id, "pending", error_message=str(exc))
+        await broadcast_mutation_event(
+            event_type="issue_created",
+            message={
+                "event": "issue_created",
+                "issue_key": created_issue.key,
+                "board_id": target_board_id,
+                "status_category": created_issue.status.category.value,
+                "status_name": created_issue.status.name,
+                "issue": created_issue.model_dump(),
+            },
+            board_id=target_board_id,
+        )
+        asyncio.create_task(sync_worker.drain_once())
+        asyncio.create_task(
+            generate_task_background(created_issue.key, target_board_id, issue=created_issue)
+        )
+        return created_issue
+    except (httpx.RequestError, asyncio.TimeoutError) as exc:
+        logger.warning(
+            "Inline Jira create unreachable for %s (%s); falling back to offline outbox",
+            temp_key,
+            exc,
+        )
+        storage.update_outbox_status(outbox_id, "pending", error_message=str(exc))
+        await broadcast_mutation_event(
+            event_type="issue_created",
+            message={
+                "event": "issue_created",
+                "issue_key": created_issue.key,
+                "board_id": target_board_id,
+                "status_category": created_issue.status.category.value,
+                "status_name": created_issue.status.name,
+                "issue": created_issue.model_dump(),
+            },
+            board_id=target_board_id,
+        )
+        asyncio.create_task(sync_worker.drain_once())
+        asyncio.create_task(
+            generate_task_background(created_issue.key, target_board_id, issue=created_issue)
+        )
+        return created_issue
+
+    # 4. Inline Jira create succeeded -> normalize rank, save alias, remap any in-flight edits
+    if new_rank and (not real_issue.rank or real_issue.rank > new_rank):
+        real_issue = real_issue.model_copy(update={"rank": new_rank})
+
+    remapped_count = 0
+    if temp_key != real_issue.key:
+        storage.save_issue_alias(temp_key, real_issue.key)
+        remapped_count = storage.remap_outbox_issue_key(temp_key, real_issue.key)
+
+    storage.upsert_issue(real_issue)
+    if is_temp_issue_key(temp_key) and temp_key != real_issue.key:
+        storage.delete_issue(temp_key)
+    storage.update_outbox_status(outbox_id, "completed", created_issue_key=real_issue.key)
+
+    _cached_issue_state.pop(temp_key, None)
+    _cached_issue_state[real_issue.key] = _issue_state_signature(real_issue)
+    if _cached_board_response is not None:
+        _cached_board_response.issues = [real_issue] + [
+            x for x in _cached_board_response.issues if x.key not in (temp_key, real_issue.key)
+        ]
+        _cached_board_response.issues.sort(key=issue_sort_key)
+
+    # 5. Broadcast canonical issue_created with temp_key so connected clients reconcile immediately
     await broadcast_mutation_event(
         event_type="issue_created",
         message={
             "event": "issue_created",
-            "issue_key": created_issue.key,
+            "issue_key": real_issue.key,
+            "temp_key": temp_key,
             "board_id": target_board_id,
-            "status_category": created_issue.status.category.value,
-            "status_name": created_issue.status.name,
-            "issue": created_issue.model_dump(),
+            "status_category": real_issue.status.category.value,
+            "status_name": real_issue.status.name,
+            "issue": real_issue.model_dump(),
         },
         board_id=target_board_id,
     )
 
-    # 4. Trigger async outbox processing immediately without blocking response
-    asyncio.create_task(sync_worker.process_next_pending())
+    # 6. Trigger eager background image generation directly for the canonical key
+    asyncio.create_task(generate_task_background(real_issue.key, target_board_id, issue=real_issue))
 
-    # 5. Trigger eager background image generation immediately without blocking response
-    asyncio.create_task(
-        generate_task_background(created_issue.key, target_board_id, issue=created_issue)
-    )
+    # 7. Drain any follow-up mutations that arrived on temp_key while creation was in flight
+    if remapped_count > 0:
+        asyncio.create_task(sync_worker.drain_once())
 
-    return created_issue
+    return real_issue
 
 
 @app.delete("/api/issues/{key}")

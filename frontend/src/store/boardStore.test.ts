@@ -2593,4 +2593,145 @@ describe('URL navigation', () => {
       expect(replaceStateSpy).toHaveBeenCalledWith(null, '', '/task/HOME-1234');
     });
   });
+
+  describe('Temp-key polish & self-healing (HOME-15806)', () => {
+    it('createIssueOptimistic keeps _optimisticState pending when backend returns offline-fallback TMP key and schedules bounded reconciliation', async () => {
+      vi.useFakeTimers();
+      try {
+        const loadBoardSpy = vi.fn().mockResolvedValue(undefined);
+        useBoardStore.setState({
+          issues: [],
+          offlineOutbox: [],
+          loadBoard: loadBoardSpy,
+        });
+
+        global.fetch = vi.fn().mockImplementation(async (_url: string, init?: RequestInit) => {
+          const body = JSON.parse(init?.body as string);
+          return {
+            ok: true,
+            json: async () => ({
+              id: body.temp_key,
+              key: body.temp_key,
+              summary: body.summary,
+              priority: 'high',
+              issue_type: 'task',
+              status: { id: 'col-todo', name: 'To Do', category: 'todo' },
+            }),
+          };
+        });
+
+        const created = await useBoardStore.getState().createIssueOptimistic({
+          summary: 'Backend Offline Fallback Task',
+          priority: 'high',
+        });
+
+        expect(created?.key).toMatch(/^TMP-/);
+        expect(created?._optimisticState).toBe('pending');
+        expect(useBoardStore.getState().issues[0]._optimisticState).toBe('pending');
+
+        // Still stuck after 5s with empty offlineOutbox -> triggers silent loadBoard once
+        vi.advanceTimersByTime(5000);
+        expect(loadBoardSpy).toHaveBeenCalledTimes(1);
+        expect(loadBoardSpy).toHaveBeenCalledWith({ silent: true });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('createIssueOptimistic marks synced and skips fallback reconciliation when backend returns canonical key directly', async () => {
+      vi.useFakeTimers();
+      try {
+        const loadBoardSpy = vi.fn().mockResolvedValue(undefined);
+        useBoardStore.setState({
+          issues: [],
+          offlineOutbox: [],
+          loadBoard: loadBoardSpy,
+        });
+
+        global.fetch = vi.fn().mockResolvedValue({
+          ok: true,
+          json: async () => ({
+            id: '888',
+            key: 'HOME-888',
+            summary: 'Online Fast Path Task',
+            priority: 'high',
+            issue_type: 'task',
+            status: { id: 'col-todo', name: 'To Do', category: 'todo' },
+          }),
+        });
+
+        const created = await useBoardStore.getState().createIssueOptimistic({
+          summary: 'Online Fast Path Task',
+          priority: 'high',
+        });
+
+        expect(created?.key).toBe('HOME-888');
+        expect(created?._optimisticState).toBe('synced');
+        expect(useBoardStore.getState().issues[0].key).toBe('HOME-888');
+        expect(useBoardStore.getState().issues[0]._optimisticState).toBe('synced');
+
+        vi.advanceTimersByTime(6000);
+        expect(loadBoardSpy).not.toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('handleWsMessage issue_created matches temp key fallback with trimmed summaries', () => {
+      const tempIssue: JiraIssue = {
+        ...mockIssue,
+        id: 'TMP-trim12345678',
+        key: 'TMP-trim12345678',
+        summary: '  Trimmed Summary Task  ',
+        _optimisticState: 'pending',
+      };
+
+      useBoardStore.setState({
+        issues: [tempIssue],
+        editingIssue: tempIssue,
+        routeTaskKey: 'TMP-trim12345678',
+      });
+
+      useBoardStore.getState().handleWsMessage({
+        event: 'issue_created',
+        issue_key: 'HOME-777',
+        issue: {
+          ...mockIssue,
+          id: '777',
+          key: 'HOME-777',
+          summary: 'Trimmed Summary Task',
+        },
+      });
+
+      const state = useBoardStore.getState();
+      expect(state.issues.some((i) => i.key === 'TMP-trim12345678')).toBe(false);
+      expect(state.issues.some((i) => i.key === 'HOME-777')).toBe(true);
+      expect(state.editingIssue?.key).toBe('HOME-777');
+    });
+
+    it('handleWsMessage catchup_complete triggers silent loadBoard if temp keys remain and outbox is empty', () => {
+      const loadBoardSpy = vi.fn().mockResolvedValue(undefined);
+      const tempIssue: JiraIssue = {
+        ...mockIssue,
+        id: 'TMP-stuck1234567',
+        key: 'TMP-stuck1234567',
+        summary: 'Stuck Temp Task',
+        _optimisticState: 'pending',
+      };
+
+      useBoardStore.setState({
+        issues: [tempIssue],
+        offlineOutbox: [],
+        loadBoard: loadBoardSpy,
+      });
+
+      useBoardStore.getState().handleWsMessage({
+        event: 'catchup_complete',
+        synced_seq: 42,
+      });
+
+      expect(loadBoardSpy).toHaveBeenCalledTimes(1);
+      expect(loadBoardSpy).toHaveBeenCalledWith({ silent: true });
+    });
+  });
 });

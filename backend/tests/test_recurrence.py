@@ -9,6 +9,8 @@ import pytest
 from jira_dashboard.domain.models import (
     IssueType,
     JiraIssue,
+    JiraIssueLink,
+    JiraLinkedIssue,
     JiraStatus,
     Priority,
     StatusCategory,
@@ -18,6 +20,7 @@ from jira_dashboard.domain.recurrence import (
     RecurrenceSpec,
     add_recurrence_period,
     calculate_recurrence_dates,
+    has_inward_clone_link,
     parse_jira_date,
     parse_recurrence_spec,
     should_clone_recurring_issue,
@@ -264,3 +267,42 @@ class TestShouldCloneRecurringIssue:
     def test_unknown_previous_issue_allows_clone_when_now_done(self) -> None:
         curr = _make_issue(category=StatusCategory.DONE, status_name="Done", recreate_after="1w")
         assert should_clone_recurring_issue(None, curr) is True
+
+    def test_already_has_inward_clone_link_returns_false(self) -> None:
+        inward_clone_link = JiraIssueLink(
+            id="link-1",
+            relationship="is cloned by",
+            direction="inward",
+            issue=JiraLinkedIssue(id="101", key="HOME-101", summary="Cloned copy"),
+        )
+        prev = _make_issue(category=StatusCategory.TODO, recreate_after="1w")
+        curr = _make_issue(
+            category=StatusCategory.DONE, status_name="Done", recreate_after="1w"
+        ).model_copy(update={"issue_links": [inward_clone_link]})
+        assert has_inward_clone_link(curr) is True
+        assert should_clone_recurring_issue(prev, curr) is False
+
+        # Even if only previous_issue carries the inward clone link
+        prev_with_link = prev.model_copy(update={"issue_links": [inward_clone_link]})
+        curr_no_link = _make_issue(
+            category=StatusCategory.DONE, status_name="Done", recreate_after="1w"
+        )
+        assert should_clone_recurring_issue(prev_with_link, curr_no_link) is False
+
+    def test_outward_clones_link_still_allows_cloning_new_occurrence(self) -> None:
+        # A newly cloned task has an OUTWARD "clones" link pointing to its predecessor;
+        # when THIS task is later completed, it MUST still clone into the next occurrence!
+        outward_link = JiraIssueLink(
+            id="link-2",
+            relationship="clones",
+            direction="outward",
+            issue=JiraLinkedIssue(id="99", key="HOME-99", summary="Previous occurrence"),
+        )
+        prev = _make_issue(category=StatusCategory.TODO, recreate_after="1w").model_copy(
+            update={"issue_links": [outward_link]}
+        )
+        curr = _make_issue(
+            category=StatusCategory.DONE, status_name="Done", recreate_after="1w"
+        ).model_copy(update={"issue_links": [outward_link]})
+        assert has_inward_clone_link(curr) is False
+        assert should_clone_recurring_issue(prev, curr) is True

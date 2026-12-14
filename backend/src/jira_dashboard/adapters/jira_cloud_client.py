@@ -1430,9 +1430,53 @@ class JiraCloudClient(JiraClientProtocol):
             except Exception as rank_exc:
                 logger.debug("Ranking issue %s on Jira Cloud failed: %s", issue_key, rank_exc)
 
-        created_issue = await self.get_issue(issue_key)
+        created_issue: JiraIssue | None = None
+        try:
+            created_issue = await self.get_issue(issue_key)
+        except Exception as fetch_exc:
+            logger.warning(
+                "Issue %s was created in Jira but post-create get_issue failed: %s; "
+                "returning best-effort issue to prevent duplicate creation retries",
+                issue_key,
+                fetch_exc,
+            )
+
         if not created_issue:
-            raise JiraAPIError(f"Issue {issue_key} not found after creation", status_code=404)
+            now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            fallback_status_cat = status_category or StatusCategory.TODO
+            fallback_status_default = STATUS_MAP.get(
+                fallback_status_cat, STATUS_MAP[StatusCategory.TODO]
+            )
+            fallback_status_name = status_name or fallback_status_default.name
+            fallback_status_id = status_id or fallback_status_default.id
+            fallback_assignee: JiraUser | None = None
+            if assignee_name or assignee_account_id:
+                fallback_assignee = JiraUser(
+                    account_id=assignee_account_id or "usr-1",
+                    display_name=assignee_name or "Unknown",
+                )
+            created_issue = JiraIssue(
+                id=str(created_data.get("id") or issue_key),
+                key=issue_key,
+                summary=summary,
+                description=description,
+                issue_type=issue_type,
+                priority=priority,
+                status=JiraStatus(
+                    id=fallback_status_id,
+                    name=fallback_status_name,
+                    category=fallback_status_cat,
+                ),
+                assignee=fallback_assignee,
+                story_points=story_points,
+                due_date=due_date,
+                start_date=start_date,
+                recreate_after=recreate_after,
+                rank=rank,
+                url=self._determine_browse_url(created_data, issue_key),
+                created_at=now_iso,
+                updated_at=now_iso,
+            )
         if rank:
             if not created_issue.rank or created_issue.rank > rank:
                 created_issue = created_issue.model_copy(update={"rank": rank})

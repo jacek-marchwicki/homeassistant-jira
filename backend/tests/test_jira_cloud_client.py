@@ -1843,3 +1843,50 @@ def test_get_assignable_users_updates_renamed_user_and_evicts_old_name_cache() -
         await client.close()
 
     asyncio.run(_test())
+
+
+def test_create_issue_returns_best_effort_issue_when_post_create_get_fails() -> None:
+    """If POST /rest/api/3/issue returns 201 and subsequent GET fails, do NOT raise."""
+
+    async def _test() -> None:
+        post_calls = 0
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            nonlocal post_calls
+            if request.method == "POST" and request.url.path == "/rest/api/3/issue":
+                post_calls += 1
+                return httpx.Response(201, json={"id": "555", "key": "HOME-555"})
+            if request.method == "GET" and request.url.path == "/rest/api/3/issue/HOME-555":
+                return httpx.Response(503, text="Transient Jira outage")
+            return httpx.Response(404)
+
+        client = create_mock_client(handler)
+        created = await client.create_issue(
+            summary="Created then GET failed",
+            description="Details",
+            issue_type=IssueType.TASK,
+            priority=Priority.HIGH,
+            status_category=StatusCategory.TODO,
+            status_name="Ready",
+            assignee_name="Alice",
+            assignee_account_id="acc-alice",
+            due_date="2026-05-01",
+            start_date="2026-04-20",
+            recreate_after="1w",
+            board_id="HOME",
+            project_key="HOME",
+            rank="0|i00001:",
+        )
+
+        assert post_calls == 1
+        assert created.key == "HOME-555"
+        assert created.id == "555"
+        assert created.summary == "Created then GET failed"
+        assert created.description == "Details"
+        assert created.priority == Priority.HIGH
+        assert created.status.name == "Ready"
+        assert created.rank == "0|i00001:"
+        assert created.recreate_after == "1w"
+        await client.close()
+
+    asyncio.run(_test())

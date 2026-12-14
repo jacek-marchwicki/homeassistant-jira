@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { ArrowLeft, X, Plus, AlertCircle } from 'lucide-react';
 import { useBoardStore } from '../store/boardStore.ts';
 import { JiraIssueType, JiraPriority, JiraStatusCategory } from '../types/jira.ts';
@@ -40,6 +40,7 @@ export function CreateIssueModal({
   const [startDate, setStartDate] = useState('');
   const [recreateAfter, setRecreateAfter] = useState('');
   const [validationError, setValidationError] = useState<string | null>(null);
+  const isSubmittingRef = useRef(false);
 
   const { isMobile, viewportHeight, viewportOffsetTop } = useMobileViewport(isOpen);
 
@@ -71,6 +72,7 @@ export function CreateIssueModal({
   // Initialize form when opened
   useEffect(() => {
     if (isOpen) {
+      isSubmittingRef.current = false;
       setSummary(createInitialValues?.summary ?? '');
       setDescription(createInitialValues?.description ?? '');
       setIssueType(createInitialValues?.issue_type ?? 'task');
@@ -113,10 +115,14 @@ export function CreateIssueModal({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmittingRef.current) {
+      return;
+    }
     if (!summary.trim()) {
       setValidationError(t('modal.summaryRequired'));
       return;
     }
+    isSubmittingRef.current = true;
 
     const chosenStatus = statusOptions.find(
       (s) => s.name.toLowerCase() === statusName.toLowerCase()

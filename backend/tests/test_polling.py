@@ -26,7 +26,7 @@ def test_poll_board_issues_detects_delta_and_broadcasts(monkeypatch) -> None:
         await main.jira_client.transition_issue("PROJ-101", StatusCategory.DONE)
 
         # Execute direct poll
-        await poll_board_issues("engineering-1")
+        await poll_board_issues("engineering-1", force=True)
 
         # Verify broadcast was called with updated issue
         assert mock_broadcast.called
@@ -90,17 +90,134 @@ def test_poll_board_issues_detects_assignee_rename_and_updates_storage(monkeypat
         monkeypatch.setattr(
             main.jira_client, "get_board_issues", AsyncMock(return_value=[issue_old])
         )
-        await poll_board_issues("HOME")
+        await poll_board_issues("HOME", force=True)
         assert not mock_broadcast.called
 
         # Second poll returns same updated_at, but assignee display_name changed
         monkeypatch.setattr(
             main.jira_client, "get_board_issues", AsyncMock(return_value=[issue_renamed])
         )
-        await poll_board_issues("HOME")
+        await poll_board_issues("HOME", force=True)
 
         assert mock_broadcast.called
         assert mock_replace.call_count >= 2
         assert mock_replace.call_args[0][0][0].assignee.display_name == "New Name"
 
     asyncio.run(_test())
+
+
+def test_poll_board_issues_skips_jira_when_storage_meta_is_fresh(monkeypatch) -> None:
+    """poll_board_issues skips Jira fetch when persisted board_meta was recently synced."""
+    from unittest.mock import MagicMock
+
+    from jira_dashboard.adapters import DEFAULT_COLUMNS
+
+    async def _test() -> None:
+        main.storage.clear_all_data()
+        main.storage.save_board_meta(
+            board_id="FRESH-BOARD",
+            board_name="Fresh Board",
+            sprint_name="Sprint",
+            jira_url="https://jira.example.com",
+            columns=list(DEFAULT_COLUMNS),
+        )
+        monkeypatch.setattr(main.settings, "polling_interval_seconds", 3600)
+
+        mock_get_issues = AsyncMock(return_value=[])
+        mock_replace = MagicMock()
+        monkeypatch.setattr(main.jira_client, "get_board_issues", mock_get_issues)
+        monkeypatch.setattr(main.storage, "replace_all_issues", mock_replace)
+
+        await poll_board_issues("FRESH-BOARD")
+
+        mock_get_issues.assert_not_awaited()
+        mock_replace.assert_not_called()
+
+    asyncio.run(_test())
+
+
+def test_cold_startup_board_cache_reuses_fresh_storage_and_refreshes_when_stale_or_forced(
+    monkeypatch,
+) -> None:
+    """Verify cold-start GET /api/board reuses fresh persisted cache, refetches on stale/refresh."""
+    import time
+
+    from fastapi.testclient import TestClient
+
+    from jira_dashboard.adapters import DEFAULT_COLUMNS
+    from jira_dashboard.domain.models import IssueType, JiraIssue, JiraStatus, Priority
+    from jira_dashboard.presentation.main import app
+
+    client = TestClient(app)
+    board_id = main.settings.jira_board_id
+
+    persisted_issue = JiraIssue(
+        id="901",
+        key="HOME-901",
+        summary="Persisted Fresh Issue",
+        issue_type=IssueType.TASK,
+        priority=Priority.MEDIUM,
+        status=JiraStatus(id="1", name="To Do", category=StatusCategory.TODO),
+        rank="0|i00001:",
+        updated_at="2026-10-05T10:00:00Z",
+    )
+    remote_issue = JiraIssue(
+        id="902",
+        key="HOME-902",
+        summary="Live Jira Issue",
+        issue_type=IssueType.TASK,
+        priority=Priority.HIGH,
+        status=JiraStatus(id="1", name="To Do", category=StatusCategory.TODO),
+        rank="0|i00001:",
+        updated_at="2026-10-05T11:00:00Z",
+    )
+
+    main.storage.clear_all_data()
+    main.storage.save_issues([persisted_issue])
+    main.storage.save_board_meta(
+        board_id=board_id,
+        board_name="Cached Board",
+        sprint_name="Sprint",
+        jira_url="https://jira.example.com",
+        columns=list(DEFAULT_COLUMNS),
+    )
+
+    # Simulate cold container startup
+    main._cached_board_response = None
+    main._board_cache_timestamp = 0.0
+    monkeypatch.setattr(main.settings, "polling_interval_seconds", 3600)
+    monkeypatch.setattr(main.settings, "board_cache_ttl_seconds", 3600)
+
+    mock_get_issues = AsyncMock(return_value=[remote_issue])
+    mock_get_cols = AsyncMock(return_value=list(DEFAULT_COLUMNS))
+    monkeypatch.setattr(main.jira_client, "get_board_issues", mock_get_issues)
+    monkeypatch.setattr(main.jira_client, "get_board_columns", mock_get_cols)
+
+    # 1. Cold start with fresh persisted cache -> serves storage without calling Jira
+    res_fresh = client.get("/api/board")
+    assert res_fresh.status_code == 200
+    assert res_fresh.json()["issues"][0]["key"] == "HOME-901"
+    mock_get_issues.assert_not_awaited()
+
+    # 2. Explicit ?refresh=true bypasses fresh cache and hits Jira
+    res_refresh = client.get("/api/board?refresh=true")
+    assert res_refresh.status_code == 200
+    assert res_refresh.json()["issues"][0]["key"] == "HOME-902"
+    assert mock_get_issues.await_count == 1
+
+    # 3. Cold start with STALE persisted cache (>= TTL) -> fetches live from Jira
+    main._cached_board_response = None
+    main._board_cache_timestamp = 0.0
+    orig_get_meta = main.storage.get_board_meta
+
+    def stale_meta(b_id: str):
+        meta = orig_get_meta(b_id)
+        if meta is not None:
+            meta["last_synced_at"] = time.time() - 7200
+        return meta
+
+    monkeypatch.setattr(main.storage, "get_board_meta", stale_meta)
+    res_stale = client.get("/api/board")
+    assert res_stale.status_code == 200
+    assert res_stale.json()["issues"][0]["key"] == "HOME-902"
+    assert mock_get_issues.await_count == 2

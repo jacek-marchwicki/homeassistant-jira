@@ -79,6 +79,22 @@ class StorageProtocol(Protocol):
         ...
 
     # -------------------------------------------------------------------------
+    # Issue Key Aliases (TMP-... -> Canonical Jira Key)
+    # -------------------------------------------------------------------------
+
+    def save_issue_alias(self, alias_key: str, main_issue_key: str) -> None:
+        """Persist durable alias mapping from a temporary key to its canonical Jira key."""
+        ...
+
+    def resolve_issue_key(self, key: str) -> str:
+        """Follow issue_aliases (up to 5 hops) to return the canonical issue key."""
+        ...
+
+    def prune_expired_issue_aliases(self, retention_seconds: int = 7 * 86400) -> int:
+        """Delete aliases older than retention_seconds and return deleted count."""
+        ...
+
+    # -------------------------------------------------------------------------
     # Offline Outbox
     # -------------------------------------------------------------------------
 
@@ -90,11 +106,19 @@ class StorageProtocol(Protocol):
         payload: dict[str, Any],
         base_updated_at: str | None = None,
     ) -> int:
-        """Enqueue an offline mutation transaction and return its integer ID."""
+        """Enqueue an offline mutation transaction idempotently and return its integer ID."""
         ...
 
     def get_pending_outbox(self) -> list[dict[str, Any]]:
         """Retrieve pending outbox transactions in FIFO sequence."""
+        ...
+
+    def claim_next_pending_outbox(
+        self,
+        worker_id: str | None = None,
+        lease_seconds: float = 120.0,
+    ) -> dict[str, Any] | None:
+        """Atomically claim the oldest pending (or safely reclaimable stale) outbox item."""
         ...
 
     def update_outbox_status(
@@ -103,16 +127,44 @@ class StorageProtocol(Protocol):
         status: str,
         error_message: str | None = None,
         increment_retry: bool = False,
+        created_issue_key: str | None = None,
     ) -> None:
-        """Update transaction status and optionally increment retry_count."""
+        """Update transaction status, optional created_issue_key, and retry_count."""
         ...
 
     def get_outbox_item(self, outbox_id: int) -> dict[str, Any] | None:
         """Retrieve an outbox transaction by integer outbox_id."""
         ...
 
+    def get_outbox_by_mutation_id(self, client_mutation_id: str) -> dict[str, Any] | None:
+        """Retrieve an outbox transaction by its client_mutation_id."""
+        ...
+
     def clear_outbox(self) -> None:
         """Purge all outbox transactions."""
+        ...
+
+    def remap_outbox_issue_key(self, old_key: str, new_key: str) -> int:
+        """Remap pending non-create outbox items from old_key to new_key."""
+        ...
+
+    # -------------------------------------------------------------------------
+    # Durable Recurrence Clone Guard
+    # -------------------------------------------------------------------------
+
+    def claim_recurrence_clone(self, source_key: str) -> bool:
+        """Atomically claim recurrence cloning for source_key.
+
+        Returns True only for the first caller; False if already claimed or cloned.
+        """
+        ...
+
+    def record_recurrence_clone(self, source_key: str, cloned_key: str) -> None:
+        """Persist the created cloned_key for a previously claimed source_key."""
+        ...
+
+    def release_recurrence_clone(self, source_key: str) -> None:
+        """Release an unrecorded recurrence claim (only when Jira creation failed beforehand)."""
         ...
 
     # -------------------------------------------------------------------------

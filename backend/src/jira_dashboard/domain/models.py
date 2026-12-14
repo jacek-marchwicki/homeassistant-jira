@@ -211,15 +211,20 @@ def rank_before(b: str) -> str:
         return prefix + ("z" * trailing_zeros_count)
 
 
+def is_temp_issue_key(key: str | None) -> bool:
+    """Return True if key is a temporary/unsynced issue key (TMP-/TEMP-)."""
+    if not key:
+        return False
+    return key.startswith(("TMP-", "TEMP-")) or "-TEMP-" in key or "-TMP-" in key
+
+
 def compute_top_rank_and_before_key(
     existing_issues: list[JiraIssue],
 ) -> tuple[str, str | None]:
     """Calculate the next top rank strictly smaller than all existing issues,
     and the top real issue key.
     """
-    real_issues = [
-        i for i in existing_issues if not i.key.startswith("TEMP-") and "-TEMP-" not in i.key
-    ]
+    real_issues = [i for i in existing_issues if not is_temp_issue_key(i.key)]
     rank_before_key: str | None = None
     if real_issues:
         real_issues_sorted = sorted(real_issues, key=issue_sort_key)

@@ -60,6 +60,37 @@ export function getColumnForIssue(
 }
 
 /**
+ * Returns true if the given issue key is a temporary/unsynced key (TMP-/TEMP-).
+ */
+export function isTempIssueKey(key?: string | null): boolean {
+  if (!key) return false;
+  return (
+    key.startsWith('TMP-') ||
+    key.startsWith('TEMP-') ||
+    key.includes('-TEMP-') ||
+    key.includes('-TMP-')
+  );
+}
+
+/**
+ * Generates a collision-resistant client-side temporary issue key (e.g. `TMP-a8f3k29d1c4e`).
+ */
+export function generateTempIssueKey(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `TMP-${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`;
+  }
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    const bytes = new Uint8Array(6);
+    crypto.getRandomValues(bytes);
+    const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+    return `TMP-${hex}`;
+  }
+  const part1 = Math.random().toString(36).slice(2, 10);
+  const part2 = Math.random().toString(36).slice(2, 10);
+  return `TMP-${(part1 + part2).slice(0, 12).padEnd(12, '0')}`;
+}
+
+/**
  * Extracts raw Jira issue key from an item ID or scoped sortable ID (e.g. "usr-123:TASK-1" -> "TASK-1").
  */
 export function extractIssueKey(id: string | number): string {

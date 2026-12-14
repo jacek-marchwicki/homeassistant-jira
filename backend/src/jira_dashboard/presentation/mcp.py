@@ -12,6 +12,7 @@ import json
 import logging
 import time
 import uuid
+from collections.abc import Callable
 from datetime import datetime, timezone
 from typing import Any
 
@@ -28,6 +29,7 @@ from jira_dashboard.domain import (
     Priority,
     StatusCategory,
     compute_top_rank_and_before_key,
+    is_temp_issue_key,
     issue_sort_key,
 )
 
@@ -427,13 +429,23 @@ class MCPServerHandler:
         base_url: str = "",
         broadcast_func: Any = None,
         on_issue_created: Any = None,
+        get_cached_issues: Callable[[], list[JiraIssue] | None] | None = None,
     ) -> None:
         self.jira_client = jira_client
         self.storage = storage
         self.base_url = base_url
         self.broadcast_func = broadcast_func
         self.on_issue_created = on_issue_created
+        self.get_cached_issues = get_cached_issues
         self.sessions: dict[str, asyncio.Queue[str]] = {}
+
+    def _get_issues(self) -> list[JiraIssue]:
+        """Return issues from warm in-memory board cache when available, else storage."""
+        if self.get_cached_issues is not None:
+            cached = self.get_cached_issues()
+            if cached is not None:
+                return list(cached)
+        return self.storage.get_issues()
 
     def _create_queue(self) -> asyncio.Queue[str]:
         try:
@@ -517,12 +529,15 @@ class MCPServerHandler:
             ],
         }
 
-    async def get_known_users(self) -> list[dict[str, Any]]:
+    async def get_known_users(
+        self,
+        stored_issues: list[JiraIssue] | None = None,
+    ) -> list[dict[str, Any]]:
         """Retrieve all known and assignable users with account types (parent/child)."""
-        stored_issues = self.storage.get_issues()
+        issues = stored_issues if stored_issues is not None else self._get_issues()
         proj: str | None = None
-        for issue in stored_issues:
-            if "-" in issue.key and not issue.key.startswith("TEMP-"):
+        for issue in issues:
+            if "-" in issue.key and not is_temp_issue_key(issue.key):
                 proj = issue.key.split("-")[0]
                 break
 
@@ -537,15 +552,15 @@ class MCPServerHandler:
             for u in client_users:
                 if u.account_id:
                     users_map[u.account_id] = u
-            for issue in stored_issues:
+            for issue in issues:
                 if not issue.is_done() and issue.assignee and issue.assignee.account_id:
                     users_map.setdefault(issue.assignee.account_id, issue.assignee)
         else:
-            for issue in stored_issues:
+            for issue in issues:
                 if not issue.is_done() and issue.assignee and issue.assignee.account_id:
                     users_map[issue.assignee.account_id] = issue.assignee
             if not users_map:
-                for issue in stored_issues:
+                for issue in issues:
                     if issue.assignee and issue.assignee.account_id:
                         users_map[issue.assignee.account_id] = issue.assignee
 
@@ -671,7 +686,7 @@ class MCPServerHandler:
             filtered.sort(key=issue_sort_key)
 
             # Group issues by person matching the People board columns
-            known_users = await self.get_known_users()
+            known_users = await self.get_known_users(stored_issues=issues)
             people_groups: dict[str, dict[str, Any]] = {}
             for u in known_users:
                 people_groups[u["account_id"]] = {
@@ -761,6 +776,7 @@ class MCPServerHandler:
             ).strip()
             if not task_key:
                 raise ValueError("task_key is required")
+            task_key = self.storage.resolve_issue_key(task_key)
             issue = self.storage.get_issue(task_key) or await self.jira_client.get_issue(task_key)
             if not issue:
                 raise ValueError(f"Task {task_key} not found")
@@ -786,10 +802,12 @@ class MCPServerHandler:
             recreate_after = arguments.get("recreate_after")
             assignee_arg = arguments.get("assignee")
 
+            existing_issues = self._get_issues()
+
             assignee_name: str | None = None
             assignee_account_id: str | None = None
             if assignee_arg:
-                known = await self.get_known_users()
+                known = await self.get_known_users(stored_issues=existing_issues)
                 clean = str(assignee_arg).strip().lower()
                 matched_user = next(
                     (
@@ -807,7 +825,6 @@ class MCPServerHandler:
                 else:
                     assignee_name = str(assignee_arg).strip()
 
-            existing_issues = self.storage.get_issues()
             if not existing_issues:
                 try:
                     existing_issues = await self.jira_client.get_board_issues("1")
@@ -898,6 +915,7 @@ class MCPServerHandler:
             ).strip()
             if not task_key:
                 raise ValueError("task_key is required")
+            task_key = self.storage.resolve_issue_key(task_key)
 
             issue = self.storage.get_issue(task_key) or await self.jira_client.get_issue(task_key)
             if not issue:
@@ -1012,6 +1030,7 @@ class MCPServerHandler:
             ).strip()
             if not task_key:
                 raise ValueError("task_key is required")
+            task_key = self.storage.resolve_issue_key(task_key)
             assignee_arg = str(arguments.get("assignee", "")).strip()
 
             issue = self.storage.get_issue(task_key) or await self.jira_client.get_issue(task_key)
@@ -1071,6 +1090,7 @@ class MCPServerHandler:
             ).strip()
             if not task_key:
                 raise ValueError("task_key is required")
+            task_key = self.storage.resolve_issue_key(task_key)
             target_category = arguments.get("target_category", "done")
             cat_enum = StatusCategory(target_category)
             previous_issue = self.storage.get_issue(task_key)
@@ -1118,6 +1138,7 @@ class MCPServerHandler:
             ).strip()
             if not task_key:
                 raise ValueError("task_key is required")
+            task_key = self.storage.resolve_issue_key(task_key)
             body = arguments.get("body", "")
             comment = await self.jira_client.add_comment(task_key, body)
             issue = await self.jira_client.get_issue(task_key)

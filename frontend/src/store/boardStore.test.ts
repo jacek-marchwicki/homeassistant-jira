@@ -525,7 +525,7 @@ describe('Zustand BoardStore', () => {
 
     const issues = useBoardStore.getState().issues;
     expect(issues.some((i) => i.key === 'HOME-11')).toBe(true);
-    expect(issues.some((i) => i.key.startsWith('TEMP-'))).toBe(false);
+    expect(issues.some((i) => i.key.startsWith('TEMP-') || i.key.startsWith('TMP-'))).toBe(false);
   });
 
   it('handleWsMessage issue_created promptly resolves temporary key and updates editingIssue (HOME-15503)', () => {
@@ -1854,7 +1854,7 @@ describe('URL navigation', () => {
         summary: 'Fresh Backend Issue Summary',
       };
 
-      global.fetch = vi.fn().mockImplementation((url: string) => {
+      const fetchMock = vi.fn().mockImplementation((url: string) => {
         if (url.includes('/api/board')) {
           return Promise.resolve({
             ok: true,
@@ -1875,8 +1875,15 @@ describe('URL navigation', () => {
         }
         return Promise.reject(new Error('Unknown url'));
       });
+      global.fetch = fetchMock;
 
       await useBoardStore.getState().clearLocalDataAndRefetch();
+
+      const boardCalls = fetchMock.mock.calls
+        .map((call) => String(call[0]))
+        .filter((url) => url.includes('/api/board'));
+      expect(boardCalls).toHaveLength(1);
+      expect(boardCalls[0]).toContain('/api/board?refresh=true');
 
       const state = useBoardStore.getState();
       expect(state.offlineOutbox).toEqual([]);
@@ -2477,6 +2484,113 @@ describe('URL navigation', () => {
       expect(state.availableUsers[0].displayName || state.availableUsers[0].display_name).toBe(
         'New Name'
       );
+    });
+  });
+
+  describe('Unified TMP-... keys and URL canonicalization (HOME-15805)', () => {
+    it('createIssueOptimistic generates collision-resistant TMP-... key and sends temp_key matching optimistic key', async () => {
+      let observedOptimisticKey = '';
+      global.fetch = vi.fn().mockImplementation(async (_url: string, init?: RequestInit) => {
+        const body = JSON.parse(init?.body as string);
+        observedOptimisticKey = useBoardStore.getState().issues[0]?.key || '';
+        return {
+          ok: true,
+          json: async () => ({
+            id: body.temp_key,
+            key: body.temp_key,
+            summary: body.summary,
+            priority: 'high',
+            issue_type: 'task',
+            status: { id: 'col-todo', name: 'To Do', category: 'todo' },
+          }),
+        };
+      });
+
+      const created = await useBoardStore.getState().createIssueOptimistic({
+        summary: 'Unified Temp Key Frontend Task',
+        priority: 'high',
+      });
+
+      expect(observedOptimisticKey).toMatch(/^TMP-[a-z0-9]{12,}$/i);
+      const sentBody = JSON.parse((global.fetch as any).mock.calls[0][1].body);
+      expect(sentBody.temp_key).toBe(observedOptimisticKey);
+      expect(created?.key).toBe(observedOptimisticKey);
+    });
+
+    it('opening /task/TMP-... when backend resolves alias to HOME-1234 displays HOME-1234 and replaces URL', async () => {
+      window.history.replaceState(null, '', '/task/TMP-abc123456789');
+      const replaceStateSpy = vi.spyOn(window.history, 'replaceState');
+
+      useBoardStore.setState({
+        issues: [],
+        initialSyncCompleted: true,
+        isLoading: false,
+        isSyncing: false,
+        errorMessage: null,
+        routeTaskKey: 'TMP-abc123456789',
+        editingIssue: null,
+      });
+
+      const canonicalIssue: JiraIssue = {
+        ...mockIssue,
+        id: '1234',
+        key: 'HOME-1234',
+        summary: 'Canonical Task From Alias',
+      };
+
+      global.fetch = vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => canonicalIssue,
+      });
+
+      await useBoardStore.getState().resolveRouteTask();
+
+      const state = useBoardStore.getState();
+      expect(state.editingIssue?.key).toBe('HOME-1234');
+      expect(state.routeTaskKey).toBe('HOME-1234');
+      expect(state.routeTaskStatus).toBeNull();
+      expect(state.issues.some((i) => i.key === 'HOME-1234')).toBe(true);
+      expect(window.location.pathname).toBe('/task/HOME-1234');
+      expect(replaceStateSpy).toHaveBeenCalledWith(null, '', '/task/HOME-1234');
+    });
+
+    it('handleWsMessage issue_created with temp_key while viewing /task/TMP-... updates editingIssue and replaces URL', () => {
+      window.history.replaceState(null, '', '/task/TMP-abc123456789');
+      const replaceStateSpy = vi.spyOn(window.history, 'replaceState');
+
+      const tempIssue: JiraIssue = {
+        ...mockIssue,
+        id: 'TMP-abc123456789',
+        key: 'TMP-abc123456789',
+        summary: 'Viewing Temp Task',
+        _optimisticState: 'pending',
+      };
+
+      useBoardStore.setState({
+        issues: [tempIssue],
+        editingIssue: tempIssue,
+        routeTaskKey: 'TMP-abc123456789',
+      });
+
+      useBoardStore.getState().handleWsMessage({
+        event: 'issue_created',
+        issue_key: 'HOME-1234',
+        temp_key: 'TMP-abc123456789',
+        issue: {
+          ...mockIssue,
+          id: '1234',
+          key: 'HOME-1234',
+          summary: 'Viewing Temp Task',
+        },
+      });
+
+      const state = useBoardStore.getState();
+      expect(state.editingIssue?.key).toBe('HOME-1234');
+      expect(state.routeTaskKey).toBe('HOME-1234');
+      expect(state.issues.some((i) => i.key === 'TMP-abc123456789')).toBe(false);
+      expect(state.issues.some((i) => i.key === 'HOME-1234')).toBe(true);
+      expect(window.location.pathname).toBe('/task/HOME-1234');
+      expect(replaceStateSpy).toHaveBeenCalledWith(null, '', '/task/HOME-1234');
     });
   });
 });

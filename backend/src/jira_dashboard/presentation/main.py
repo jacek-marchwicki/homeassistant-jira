@@ -77,6 +77,7 @@ from jira_dashboard.domain import (
     aggregate_task_stats,
     compute_period_range,
     compute_top_rank_and_before_key,
+    is_temp_issue_key,
     issue_sort_key,
     rank_before,
 )
@@ -341,13 +342,58 @@ ha_cloudhook_mgr = HomeAssistantCloudhookManager(
 )
 
 
-async def poll_board_issues(board_id: str) -> None:
-    """Fetch board issues and broadcast any detected deltas."""
-    global _cached_board_response
+async def poll_board_issues(board_id: str, *, force: bool = False) -> None:
+    """Fetch board issues and broadcast any detected deltas.
+
+    When ``force`` is False and another instance (or recent refresh) already synced
+    this board within 90% of ``settings.polling_interval_seconds``, skips calling Jira
+    and refreshes local in-memory state from persisted storage instead.
+    """
+    global _cached_board_response, _board_cache_timestamp
+    if not force and settings.polling_interval_seconds > 0:
+        stored_meta = await asyncio.to_thread(storage.get_board_meta, board_id)
+        last_synced_at = stored_meta.get("last_synced_at") if stored_meta else None
+        if last_synced_at is not None and (time.time() - float(last_synced_at)) < (
+            settings.polling_interval_seconds * 0.9
+        ):
+            logger.debug(
+                "Skipping Jira poll for board '%s'; last_synced_at is fresh (%.1fs ago)",
+                board_id,
+                time.time() - float(last_synced_at),
+            )
+            stored_issues = await asyncio.to_thread(storage.get_issues)
+            if _cached_board_response is not None and stored_issues:
+                stored_issues.sort(key=issue_sort_key)
+                _cached_board_response.issues = stored_issues
+                _board_cache_timestamp = max(_board_cache_timestamp, float(last_synced_at))
+            return
+
     issues = await jira_client.get_board_issues(board_id)
-    storage.replace_all_issues(issues)
+    await asyncio.to_thread(storage.replace_all_issues, issues)
+    existing_meta = await asyncio.to_thread(storage.get_board_meta, board_id)
+    if existing_meta is not None:
+        await asyncio.to_thread(
+            storage.save_board_meta,
+            board_id=board_id,
+            board_name=existing_meta.get("board_name") or f"{board_id.upper()} Board",
+            sprint_name=existing_meta.get("sprint_name"),
+            jira_url=existing_meta.get("jira_url")
+            or settings.jira_url
+            or "https://jira.example.com",
+            columns=existing_meta.get("columns") or list(DEFAULT_COLUMNS),
+        )
+    else:
+        await asyncio.to_thread(
+            storage.save_board_meta,
+            board_id=board_id,
+            board_name=f"{board_id.upper()} Board",
+            sprint_name="Active Issues",
+            jira_url=settings.jira_url or "https://jira.example.com",
+            columns=list(DEFAULT_COLUMNS),
+        )
     if _cached_board_response is not None:
         _cached_board_response.issues = issues
+        _board_cache_timestamp = time.time()
     for issue in issues:
         state_signature = _issue_state_signature(issue)
         prev_signature = _cached_issue_state.get(issue.key)
@@ -448,6 +494,8 @@ class IssueCreateRequest(BaseModel):
     rank: str | None = None
     target_rank: str | None = None
     rank_before_key: str | None = None
+    client_mutation_id: str | None = None
+    temp_key: str | None = None
 
 
 class GeminiUsageStats(BaseModel):
@@ -495,31 +543,99 @@ def get_gemini_stats() -> GeminiUsageStats:
 _cached_board_response: BoardResponse | None = None
 _board_cache_timestamp: float = 0.0
 _board_cache_lock = asyncio.Lock()
-BOARD_CACHE_TTL_SECONDS: float = 30.0
+_INITIAL_BOARD_CACHE_TTL_SECONDS: float = float(settings.effective_board_cache_ttl_seconds)
+BOARD_CACHE_TTL_SECONDS: float = _INITIAL_BOARD_CACHE_TTL_SECONDS
+
+
+def _get_board_cache_ttl_seconds() -> float:
+    """Return active board cache TTL, respecting runtime settings or module override."""
+    if BOARD_CACHE_TTL_SECONDS != _INITIAL_BOARD_CACHE_TTL_SECONDS:
+        return float(BOARD_CACHE_TTL_SECONDS)
+    return float(settings.effective_board_cache_ttl_seconds)
 
 
 async def fetch_and_cache_board(force: bool = False) -> BoardResponse:
     """Fetch board metadata and active issues from Jira, updating in-memory cache."""
     global _cached_board_response, _board_cache_timestamp
 
+    cache_ttl = _get_board_cache_ttl_seconds()
     now = time.time()
     if (
         not force
         and _cached_board_response is not None
-        and (now - _board_cache_timestamp) < BOARD_CACHE_TTL_SECONDS
+        and (now - _board_cache_timestamp) < cache_ttl
     ):
         return _cached_board_response
 
     async with _board_cache_lock:
+        cache_ttl = _get_board_cache_ttl_seconds()
         now = time.time()
         if (
             not force
             and _cached_board_response is not None
-            and (now - _board_cache_timestamp) < BOARD_CACHE_TTL_SECONDS
+            and (now - _board_cache_timestamp) < cache_ttl
         ):
             return _cached_board_response
 
         board_id = settings.jira_board_id
+
+        # On cold container startup (_cached_board_response is None), reuse fresh
+        # persisted cache from storage when last_synced_at < cache_ttl.
+        if not force and _cached_board_response is None and cache_ttl > 0:
+            stored_meta = await asyncio.to_thread(storage.get_board_meta, board_id)
+            last_synced_at = stored_meta.get("last_synced_at") if stored_meta else None
+            if (
+                stored_meta is not None
+                and last_synced_at is not None
+                and (now - float(last_synced_at)) < cache_ttl
+            ):
+                stored_issues = await asyncio.to_thread(storage.get_issues)
+                if stored_issues:
+                    stored_issues.sort(key=issue_sort_key)
+                    for issue in stored_issues:
+                        _cached_issue_state[issue.key] = _issue_state_signature(issue)
+
+                    jira_base_url = (
+                        (
+                            stored_meta.get("jira_url")
+                            or settings.jira_url
+                            or "https://jira.example.com"
+                        )
+                        .strip()
+                        .rstrip("/")
+                    )
+                    if jira_base_url.endswith("/browse"):
+                        jira_base_url = jira_base_url[:-7].rstrip("/")
+
+                    is_gemini_available = bool(
+                        gemini_client is not None
+                        and (
+                            bool(settings.gemini_api_key and settings.gemini_api_key.strip())
+                            or os.environ.get("JIRA_USE_FAKE") == "1"
+                            or os.environ.get("TESTING") == "1"
+                        )
+                    )
+
+                    hydrated = BoardResponse(
+                        board_id=board_id,
+                        board_name=stored_meta.get("board_name") or f"{board_id.upper()} Board",
+                        sprint_name=stored_meta.get("sprint_name") or "",
+                        jira_url=jira_base_url,
+                        columns=stored_meta.get("columns") or list(DEFAULT_COLUMNS),
+                        issues=stored_issues,
+                        gemini_configured=is_gemini_available,
+                        gemini_stats=get_gemini_stats(),
+                    )
+                    _cached_board_response = hydrated
+                    _board_cache_timestamp = float(last_synced_at)
+                    logger.info(
+                        "Hydrated board '%s' (%d issues) from fresh persisted cache (%.1fs old)",
+                        board_id,
+                        len(stored_issues),
+                        now - float(last_synced_at),
+                    )
+                    return hydrated
+
         issues: list[JiraIssue] = []
         columns: list[BoardColumn] = []
         try:
@@ -527,7 +643,7 @@ async def fetch_and_cache_board(force: bool = False) -> BoardResponse:
                 jira_client.get_board_issues(board_id),
                 jira_client.get_board_columns(board_id),
             )
-            storage.replace_all_issues(issues)
+            await asyncio.to_thread(storage.replace_all_issues, issues)
             is_fake_test = os.environ.get("JIRA_USE_FAKE") == "1"
             if is_fake_test:
                 b_name = "Engineering Sprint Board"
@@ -539,7 +655,8 @@ async def fetch_and_cache_board(force: bool = False) -> BoardResponse:
                     else "Jira Dashboard"
                 )
                 s_name = "Active Issues" if board_id and board_id != "engineering-1" else ""
-            storage.save_board_meta(
+            await asyncio.to_thread(
+                storage.save_board_meta,
                 board_id=board_id,
                 board_name=b_name,
                 sprint_name=s_name,
@@ -664,8 +781,8 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     polling_task: asyncio.Task[None] | None = None
     sync_worker_task = asyncio.create_task(sync_worker.run_sync_loop(stop_event))
 
-    # Pre-warm board cache asynchronously on startup so initial requests are instant
-    cache_warm_task = asyncio.create_task(fetch_and_cache_board(force=True))
+    # Pre-warm board cache asynchronously on startup (reuses fresh persisted cache if < TTL)
+    cache_warm_task = asyncio.create_task(fetch_and_cache_board(force=False))
 
     # Clean up expired cached background images on startup
     try:
@@ -676,6 +793,12 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
             Path(f).unlink(missing_ok=True)
     except Exception as exc:
         logger.warning("Failed to prune background image cache: %s", exc)
+
+    # Clean up expired temporary issue key aliases on startup (7-day retention)
+    try:
+        storage.prune_expired_issue_aliases(retention_seconds=7 * 86400)
+    except Exception as exc:
+        logger.warning("Failed to prune expired issue aliases: %s", exc)
 
     ha_cloudhook_task: asyncio.Task[None] | None = None
     if is_ha_mode and (settings.ha_supervisor_token or os.environ.get("SUPERVISOR_TOKEN")):
@@ -800,12 +923,19 @@ async def _mcp_broadcast(message: dict[str, Any]) -> None:
     await broadcast_mutation_event(event_type=event_type, message=message)
 
 
+def _mcp_get_cached_issues() -> list[JiraIssue] | None:
+    if _cached_board_response is not None:
+        return _cached_board_response.issues
+    return None
+
+
 mcp_handler = MCPServerHandler(
     jira_client=jira_client,
     storage=storage,
     base_url=settings.dashboard_url or "",
     broadcast_func=_mcp_broadcast,
     on_issue_created=_mcp_on_issue_created,
+    get_cached_issues=_mcp_get_cached_issues,
 )
 
 
@@ -1864,13 +1994,14 @@ async def get_board(refresh: bool = Query(default=False)) -> BoardResponse:
             logger.error("Failed to refresh board issues from Jira: %s", exc)
             raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
 
+    cache_ttl = _get_board_cache_ttl_seconds()
     if _cached_board_response is not None:
-        if (time.time() - _board_cache_timestamp) >= BOARD_CACHE_TTL_SECONDS:
+        if (time.time() - _board_cache_timestamp) >= cache_ttl:
             asyncio.create_task(fetch_and_cache_board(force=True))
         return _cached_board_response.model_copy(update={"gemini_stats": get_gemini_stats()})
 
     try:
-        return await fetch_and_cache_board(force=True)
+        return await fetch_and_cache_board(force=False)
     except JiraAPIError as exc:
         logger.error("Failed to fetch board issues from Jira: %s", exc)
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
@@ -1963,7 +2094,7 @@ async def get_users() -> list[JiraUser]:
         else known_issues
     )
     for item in sample_issues:
-        if "-" in item.key and not item.key.startswith("TEMP-"):
+        if "-" in item.key and not is_temp_issue_key(item.key):
             proj = item.key.split("-")[0]
             break
     if not proj and settings.jira_board_id and not settings.jira_board_id.isdigit():
@@ -2019,30 +2150,39 @@ async def set_account_type(request: AccountTypeRequest) -> AccountTypesResponse:
     return AccountTypesResponse(account_types=updated)
 
 
+def _resolve_canonical_key(key: str) -> str:
+    """Resolve an issue key or temporary alias key to its canonical Jira key."""
+    return storage.resolve_issue_key(key)
+
+
 @app.get("/api/issues/{key}", response_model=JiraIssue)
 async def get_issue(key: str) -> JiraIssue:
-    """Fetch a single issue by key from local storage or Jira."""
-    issue = storage.get_issue(key)
+    """Fetch a single issue by key (or alias) from local storage or Jira."""
+    canonical_key = _resolve_canonical_key(key)
+    issue = storage.get_issue(canonical_key)
     if issue is not None:
         return issue
 
     if _cached_board_response is not None:
-        issue = next((i for i in _cached_board_response.issues if i.key == key), None)
+        issue = next((i for i in _cached_board_response.issues if i.key == canonical_key), None)
         if issue is not None:
             return issue
 
     if isinstance(jira_client, FakeJiraClient):
-        issue = jira_client._issues.get(key)
+        issue = jira_client._issues.get(canonical_key)
         if issue is not None:
             return issue
 
+    if is_temp_issue_key(canonical_key):
+        raise HTTPException(status_code=404, detail=f"Issue {key} not found")
+
     try:
-        issue = await jira_client.get_issue(key)
+        issue = await jira_client.get_issue(canonical_key)
         if issue is not None:
             storage.upsert_issue(issue)
             return issue
     except Exception as exc:
-        logger.warning("Failed to fetch issue %s from Jira: %s", key, exc)
+        logger.warning("Failed to fetch issue %s from Jira: %s", canonical_key, exc)
 
     raise HTTPException(status_code=404, detail=f"Issue {key} not found")
 
@@ -2056,11 +2196,14 @@ async def transition_issue(key: str, request: TransitionRequest) -> JiraIssue:
             detail="Either target_category or target_status must be provided.",
         )
 
-    current_issue = storage.get_issue(key)
+    canonical_key = _resolve_canonical_key(key)
+    current_issue = storage.get_issue(canonical_key)
     if current_issue is None and _cached_board_response is not None:
-        current_issue = next((i for i in _cached_board_response.issues if i.key == key), None)
+        current_issue = next(
+            (i for i in _cached_board_response.issues if i.key == canonical_key), None
+        )
     if current_issue is None and isinstance(jira_client, FakeJiraClient):
-        current_issue = jira_client._issues.get(key)
+        current_issue = jira_client._issues.get(canonical_key)
     if current_issue is None:
         raise HTTPException(status_code=404, detail=f"Issue {key} not found")
 
@@ -2111,7 +2254,7 @@ async def transition_issue(key: str, request: TransitionRequest) -> JiraIssue:
     storage.enqueue_outbox(
         client_mutation_id=mutation_id,
         action_type="transition_issue",
-        issue_key=key,
+        issue_key=updated_issue.key,
         payload={
             "board_id": settings.jira_board_id,
             "target_category": target_cat.value if target_cat else None,
@@ -2142,11 +2285,14 @@ async def transition_issue(key: str, request: TransitionRequest) -> JiraIssue:
 @app.post("/api/issues/{key}/rank", response_model=JiraIssue)
 async def rank_issue(key: str, request: RankIssueRequest) -> JiraIssue:
     """Rank an issue locally immediately, enqueue outbox sync to Jira, and broadcast delta."""
-    current_issue = storage.get_issue(key)
+    canonical_key = _resolve_canonical_key(key)
+    current_issue = storage.get_issue(canonical_key)
     if current_issue is None and _cached_board_response is not None:
-        current_issue = next((i for i in _cached_board_response.issues if i.key == key), None)
+        current_issue = next(
+            (i for i in _cached_board_response.issues if i.key == canonical_key), None
+        )
     if current_issue is None and isinstance(jira_client, FakeJiraClient):
-        current_issue = jira_client._issues.get(key)
+        current_issue = jira_client._issues.get(canonical_key)
     if current_issue is None:
         raise HTTPException(status_code=404, detail=f"Issue {key} not found")
 
@@ -2158,20 +2304,26 @@ async def rank_issue(key: str, request: RankIssueRequest) -> JiraIssue:
         )
 
     orig_updated_at = current_issue.updated_at
+    resolved_before_key = (
+        _resolve_canonical_key(request.rank_before_key) if request.rank_before_key else None
+    )
+    resolved_after_key = (
+        _resolve_canonical_key(request.rank_after_key) if request.rank_after_key else None
+    )
 
     new_rank = request.rank or request.target_rank
     if not new_rank:
-        if request.rank_after_key:
-            after_issue = storage.get_issue(request.rank_after_key) or (
-                jira_client._issues.get(request.rank_after_key)
+        if resolved_after_key:
+            after_issue = storage.get_issue(resolved_after_key) or (
+                jira_client._issues.get(resolved_after_key)
                 if isinstance(jira_client, FakeJiraClient)
                 else None
             )
             base_r = after_issue.rank if after_issue and after_issue.rank else "0|i00001:"
             new_rank = f"{base_r}m"
-        elif request.rank_before_key:
-            before_issue = storage.get_issue(request.rank_before_key) or (
-                jira_client._issues.get(request.rank_before_key)
+        elif resolved_before_key:
+            before_issue = storage.get_issue(resolved_before_key) or (
+                jira_client._issues.get(resolved_before_key)
                 if isinstance(jira_client, FakeJiraClient)
                 else None
             )
@@ -2199,10 +2351,10 @@ async def rank_issue(key: str, request: RankIssueRequest) -> JiraIssue:
     storage.enqueue_outbox(
         client_mutation_id=mutation_id,
         action_type="rank_issue",
-        issue_key=key,
+        issue_key=updated_issue.key,
         payload={
-            "rank_before_key": request.rank_before_key,
-            "rank_after_key": request.rank_after_key,
+            "rank_before_key": resolved_before_key,
+            "rank_after_key": resolved_after_key,
             "rank": new_rank,
         },
         base_updated_at=orig_updated_at,
@@ -2229,11 +2381,14 @@ async def rank_issue(key: str, request: RankIssueRequest) -> JiraIssue:
 @app.put("/api/issues/{key}", response_model=JiraIssue)
 async def update_issue(key: str, request: IssueUpdateRequest) -> JiraIssue:
     """Update issue details locally, enqueue outbox sync to Jira, and broadcast delta."""
-    current_issue = storage.get_issue(key)
+    canonical_key = _resolve_canonical_key(key)
+    current_issue = storage.get_issue(canonical_key)
     if current_issue is None and _cached_board_response is not None:
-        current_issue = next((i for i in _cached_board_response.issues if i.key == key), None)
+        current_issue = next(
+            (i for i in _cached_board_response.issues if i.key == canonical_key), None
+        )
     if current_issue is None and isinstance(jira_client, FakeJiraClient):
-        current_issue = jira_client._issues.get(key)
+        current_issue = jira_client._issues.get(canonical_key)
     if current_issue is None:
         raise HTTPException(status_code=404, detail=f"Issue {key} not found")
 
@@ -2342,7 +2497,7 @@ async def update_issue(key: str, request: IssueUpdateRequest) -> JiraIssue:
     storage.enqueue_outbox(
         client_mutation_id=mutation_id,
         action_type="update_issue",
-        issue_key=key,
+        issue_key=updated_issue.key,
         payload=payload,
         base_updated_at=orig_updated_at,
     )
@@ -2365,9 +2520,94 @@ async def update_issue(key: str, request: IssueUpdateRequest) -> JiraIssue:
     return updated_issue
 
 
+def _resolve_existing_issue_for_outbox(
+    existing_outbox: dict[str, Any],
+    fallback_issue: JiraIssue | None = None,
+) -> JiraIssue | None:
+    """Resolve the existing JiraIssue corresponding to an already-enqueued create outbox item."""
+    candidate_keys: list[str] = []
+    created_key = existing_outbox.get("created_issue_key")
+    if created_key:
+        candidate_keys.append(str(created_key))
+    orig_key = existing_outbox.get("issue_key")
+    if orig_key and str(orig_key) not in candidate_keys:
+        candidate_keys.append(str(orig_key))
+
+    for key in candidate_keys:
+        found = storage.get_issue(key)
+        if found is not None:
+            return found
+        if _cached_board_response is not None:
+            cached = next((i for i in _cached_board_response.issues if i.key == key), None)
+            if cached is not None:
+                return cached
+        if isinstance(jira_client, FakeJiraClient):
+            fake = jira_client._issues.get(key)
+            if fake is not None:
+                return fake
+
+    if fallback_issue is not None and candidate_keys:
+        return fallback_issue.model_copy(update={"id": candidate_keys[0], "key": candidate_keys[0]})
+    return None
+
+
 @app.post("/api/issues", response_model=JiraIssue, status_code=201)
-async def create_issue(request: IssueCreateRequest) -> JiraIssue:
+async def create_issue(
+    request: IssueCreateRequest,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+) -> JiraIssue:
     """Create a new issue locally immediately, enqueue outbox sync to Jira, and broadcast delta."""
+    provided_temp_key = (request.temp_key or "").strip() or None
+    if provided_temp_key is not None:
+        if (
+            not is_temp_issue_key(provided_temp_key)
+            or "/" in provided_temp_key
+            or "\\" in provided_temp_key
+            or ".." in provided_temp_key
+        ):
+            raise HTTPException(
+                status_code=400,
+                detail=f"Invalid temp_key: {provided_temp_key!r}",
+            )
+        # Create-if-not-exists idempotency (never overwrites newer edits or creates duplicates)
+        existing_issue = storage.get_issue(provided_temp_key)
+        if existing_issue is None and _cached_board_response is not None:
+            resolved_temp = _resolve_canonical_key(provided_temp_key)
+            existing_issue = next(
+                (
+                    i
+                    for i in _cached_board_response.issues
+                    if i.key in (provided_temp_key, resolved_temp)
+                ),
+                None,
+            )
+        if existing_issue is not None:
+            logger.info(
+                "Create-if-not-exists hit for temp_key %s -> returning %s",
+                provided_temp_key,
+                existing_issue.key,
+            )
+            return existing_issue
+
+    provided_mutation_id = (
+        (request.client_mutation_id or "").strip()
+        or (idempotency_key or "").strip()
+        or provided_temp_key
+        or None
+    )
+
+    if provided_mutation_id:
+        existing_outbox = storage.get_outbox_by_mutation_id(provided_mutation_id)
+        if existing_outbox is not None:
+            existing_issue = _resolve_existing_issue_for_outbox(existing_outbox)
+            if existing_issue is not None:
+                logger.info(
+                    "Idempotent replay of POST /api/issues for mutation %s -> returning %s",
+                    provided_mutation_id,
+                    existing_issue.key,
+                )
+                return existing_issue
+
     target_board_id = request.board_id or settings.jira_board_id
     proj_prefix = request.project_key
     if not proj_prefix and request.board_id and not request.board_id.isdigit():
@@ -2376,13 +2616,13 @@ async def create_issue(request: IssueCreateRequest) -> JiraIssue:
         # Check existing issues to match board's project prefix (e.g. HOME-1 -> HOME)
         if _cached_board_response and _cached_board_response.issues:
             for ex in _cached_board_response.issues:
-                if "-" in ex.key and "-TEMP-" not in ex.key:
+                if "-" in ex.key and not is_temp_issue_key(ex.key):
                     proj_prefix = ex.key.split("-")[0].upper()
                     break
         if not proj_prefix:
             existing_issues = storage.get_issues()
             for ex in existing_issues:
-                if "-" in ex.key and "-TEMP-" not in ex.key:
+                if "-" in ex.key and not is_temp_issue_key(ex.key):
                     proj_prefix = ex.key.split("-")[0].upper()
                     break
     if not proj_prefix and settings.jira_board_id and not settings.jira_board_id.isdigit():
@@ -2390,7 +2630,7 @@ async def create_issue(request: IssueCreateRequest) -> JiraIssue:
     if not proj_prefix:
         proj_prefix = "PROJ"
 
-    temp_key = f"{proj_prefix}-TEMP-{int(time.time() * 1000)}"
+    temp_key = provided_temp_key or f"{proj_prefix}-TEMP-{int(time.time() * 1000)}"
     now_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
     target_cat = request.status_category or StatusCategory.TODO
@@ -2447,18 +2687,11 @@ async def create_issue(request: IssueCreateRequest) -> JiraIssue:
         updated_at=now_iso,
     )
 
-    # 1. Immediate local persistence
-    storage.upsert_issue(created_issue)
-    _cached_issue_state[created_issue.key] = _issue_state_signature(created_issue)
-    if _cached_board_response is not None:
-        _cached_board_response.issues = [created_issue] + [
-            x for x in _cached_board_response.issues if x.key != created_issue.key
-        ]
-        _cached_board_response.issues.sort(key=issue_sort_key)
-
-    # 2. Enqueue outbox action with target_board_id and project_key
-    mutation_id = str(uuid.uuid4())
+    # 1. Enqueue outbox action idempotently by client_mutation_id BEFORE persisting temp issue
+    mutation_id = provided_mutation_id or str(uuid.uuid4())
     payload = request.model_dump(exclude_unset=True)
+    payload.pop("client_mutation_id", None)
+    payload.pop("temp_key", None)
     payload["board_id"] = target_board_id
     payload["project_key"] = proj_prefix
     payload["rank"] = new_rank
@@ -2473,13 +2706,36 @@ async def create_issue(request: IssueCreateRequest) -> JiraIssue:
         else:
             payload.pop("assignee_account_id", None)
 
-    storage.enqueue_outbox(
+    outbox_id = storage.enqueue_outbox(
         client_mutation_id=mutation_id,
         action_type="create_issue",
         issue_key=temp_key,
         payload=payload,
         base_updated_at=None,
     )
+
+    if provided_mutation_id:
+        stored_outbox = storage.get_outbox_item(outbox_id)
+        if stored_outbox is not None and stored_outbox.get("issue_key") != temp_key:
+            existing_issue = _resolve_existing_issue_for_outbox(
+                stored_outbox, fallback_issue=created_issue
+            )
+            if existing_issue is not None:
+                logger.info(
+                    "Concurrent replay of POST /api/issues for mutation %s -> returning %s",
+                    provided_mutation_id,
+                    existing_issue.key,
+                )
+                return existing_issue
+
+    # 2. Immediate local persistence
+    storage.upsert_issue(created_issue)
+    _cached_issue_state[created_issue.key] = _issue_state_signature(created_issue)
+    if _cached_board_response is not None:
+        _cached_board_response.issues = [created_issue] + [
+            x for x in _cached_board_response.issues if x.key != created_issue.key
+        ]
+        _cached_board_response.issues.sort(key=issue_sort_key)
 
     # 3. Broadcast delta and record outbox event matching target_board_id
     await broadcast_mutation_event(
@@ -2509,26 +2765,42 @@ async def create_issue(request: IssueCreateRequest) -> JiraIssue:
 @app.delete("/api/issues/{key}")
 async def delete_issue(key: str) -> dict[str, Any]:
     """Delete an issue from Jira, local storage cache, and broadcast delta."""
-    try:
-        await jira_client.delete_issue(key)
-    except JiraAPIError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+    canonical_key = _resolve_canonical_key(key)
+    if is_temp_issue_key(canonical_key):
+        # Unsynced local temp task: cancel pending outbox mutations instead of calling Jira
+        for item in storage.get_pending_outbox():
+            if item.get("issue_key") == canonical_key:
+                storage.update_outbox_status(
+                    int(item["id"]),
+                    "completed",
+                    error_message="Deleted before Jira sync",
+                )
+    else:
+        try:
+            await jira_client.delete_issue(canonical_key)
+        except JiraAPIError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
 
-    storage.delete_issue(key)
-    _cached_issue_state.pop(key, None)
+    storage.delete_issue(canonical_key)
+    _cached_issue_state.pop(canonical_key, None)
+    if key != canonical_key:
+        storage.delete_issue(key)
+        _cached_issue_state.pop(key, None)
     if _cached_board_response is not None:
-        _cached_board_response.issues = [i for i in _cached_board_response.issues if i.key != key]
+        _cached_board_response.issues = [
+            i for i in _cached_board_response.issues if i.key not in (canonical_key, key)
+        ]
 
     # Broadcast real-time delta via WebSockets
     await broadcast_mutation_event(
         event_type="issue_deleted",
         message={
             "event": "issue_deleted",
-            "issue_key": key,
+            "issue_key": canonical_key,
         },
     )
 
-    return {"status": "deleted", "key": key}
+    return {"status": "deleted", "key": canonical_key}
 
 
 def _serve_cached_file(file_path: Path | str) -> Response:
@@ -2570,6 +2842,7 @@ async def generate_task_background(
     Handles all errors gracefully without raising unhandled exceptions.
     """
     try:
+        issue_key = _resolve_canonical_key(issue_key)
         if gemini_client is None:
             return None
 
@@ -2625,15 +2898,13 @@ async def generate_task_background(
                 byte_size=bg_rec.get("byte_size", 0),
                 issue_key=issue_key,
             )
-            if "-TEMP-" in issue_key or issue_key.startswith("TEMP-"):
+            if is_temp_issue_key(issue_key):
                 if _cached_board_response is not None:
                     real_match = next(
                         (
                             x
                             for x in _cached_board_response.issues
-                            if x.summary == target_issue.summary
-                            and "-TEMP-" not in x.key
-                            and not x.key.startswith("TEMP-")
+                            if x.summary == target_issue.summary and not is_temp_issue_key(x.key)
                         ),
                         None,
                     )
@@ -2674,15 +2945,13 @@ async def generate_task_background(
             byte_size=len(image_bytes),
             issue_key=issue_key,
         )
-        if "-TEMP-" in issue_key or issue_key.startswith("TEMP-"):
+        if is_temp_issue_key(issue_key):
             if _cached_board_response is not None:
                 real_match = next(
                     (
                         x
                         for x in _cached_board_response.issues
-                        if x.summary == target_issue.summary
-                        and "-TEMP-" not in x.key
-                        and not x.key.startswith("TEMP-")
+                        if x.summary == target_issue.summary and not is_temp_issue_key(x.key)
                     ),
                     None,
                 )
@@ -2723,18 +2992,19 @@ async def get_issue_background(key: str) -> Response:
     Enforces SHA-256 content deduplication, debounce settling for recently modified tasks,
     strict daily generation limits, and graceful degradation (204 No Content).
     """
+    canonical_key = _resolve_canonical_key(key)
     # 1. Fetch issue
-    issue = storage.get_issue(key)
+    issue = storage.get_issue(canonical_key)
     if issue is None and _cached_board_response is not None:
-        issue = next((x for x in _cached_board_response.issues if x.key == key), None)
-    if issue is None:
+        issue = next((x for x in _cached_board_response.issues if x.key == canonical_key), None)
+    if issue is None and not is_temp_issue_key(canonical_key):
         try:
-            issue = await jira_client.get_issue(key)
+            issue = await jira_client.get_issue(canonical_key)
         except Exception:
             issue = None
     if issue is None or not isinstance(issue, JiraIssue):
         # Fallback: if background image is already cached for this key, serve it
-        prev_hash = storage.get_issue_last_background_hash(key)
+        prev_hash = storage.get_issue_last_background_hash(canonical_key)
         if prev_hash and blob_storage.exists(prev_hash):
             data = blob_storage.get(prev_hash)
             if data:
@@ -2767,7 +3037,7 @@ async def get_issue_background(key: str) -> Response:
             )
 
     # 4. Debounce check: if modified recently AND previous image exists, serve previous image
-    prev_hash = storage.get_issue_last_background_hash(key)
+    prev_hash = storage.get_issue_last_background_hash(canonical_key)
     has_previous_image = bool(prev_hash and blob_storage.exists(prev_hash))
     now = time.time()
     updated_epoch = issue.updated_at_epoch()
@@ -2776,17 +3046,17 @@ async def get_issue_background(key: str) -> Response:
         and updated_epoch > 0
         and (now - updated_epoch) < settings.gemini_debounce_seconds
     ):
-        return _serve_previous_or_204(key)
+        return _serve_previous_or_204(canonical_key)
 
     # 5. Check if Gemini client is enabled
     if gemini_client is None:
-        return _serve_previous_or_204(key)
+        return _serve_previous_or_204(canonical_key)
 
     # 6. Daily quota cap check
     today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     daily_count = storage.get_daily_generation_count(today_str)
     if daily_count >= settings.gemini_daily_limit:
-        return _serve_previous_or_204(key)
+        return _serve_previous_or_204(canonical_key)
 
     # 6b. Rate limit / HTTP 429 cooldown check
     if getattr(gemini_client, "is_rate_limited", False):
@@ -2794,20 +3064,20 @@ async def get_issue_background(key: str) -> Response:
         logger.warning(
             "Gemini client in rate-limit cooldown (%.1fs left); serving previous/204 for %s",
             rem,
-            key,
+            canonical_key,
         )
-        return _serve_previous_or_204(key)
+        return _serve_previous_or_204(canonical_key)
 
     # 7. Generate image
     prompt = settings.gemini_prompt_template.format(summary=issue.summary)
     try:
         image_bytes = await gemini_client.generate_image(prompt, aspect_ratio="16:9")
     except Exception as exc:
-        logger.warning("Gemini image generation threw exception for %s: %s", key, exc)
-        return _serve_previous_or_204(key)
+        logger.warning("Gemini image generation threw exception for %s: %s", canonical_key, exc)
+        return _serve_previous_or_204(canonical_key)
 
     if not image_bytes:
-        return _serve_previous_or_204(key)
+        return _serve_previous_or_204(canonical_key)
 
     # 8. Save via blob storage (local disk or GCS)
     locator = blob_storage.save(current_hash, image_bytes)
@@ -2817,7 +3087,7 @@ async def get_issue_background(key: str) -> Response:
         content_hash=current_hash,
         file_path=locator,
         byte_size=len(image_bytes),
-        issue_key=key,
+        issue_key=canonical_key,
     )
     storage.increment_daily_generation_count(today_str)
     await broadcast_mutation_event(
@@ -2831,7 +3101,7 @@ async def get_issue_background(key: str) -> Response:
         event_type="issue_background_updated",
         message={
             "event": "issue_background_updated",
-            "issue_key": key,
+            "issue_key": canonical_key,
         },
     )
 
@@ -2845,8 +3115,11 @@ async def get_issue_background(key: str) -> Response:
 @app.get("/api/issues/{key}/comments", response_model=list[JiraComment])
 async def get_issue_comments(key: str) -> list[JiraComment]:
     """Retrieve all comments for a specific issue."""
+    canonical_key = _resolve_canonical_key(key)
+    if is_temp_issue_key(canonical_key):
+        return []
     try:
-        return await jira_client.get_comments(key)
+        return await jira_client.get_comments(canonical_key)
     except JiraAPIError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
 
@@ -2856,9 +3129,10 @@ async def add_issue_comment(key: str, request: CommentCreateRequest) -> JiraComm
     """Add a new comment to an issue."""
     if not request.body.strip():
         raise HTTPException(status_code=400, detail="Comment body cannot be empty.")
+    canonical_key = _resolve_canonical_key(key)
     try:
         comment = await jira_client.add_comment(
-            key, body=request.body, author_name=request.author_name
+            canonical_key, body=request.body, author_name=request.author_name
         )
     except JiraAPIError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
@@ -2868,7 +3142,7 @@ async def add_issue_comment(key: str, request: CommentCreateRequest) -> JiraComm
         event_type="comment_created",
         message={
             "event": "comment_created",
-            "issue_key": key,
+            "issue_key": canonical_key,
             "comment": comment.model_dump(),
         },
     )
@@ -2883,8 +3157,11 @@ async def update_issue_comment(
     """Update an existing comment on an issue."""
     if not request.body.strip():
         raise HTTPException(status_code=400, detail="Comment body cannot be empty.")
+    canonical_key = _resolve_canonical_key(key)
     try:
-        comment = await jira_client.update_comment(key, comment_id=comment_id, body=request.body)
+        comment = await jira_client.update_comment(
+            canonical_key, comment_id=comment_id, body=request.body
+        )
     except JiraAPIError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
 
@@ -2893,7 +3170,7 @@ async def update_issue_comment(
         event_type="comment_updated",
         message={
             "event": "comment_updated",
-            "issue_key": key,
+            "issue_key": canonical_key,
             "comment": comment.model_dump(),
         },
     )
@@ -2904,8 +3181,9 @@ async def update_issue_comment(
 @app.delete("/api/issues/{key}/comments/{comment_id}")
 async def delete_issue_comment(key: str, comment_id: str) -> dict[str, Any]:
     """Delete a comment from an issue."""
+    canonical_key = _resolve_canonical_key(key)
     try:
-        await jira_client.delete_comment(key, comment_id=comment_id)
+        await jira_client.delete_comment(canonical_key, comment_id=comment_id)
     except JiraAPIError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
 
@@ -2914,7 +3192,7 @@ async def delete_issue_comment(key: str, comment_id: str) -> dict[str, Any]:
         event_type="comment_deleted",
         message={
             "event": "comment_deleted",
-            "issue_key": key,
+            "issue_key": canonical_key,
             "comment_id": comment_id,
         },
     )

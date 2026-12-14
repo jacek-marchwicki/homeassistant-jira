@@ -381,7 +381,7 @@ In the add-on's **Configuration** tab, enter your Jira connection settings:
 | `jira_email` | String | Yes | Your Atlassian account email address | `alex@mycompany.com` |
 | `jira_api_token` | Password | Yes | Jira Cloud API Token ([generate here](https://id.atlassian.com/manage-profile/security/api-tokens)) | `ATATT3xFfGF0...` |
 | `jira_board_id` | String | No | Target Jira Board ID (optional, defaults to primary board) | `42` |
-| `polling_interval_seconds` | Integer | No | Fallback polling interval in seconds (default: `60`, `0` disables) | `60` |
+| `polling_interval_seconds` | Integer | No | Fallback polling interval and default board cache TTL in seconds (default: `3600`, `0` disables polling) | `3600` |
 
 ### Launching the Dashboard
 1. Go to the **Info** tab, toggle **Show in sidebar**, and click **Start**.

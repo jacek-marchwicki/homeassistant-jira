@@ -16,13 +16,16 @@ def test_default_config_empty(monkeypatch) -> None:
     monkeypatch.delenv("JIRA_BOARD_ID", raising=False)
     monkeypatch.delenv("JIRA_WEBHOOK_SECRET", raising=False)
     monkeypatch.delenv("POLLING_INTERVAL_SECONDS", raising=False)
+    monkeypatch.delenv("BOARD_CACHE_TTL_SECONDS", raising=False)
     monkeypatch.setenv("HA_OPTIONS_PATH", "/nonexistent/options.json")
 
     settings = JiraDashboardSettings.load()
     assert settings.jira_url is None
     assert settings.has_jira_credentials is False
     assert settings.jira_board_id == "engineering-1"
-    assert settings.polling_interval_seconds == 60
+    assert settings.polling_interval_seconds == 3600
+    assert settings.board_cache_ttl_seconds is None
+    assert settings.effective_board_cache_ttl_seconds == 3600
 
 
 def test_load_from_options_file(tmp_path: Path, monkeypatch) -> None:
@@ -107,3 +110,39 @@ def test_auth_config_env_vars(monkeypatch) -> None:
     assert settings.image_storage_backend == "gcs"
     assert settings.image_storage_bucket == "custom-img-bucket"
     assert settings.gcp_project_id == "my-gcp-proj"
+
+
+def test_board_cache_ttl_seconds_env_and_precedence(monkeypatch) -> None:
+    """Verify BOARD_CACHE_TTL_SECONDS parsing and effective_board_cache_ttl_seconds precedence."""
+    monkeypatch.setenv("HA_OPTIONS_PATH", "/nonexistent/options.json")
+    monkeypatch.delenv("BOARD_CACHE_TTL_SECONDS", raising=False)
+    monkeypatch.delenv("POLLING_INTERVAL_SECONDS", raising=False)
+
+    # 1. Explicit BOARD_CACHE_TTL_SECONDS overrides polling_interval_seconds
+    monkeypatch.setenv("POLLING_INTERVAL_SECONDS", "3600")
+    monkeypatch.setenv("BOARD_CACHE_TTL_SECONDS", "120")
+    s1 = JiraDashboardSettings.load()
+    assert s1.board_cache_ttl_seconds == 120
+    assert s1.effective_board_cache_ttl_seconds == 120
+
+    # 2. Explicit negative BOARD_CACHE_TTL_SECONDS clamps to 0
+    monkeypatch.setenv("BOARD_CACHE_TTL_SECONDS", "-5")
+    s_neg = JiraDashboardSettings.load()
+    assert s_neg.effective_board_cache_ttl_seconds == 0
+
+    # 3. Explicit 0 BOARD_CACHE_TTL_SECONDS is honored (not treated as None)
+    monkeypatch.setenv("BOARD_CACHE_TTL_SECONDS", "0")
+    s_zero = JiraDashboardSettings.load()
+    assert s_zero.effective_board_cache_ttl_seconds == 0
+
+    # 4. Without BOARD_CACHE_TTL_SECONDS, falls back to positive polling_interval_seconds
+    monkeypatch.delenv("BOARD_CACHE_TTL_SECONDS", raising=False)
+    monkeypatch.setenv("POLLING_INTERVAL_SECONDS", "900")
+    s2 = JiraDashboardSettings.load()
+    assert s2.board_cache_ttl_seconds is None
+    assert s2.effective_board_cache_ttl_seconds == 900
+
+    # 5. When polling_interval_seconds is 0 (disabled) and no override, defaults to 3600
+    monkeypatch.setenv("POLLING_INTERVAL_SECONDS", "0")
+    s3 = JiraDashboardSettings.load()
+    assert s3.effective_board_cache_ttl_seconds == 3600

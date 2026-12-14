@@ -22,6 +22,8 @@ from jira_dashboard.domain import (
     StatusCategory,
     calculate_recurrence_dates,
     compute_top_rank_and_before_key,
+    has_inward_clone_link,
+    is_temp_issue_key,
     should_clone_recurring_issue,
 )
 
@@ -70,7 +72,7 @@ def _extract_project_key(issue_key: str) -> str | None:
     """Extract Jira project key prefix from a real issue key (e.g. 'HOME-123' -> 'HOME')."""
     if not issue_key or "-" not in issue_key:
         return None
-    if issue_key.startswith("TEMP-") or "-TEMP-" in issue_key:
+    if is_temp_issue_key(issue_key):
         return None
     return issue_key.split("-", 1)[0].upper()
 
@@ -146,6 +148,24 @@ async def clone_recurring_issue_if_needed(
     source_issue = transitioned_issue
     project_key = _extract_project_key(source_issue.key)
 
+    # Check both in-memory issue and freshly persisted storage copy for existing inward clone link
+    stored_source = storage.get_issue(source_issue.key)
+    if has_inward_clone_link(source_issue) or has_inward_clone_link(stored_source):
+        logger.info(
+            "Recurring task %s already has an inward clone link; skipping duplicate clone",
+            source_issue.key,
+        )
+        return None
+
+    # Atomically claim durable clone-once lock for this source issue key
+    if not storage.claim_recurrence_clone(source_issue.key):
+        logger.info(
+            "Recurring task %s was already claimed/cloned; skipping duplicate clone",
+            source_issue.key,
+        )
+        return None
+
+    jira_created = False
     try:
         existing_issues = storage.get_issues()
         if not existing_issues:
@@ -183,6 +203,16 @@ async def clone_recurring_issue_if_needed(
             rank=top_rank,
             rank_before_key=rank_before_key,
         )
+        jira_created = True
+        try:
+            storage.record_recurrence_clone(source_issue.key, cloned.key)
+        except Exception as rec_exc:
+            logger.warning(
+                "Failed to record recurrence clone mapping %s -> %s: %s",
+                source_issue.key,
+                cloned.key,
+                rec_exc,
+            )
 
         if top_rank and (not cloned.rank or cloned.rank > top_rank):
             if rank_before_key:
@@ -286,6 +316,15 @@ async def clone_recurring_issue_if_needed(
         )
         return cloned
     except Exception as exc:
+        if not jira_created:
+            try:
+                storage.release_recurrence_clone(source_issue.key)
+            except Exception as rel_exc:
+                logger.warning(
+                    "Failed to release recurrence clone claim for %s: %s",
+                    source_issue.key,
+                    rel_exc,
+                )
         logger.error(
             "Failed to clone recurring issue %s after Done transition: %s",
             source_issue.key,

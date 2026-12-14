@@ -849,4 +849,153 @@ describe('Cross-View & Filter Offline Reactivity', () => {
     useBoardStore.getState().setTheme('dark');
     expect(document.documentElement.getAttribute('data-theme')).toBeNull();
   });
+
+  it('sends stable client_mutation_id and Idempotency-Key header on createIssueOptimistic and preserves it across offline replay', async () => {
+    useBoardStore.setState({
+      issues: [],
+      columns: testColumns,
+      boardId: 'HOME',
+      offlineOutbox: [],
+      syncStatus: 'synced',
+      pendingSyncCount: 0,
+    });
+
+    const initialFetch = vi.fn().mockRejectedValue(new Error('Network timeout after server received POST'));
+    global.fetch = initialFetch;
+
+    await useBoardStore.getState().createIssueOptimistic({
+      summary: 'Idempotent Offline Task',
+      priority: 'high',
+      issue_type: 'task',
+      status_category: 'todo',
+    });
+
+    expect(initialFetch).toHaveBeenCalledTimes(1);
+    const [, firstInit] = initialFetch.mock.calls[0];
+    const firstBody = JSON.parse(firstInit.body as string);
+    const firstHeaders = firstInit.headers as Record<string, string>;
+
+    expect(typeof firstBody.client_mutation_id).toBe('string');
+    expect(firstBody.client_mutation_id.length).toBeGreaterThan(0);
+    expect(firstHeaders['Idempotency-Key']).toBe(firstBody.client_mutation_id);
+
+    // Queued offline outbox item must preserve the EXACT same client_mutation_id
+    const outbox = useBoardStore.getState().offlineOutbox;
+    expect(outbox).toHaveLength(1);
+    expect(outbox[0].action).toBe('create_issue');
+    expect(outbox[0].payload.client_mutation_id).toBe(firstBody.client_mutation_id);
+
+    // Reconnect and flush offline queue -> replays exact same client_mutation_id + Idempotency-Key
+    const replayFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        id: '501',
+        key: 'HOME-501',
+        summary: 'Idempotent Offline Task',
+        priority: 'high',
+        issue_type: 'task',
+        status: { id: '1', name: 'To Do', category: 'todo' },
+      }),
+    } as Response);
+    global.fetch = replayFetch;
+
+    await useBoardStore.getState().flushOfflineQueue();
+
+    expect(replayFetch).toHaveBeenCalledTimes(1);
+    const [, replayInit] = replayFetch.mock.calls[0];
+    const replayBody = JSON.parse(replayInit.body as string);
+    const replayHeaders = replayInit.headers as Record<string, string>;
+
+    expect(replayBody.client_mutation_id).toBe(firstBody.client_mutation_id);
+    expect(replayHeaders['Idempotency-Key']).toBe(firstBody.client_mutation_id);
+    expect(useBoardStore.getState().offlineOutbox).toHaveLength(0);
+  });
+
+  it('offline create (TMP-...) followed by offline edit remaps PATCH key in flushOfflineQueue so edit is not lost', async () => {
+    useBoardStore.setState({
+      issues: [],
+      columns: testColumns,
+      boardId: 'HOME',
+      offlineOutbox: [],
+      syncStatus: 'synced',
+      pendingSyncCount: 0,
+    });
+
+    // 1. Offline: create issue + edit description on the temp key
+    global.fetch = vi.fn().mockRejectedValue(new Error('Network offline'));
+
+    const created = await useBoardStore.getState().createIssueOptimistic({
+      summary: 'Offline Create Then Edit',
+      priority: 'high',
+      issue_type: 'task',
+      status_category: 'todo',
+    });
+
+    expect(created).not.toBeNull();
+    const tempKey = created!.key;
+    expect(tempKey).toMatch(/^TMP-[a-z0-9]{12,}$/i);
+
+    await useBoardStore.getState().updateIssueOptimistic(tempKey, {
+      description: 'Description added offline',
+    });
+
+    const outboxBefore = useBoardStore.getState().offlineOutbox;
+    expect(outboxBefore).toHaveLength(2);
+    expect(outboxBefore[0].action).toBe('create_issue');
+    expect(outboxBefore[0].issueKey).toBe(tempKey);
+    expect(outboxBefore[0].payload.temp_key).toBe(tempKey);
+    expect(outboxBefore[1].action).toBe('update_issue');
+    expect(outboxBefore[1].issueKey).toBe(tempKey);
+
+    // 2. Reconnect: backend returns HOME-1234 for POST /api/issues, then expects PATCH /api/issues/HOME-1234
+    const flushFetch = vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
+      if (init?.method === 'POST' && url.includes('/api/issues')) {
+        return {
+          ok: true,
+          json: async () => ({
+            id: '1234',
+            key: 'HOME-1234',
+            summary: 'Offline Create Then Edit',
+            description: null,
+            priority: 'high',
+            issue_type: 'task',
+            status: { id: '11', name: 'To Do', category: 'todo' },
+          }),
+        } as Response;
+      }
+      if (init?.method === 'PATCH' && url.includes('/api/issues/HOME-1234')) {
+        const body = JSON.parse(init.body as string);
+        return {
+          ok: true,
+          json: async () => ({
+            id: '1234',
+            key: 'HOME-1234',
+            summary: 'Offline Create Then Edit',
+            description: body.description,
+            priority: 'high',
+            issue_type: 'task',
+            status: { id: '11', name: 'To Do', category: 'todo' },
+          }),
+        } as Response;
+      }
+      return { ok: false, status: 404, json: async () => ({ detail: 'Not Found' }) } as Response;
+    });
+    global.fetch = flushFetch;
+
+    await useBoardStore.getState().flushOfflineQueue();
+
+    expect(flushFetch).toHaveBeenCalledTimes(2);
+    expect(flushFetch.mock.calls[1][0]).toContain('/api/issues/HOME-1234');
+    expect(flushFetch.mock.calls[1][1].method).toBe('PATCH');
+    expect(JSON.parse(flushFetch.mock.calls[1][1].body)).toEqual({
+      description: 'Description added offline',
+    });
+
+    const finalState = useBoardStore.getState();
+    expect(finalState.offlineOutbox).toHaveLength(0);
+    expect(finalState.issues.some((i) => i.key === tempKey)).toBe(false);
+    const synced = finalState.issues.find((i) => i.key === 'HOME-1234');
+    expect(synced).toBeDefined();
+    expect(synced?.description).toBe('Description added offline');
+  });
 });

@@ -247,14 +247,18 @@ def test_sync_worker_create_issue_remaps_temp_key() -> None:
         assert item is not None
         assert item["status"] == "completed"
 
-        # TEMP-999 should be deleted from SQLite
-        assert storage.get_issue("TEMP-999") is None
+        # TEMP-999 should be deleted from cached_issues and aliased to the new real key
+        assert "TEMP-999" not in [i.key for i in storage.get_issues()]
 
         # New real issue should exist in SQLite and FakeJiraClient
         assert len(broadcast_events) == 1
         created_key = broadcast_events[0]["issue_key"]
         assert not created_key.startswith("TEMP-")
         assert storage.get_issue(created_key) is not None
+        assert storage.resolve_issue_key("TEMP-999") == created_key
+        aliased = storage.get_issue("TEMP-999")
+        assert aliased is not None
+        assert aliased.key == created_key
 
     asyncio.run(_test())
 
@@ -465,5 +469,281 @@ def test_sync_worker_create_issue_broadcasts_board_id_and_temp_key() -> None:
         assert not ev["issue_key"].startswith("HOME-TEMP-")
         assert ev["issue"]["key"] == ev["issue_key"]
         assert ev["issue"]["summary"] == "Task with specific board_id"
+
+    asyncio.run(_test())
+
+
+def test_sync_worker_concurrent_process_next_pending_creates_single_issue() -> None:
+    """Concurrent process_next_pending calls (loop + eager task) must only create 1 Jira issue."""
+
+    async def _test() -> None:
+        storage = SQLiteStorage(":memory:")
+        storage.init_db()
+
+        create_calls = 0
+
+        class SlowCreateJira(FakeJiraClient):
+            async def create_issue(self, **kwargs: Any) -> JiraIssue:
+                nonlocal create_calls
+                create_calls += 1
+                await asyncio.sleep(0.05)
+                return await super().create_issue(**kwargs)
+
+        slow_jira = SlowCreateJira()
+        slow_jira.reset()
+
+        worker = JiraSyncWorker(storage, slow_jira)
+
+        outbox_id = storage.enqueue_outbox(
+            client_mutation_id="mut-concurrent-create",
+            action_type="create_issue",
+            issue_key="HOME-TEMP-1",
+            payload={
+                "summary": "Only Create Once",
+                "issue_type": "task",
+                "priority": "medium",
+                "status_category": "todo",
+                "board_id": "HOME",
+                "project_key": "HOME",
+            },
+        )
+
+        # Simulate run_sync_loop and POST /api/issues eager create_task firing simultaneously
+        results = await asyncio.gather(
+            worker.process_next_pending(),
+            worker.process_next_pending(),
+            worker.process_next_pending(),
+        )
+
+        assert results.count(True) == 1
+        assert create_calls == 1
+        item = storage.get_outbox_item(outbox_id)
+        assert item is not None
+        assert item["status"] == "completed"
+        assert item.get("created_issue_key") is not None
+
+    asyncio.run(_test())
+
+
+def test_sync_worker_concurrent_transition_creates_single_recurring_clone() -> None:
+    """Two workers sharing storage processing concurrently must only transition & clone once."""
+
+    async def _test() -> None:
+        storage = SQLiteStorage(":memory:")
+        storage.init_db()
+
+        repeating = JiraIssue(
+            id="300",
+            key="HOME-300",
+            summary="Weekly task",
+            issue_type=IssueType.TASK,
+            priority=Priority.MEDIUM,
+            status=JiraStatus(id="1", name="Ready", category=StatusCategory.TODO),
+            recreate_after="1w",
+            rank="0|i00010:",
+            updated_at="2026-04-10T10:00:00Z",
+        )
+        storage.save_issues([repeating])
+
+        create_calls = 0
+
+        class SlowTransitionJira(FakeJiraClient):
+            async def transition_issue(self, *args: Any, **kwargs: Any) -> JiraIssue:
+                await asyncio.sleep(0.05)
+                return await super().transition_issue(*args, **kwargs)
+
+            async def create_issue(self, **kwargs: Any) -> JiraIssue:
+                nonlocal create_calls
+                create_calls += 1
+                await asyncio.sleep(0.03)
+                return await super().create_issue(**kwargs)
+
+        slow_jira = SlowTransitionJira(initial_issues=[repeating])
+
+        # Simulate two separate workers/instances sharing storage
+        worker_a = JiraSyncWorker(storage, slow_jira, worker_id="inst-a")
+        worker_b = JiraSyncWorker(storage, slow_jira, worker_id="inst-b")
+
+        storage.enqueue_outbox(
+            client_mutation_id="mut-concurrent-recur",
+            action_type="transition_issue",
+            issue_key="HOME-300",
+            payload={"target_category": "done", "target_status": "Done", "board_id": "HOME"},
+            base_updated_at=repeating.updated_at,
+        )
+
+        results = await asyncio.gather(
+            worker_a.process_next_pending(),
+            worker_b.process_next_pending(),
+        )
+
+        assert results.count(True) == 1
+        assert create_calls == 1
+        all_issues = storage.get_issues()
+        clones = [i for i in all_issues if i.key != "HOME-300"]
+        assert len(clones) == 1
+
+    asyncio.run(_test())
+
+
+def test_sync_worker_create_does_not_retry_post_after_jira_created_issue() -> None:
+    """If broadcast or finalization fails after Jira create, never call create_issue again."""
+
+    async def _test() -> None:
+        storage = SQLiteStorage(":memory:")
+        storage.init_db()
+
+        create_calls = 0
+
+        class CountingJira(FakeJiraClient):
+            async def create_issue(self, **kwargs: Any) -> JiraIssue:
+                nonlocal create_calls
+                create_calls += 1
+                return await super().create_issue(**kwargs)
+
+        jira = CountingJira()
+        jira.reset()
+
+        async def exploding_broadcast(_msg: dict[str, Any]) -> None:
+            raise RuntimeError("WebSocket broadcast exploded")
+
+        worker = JiraSyncWorker(storage, jira, ws_broadcast_func=exploding_broadcast)
+
+        outbox_id = storage.enqueue_outbox(
+            client_mutation_id="mut-post-create-err",
+            action_type="create_issue",
+            issue_key="HOME-TEMP-77",
+            payload={
+                "summary": "Created then broadcast fails",
+                "issue_type": "task",
+                "priority": "medium",
+                "status_category": "todo",
+                "board_id": "HOME",
+                "project_key": "HOME",
+            },
+        )
+
+        processed = await worker.process_next_pending()
+        assert processed is True
+        assert create_calls == 1
+
+        item = storage.get_outbox_item(outbox_id)
+        assert item is not None
+        assert item["status"] == "completed"
+        assert item.get("created_issue_key") is not None
+
+        # Even if a previously created outbox item is re-processed with created_issue_key set,
+        # _process_create must finalize without calling jira.create_issue again.
+        outbox_id2 = storage.enqueue_outbox(
+            client_mutation_id="mut-already-created",
+            action_type="create_issue",
+            issue_key="HOME-TEMP-88",
+            payload={
+                "summary": "Already created in Jira",
+                "issue_type": "task",
+                "priority": "medium",
+                "status_category": "todo",
+                "board_id": "HOME",
+                "project_key": "HOME",
+            },
+        )
+        storage.update_outbox_status(
+            outbox_id2, "pending", created_issue_key=item["created_issue_key"]
+        )
+        processed2 = await worker.process_next_pending()
+        assert processed2 is True
+        assert create_calls == 1  # Still 1!
+        item2 = storage.get_outbox_item(outbox_id2)
+        assert item2 is not None
+        assert item2["status"] == "completed"
+
+    asyncio.run(_test())
+
+
+def test_sync_worker_offline_create_then_edit_remaps_and_applies_to_jira() -> None:
+    """Offline create (TMP-...) followed by offline edit on TMP-... must NOT lose the edit."""
+
+    async def _test() -> None:
+        storage = SQLiteStorage(":memory:")
+        storage.init_db()
+        fake_jira = FakeJiraClient()
+        fake_jira.reset()
+
+        broadcast_events: list[dict[str, Any]] = []
+
+        async def mock_broadcast(msg: dict[str, Any]) -> None:
+            broadcast_events.append(msg)
+
+        worker = JiraSyncWorker(storage, fake_jira, ws_broadcast_func=mock_broadcast)
+
+        temp_key = "TMP-a8f3k29d1c4e"
+        temp_issue = JiraIssue(
+            id=temp_key,
+            key=temp_key,
+            summary="Offline Task Before Edit",
+            description="Updated description written offline",
+            issue_type=IssueType.TASK,
+            priority=Priority.HIGH,
+            status=JiraStatus(id="1", name="To Do", category=StatusCategory.TODO),
+            created_at="2026-10-07T12:00:00Z",
+            updated_at="2026-10-07T12:00:05Z",
+        )
+        storage.upsert_issue(temp_issue)
+
+        create_outbox_id = storage.enqueue_outbox(
+            client_mutation_id=temp_key,
+            action_type="create_issue",
+            issue_key=temp_key,
+            payload={
+                "summary": "Offline Task Before Edit",
+                "description": None,
+                "issue_type": "task",
+                "priority": "high",
+                "status_category": "todo",
+            },
+            base_updated_at=None,
+        )
+        # Follow-up PATCH queued against temp_key with an older base_updated_at
+        update_outbox_id = storage.enqueue_outbox(
+            client_mutation_id="mut-edit-after-create",
+            action_type="update_issue",
+            issue_key=temp_key,
+            payload={"description": "Updated description written offline"},
+            base_updated_at="2026-10-07T12:00:00Z",
+        )
+
+        # Drain full queue (create_issue then remapped update_issue)
+        processed = await worker.drain_once()
+        assert processed == 2
+
+        create_item = storage.get_outbox_item(create_outbox_id)
+        assert create_item is not None
+        assert create_item["status"] == "completed"
+        real_key = create_item["created_issue_key"]
+        assert real_key is not None
+        assert not real_key.startswith("TMP-")
+
+        # Alias saved & resolves to canonical issue
+        assert storage.resolve_issue_key(temp_key) == real_key
+        aliased_issue = storage.get_issue(temp_key)
+        assert aliased_issue is not None
+        assert aliased_issue.key == real_key
+
+        # Temp key removed from cached issues list
+        assert temp_key not in [i.key for i in storage.get_issues()]
+
+        # Follow-up update was remapped to real_key and applied to Jira (not lost or conflicted!)
+        update_item = storage.get_outbox_item(update_outbox_id)
+        assert update_item is not None
+        assert update_item["status"] == "completed"
+        assert update_item["issue_key"] == real_key
+
+        jira_issue = await fake_jira.get_issue(real_key)
+        assert jira_issue is not None
+        assert jira_issue.description == "Updated description written offline"
+
+        local_issue = storage.get_issue(real_key)
+        assert local_issue is not None
+        assert local_issue.description == "Updated description written offline"
 
     asyncio.run(_test())

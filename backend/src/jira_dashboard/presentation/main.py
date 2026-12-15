@@ -62,6 +62,7 @@ from jira_dashboard.adapters import (
     create_storage,
     register_jira_webhook_if_needed,
 )
+from jira_dashboard.adapters.jira_client import STATUS_MAP
 from jira_dashboard.config import JiraDashboardSettings
 from jira_dashboard.domain import (
     BoardColumn,
@@ -2253,7 +2254,9 @@ async def transition_issue(key: str, request: TransitionRequest) -> JiraIssue:
 
     orig_updated_at = current_issue.updated_at
     target_cat = request.target_category
-    target_name = request.target_status
+    requested_status = (request.target_status or "").strip() or None
+    target_name = requested_status
+    target_status_id: str | None = None
 
     if target_name and not target_cat:
         lowered = target_name.lower()
@@ -2266,10 +2269,33 @@ async def transition_issue(key: str, request: TransitionRequest) -> JiraIssue:
         else:
             target_cat = StatusCategory.TODO
     elif target_cat and not target_name:
-        target_name = target_cat.value.replace("_", " ").title()
+        if _cached_board_response is not None and _cached_board_response.columns:
+            fallback_col: BoardColumn | None = None
+            matched_col: BoardColumn | None = None
+            for col in _cached_board_response.columns:
+                if col.category == target_cat:
+                    if target_cat == StatusCategory.TODO and col.name.strip().lower() == "backlog":
+                        if fallback_col is None:
+                            fallback_col = col
+                        continue
+                    matched_col = col
+                    break
+            chosen_col = matched_col or fallback_col
+            if chosen_col is not None:
+                target_name = chosen_col.name
+                target_status_id = (
+                    chosen_col.status_ids[0] if chosen_col.status_ids else chosen_col.id
+                )
+        if not target_name:
+            default_status = STATUS_MAP.get(target_cat)
+            if default_status is not None:
+                target_name = default_status.name
+                target_status_id = default_status.id
+            else:
+                target_name = target_cat.value.replace("_", " ").title()
 
     new_status = JiraStatus(
-        id=target_name or "status-1",
+        id=target_status_id or target_name or "status-1",
         name=target_name or "Unknown",
         category=target_cat or StatusCategory.TODO,
     )
@@ -2286,7 +2312,7 @@ async def transition_issue(key: str, request: TransitionRequest) -> JiraIssue:
             for x in _cached_board_response.issues
         ]
 
-    # 2. Enqueue outbox action
+    # 2. Enqueue outbox action (preserve caller's explicit target_status, never synthetic labels)
     mutation_id = str(uuid.uuid4())
     storage.enqueue_outbox(
         client_mutation_id=mutation_id,
@@ -2295,7 +2321,7 @@ async def transition_issue(key: str, request: TransitionRequest) -> JiraIssue:
         payload={
             "board_id": settings.jira_board_id,
             "target_category": target_cat.value if target_cat else None,
-            "target_status": target_name,
+            "target_status": requested_status,
         },
         base_updated_at=orig_updated_at,
     )
@@ -2588,6 +2614,70 @@ def _resolve_existing_issue_for_outbox(
     return None
 
 
+async def _handle_existing_create_outbox(
+    existing_outbox: dict[str, Any],
+    fallback_issue: JiraIssue | None = None,
+) -> JiraIssue | None:
+    """Resolve an existing create_issue outbox entry or raise 409 on failed/deleted replays.
+
+    Returns ``None`` only when the existing entry is still ``pending``/``in_progress`` without a
+    persisted local issue yet and ``fallback_issue`` was not provided (allowing the caller to build
+    a fallback issue if needed).
+    """
+    status = str(existing_outbox.get("status") or "")
+    created_key = existing_outbox.get("created_issue_key")
+
+    if status == "failed":
+        raise HTTPException(
+            status_code=409,
+            detail=existing_outbox.get("error_message")
+            or "Previous creation attempt for this mutation ID failed.",
+        )
+
+    if status == "completed" and not created_key:
+        raise HTTPException(
+            status_code=409,
+            detail=existing_outbox.get("error_message")
+            or "Task was deleted before syncing to Jira.",
+        )
+
+    allow_fallback = status in ("pending", "in_progress") and not created_key
+    existing_issue = _resolve_existing_issue_for_outbox(
+        existing_outbox,
+        fallback_issue=fallback_issue if allow_fallback else None,
+    )
+    if existing_issue is not None:
+        return existing_issue
+
+    if created_key and not is_temp_issue_key(str(created_key)):
+        try:
+            remote_issue = await jira_client.get_issue(str(created_key))
+            if remote_issue is not None:
+                storage.upsert_issue(remote_issue)
+                return remote_issue
+        except Exception as exc:
+            logger.warning(
+                "Failed fetching previously created issue %s during idempotent replay: %s",
+                created_key,
+                exc,
+            )
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"Issue {created_key} was already created for this mutation "
+                "and is no longer available."
+            ),
+        )
+
+    if allow_fallback:
+        return None
+
+    raise HTTPException(
+        status_code=409,
+        detail="Creation mutation already exists and cannot be replayed.",
+    )
+
+
 @app.post("/api/issues", response_model=JiraIssue, status_code=201)
 async def create_issue(
     request: IssueCreateRequest,
@@ -2636,7 +2726,7 @@ async def create_issue(
     if provided_mutation_id:
         existing_outbox = storage.get_outbox_by_mutation_id(provided_mutation_id)
         if existing_outbox is not None:
-            existing_issue = _resolve_existing_issue_for_outbox(existing_outbox)
+            existing_issue = await _handle_existing_create_outbox(existing_outbox)
             if existing_issue is not None:
                 logger.info(
                     "Idempotent replay of POST /api/issues for mutation %s -> returning %s",
@@ -2760,7 +2850,7 @@ async def create_issue(
         stored_outbox.get("issue_key") != temp_key
         or stored_outbox.get("worker_id") != request_worker_id
     ):
-        existing_issue = _resolve_existing_issue_for_outbox(
+        existing_issue = await _handle_existing_create_outbox(
             stored_outbox, fallback_issue=created_issue
         )
         if existing_issue is not None:

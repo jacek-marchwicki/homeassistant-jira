@@ -641,6 +641,192 @@ class TestOfflinePresentationApi(unittest.TestCase):
         self.assertIsNotNone(rec)
         self.assertEqual(rec["status"], "failed")
 
+    def test_replay_failed_create_mutation_returns_409_instead_of_phantom_201(self) -> None:
+        """Replaying a failed client_mutation_id must return 409, not a phantom 201 TMP- card."""
+        self.client.post(
+            "/api/test/simulate-error",
+            json={
+                "enable": True,
+                "status_code": 400,
+                "message": "Invalid field value",
+                "target": "all",
+            },
+        )
+        temp_key = "TMP-failrep12345"
+        mutation_id = "mut-fail-replay-1"
+        res1 = self.client.post(
+            "/api/issues",
+            json={
+                "summary": "Will Fail First",
+                "temp_key": temp_key,
+                "client_mutation_id": mutation_id,
+            },
+        )
+        self.assertEqual(res1.status_code, 400)
+        self.assertIsNone(storage.get_issue(temp_key))
+
+        # Disable simulated error and replay the exact same failed mutation_id
+        self.client.post("/api/test/simulate-error", json={"enable": False, "target": "all"})
+        jira_before = self.client.get("/api/test/jira/issues").json()
+
+        res2 = self.client.post(
+            "/api/issues",
+            json={
+                "summary": "Will Fail First",
+                "temp_key": temp_key,
+                "client_mutation_id": mutation_id,
+            },
+        )
+        self.assertEqual(res2.status_code, 409)
+        self.assertIn("Invalid field value", res2.json()["detail"])
+        self.assertIsNone(storage.get_issue(temp_key))
+        jira_after = self.client.get("/api/test/jira/issues").json()
+        self.assertEqual(len(jira_after), len(jira_before))
+
+    def test_replay_deleted_before_sync_create_mutation_returns_409(self) -> None:
+        """Replaying a create mutation for a temp task deleted before Jira sync must return 409."""
+        self.client.post(
+            "/api/test/simulate-error",
+            json={
+                "enable": True,
+                "status_code": 503,
+                "message": "Jira temporarily offline",
+                "target": "all",
+            },
+        )
+        temp_key = "TMP-delrep123456"
+        mutation_id = "mut-del-replay-1"
+        res1 = self.client.post(
+            "/api/issues",
+            json={
+                "summary": "Delete Before Sync",
+                "temp_key": temp_key,
+                "client_mutation_id": mutation_id,
+            },
+        )
+        self.assertEqual(res1.status_code, 201)
+        self.assertEqual(res1.json()["key"], temp_key)
+
+        del_res = self.client.delete(f"/api/issues/{temp_key}")
+        self.assertEqual(del_res.status_code, 200)
+        self.assertIsNone(storage.get_issue(temp_key))
+
+        # Re-enable Jira and replay the old mutation_id -> must NOT resurrect phantom TMP- task
+        self.client.post("/api/test/simulate-error", json={"enable": False, "target": "all"})
+        jira_before = self.client.get("/api/test/jira/issues").json()
+
+        res2 = self.client.post(
+            "/api/issues",
+            json={
+                "summary": "Delete Before Sync",
+                "temp_key": temp_key,
+                "client_mutation_id": mutation_id,
+            },
+        )
+        self.assertEqual(res2.status_code, 409)
+        self.assertIsNone(storage.get_issue(temp_key))
+        jira_after = self.client.get("/api/test/jira/issues").json()
+        self.assertEqual(len(jira_after), len(jira_before))
+
+    def test_in_flight_edit_during_inline_create_survives_and_syncs_to_canonical_issue(
+        self,
+    ) -> None:
+        """Editing a TMP- issue while inline create_issue is awaiting Jira must not fail."""
+        import asyncio
+
+        from jira_dashboard.presentation import main as main_module
+
+        async def _run() -> None:
+            entered_create = asyncio.Event()
+            allow_finish = asyncio.Event()
+            orig_create = main_module.jira_client.create_issue
+
+            async def slow_create(*args: Any, **kwargs: Any):
+                entered_create.set()
+                await allow_finish.wait()
+                return await orig_create(*args, **kwargs)
+
+            temp_key = "TMP-race12345678"
+            with patch.object(main_module.jira_client, "create_issue", side_effect=slow_create):
+                create_task = asyncio.create_task(
+                    main_module.create_issue(
+                        main_module.IssueCreateRequest(
+                            summary="Mid-flight Task",
+                            description="Initial description",
+                            board_id="HOME",
+                            temp_key=temp_key,
+                            client_mutation_id="mut-race-create",
+                        ),
+                        idempotency_key=None,
+                    )
+                )
+                await asyncio.wait_for(entered_create.wait(), timeout=2.0)
+
+                # While create_issue is mid-flight, edit TMP- and run sync_worker.drain_once()
+                await main_module.update_issue(
+                    temp_key,
+                    main_module.IssueUpdateRequest(description="Edited while creating"),
+                )
+                drained_mid = await main_module.sync_worker.drain_once()
+                self.assertEqual(drained_mid, 0)
+
+                # Verify the follow-up update is still pending (NOT permanently failed)
+                pending = storage.get_pending_outbox()
+                self.assertEqual(len(pending), 1)
+                self.assertEqual(pending[0]["action_type"], "update_issue")
+                self.assertEqual(pending[0]["issue_key"], temp_key)
+
+                # Let inline create complete, then drain remapped follow-up
+                allow_finish.set()
+                real_issue = await asyncio.wait_for(create_task, timeout=2.0)
+                await main_module.sync_worker.drain_once()
+
+            self.assertTrue(real_issue.key.startswith("HOME-"))
+            final_jira = await main_module.jira_client.get_issue(real_issue.key)
+            self.assertIsNotNone(final_jira)
+            self.assertEqual(final_jira.description, "Edited while creating")
+            self.assertEqual(storage.get_pending_outbox(), [])
+
+        asyncio.run(_run())
+
+    def test_category_only_transition_enqueues_null_target_status_and_clean_local_name(
+        self,
+    ) -> None:
+        """Category-only transition must NOT synthesize target_status into sync_outbox."""
+        # Keep Jira offline so outbox item remains pending for inspection
+        self.client.post(
+            "/api/test/simulate-error",
+            json={
+                "enable": True,
+                "status_code": 503,
+                "message": "Jira offline",
+                "target": "all",
+            },
+        )
+
+        res_prog = self.client.post(
+            "/api/issues/PROJ-101/transition",
+            json={"target_category": "inprogress"},
+        )
+        self.assertEqual(res_prog.status_code, 200)
+        self.assertEqual(res_prog.json()["status"]["category"], "inprogress")
+        self.assertEqual(res_prog.json()["status"]["name"], "In Progress")
+
+        res_todo = self.client.post(
+            "/api/issues/PROJ-101/transition",
+            json={"target_category": "todo"},
+        )
+        self.assertEqual(res_todo.status_code, 200)
+        self.assertEqual(res_todo.json()["status"]["category"], "todo")
+        self.assertNotEqual(res_todo.json()["status"]["name"], "Todo")
+
+        pending = self._get_pending_outbox(lambda x: x["action_type"] == "transition_issue")
+        by_cat = {item["payload"]["target_category"]: item for item in pending}
+        self.assertIn("inprogress", by_cat)
+        self.assertIn("todo", by_cat)
+        self.assertIsNone(by_cat["inprogress"]["payload"]["target_status"])
+        self.assertIsNone(by_cat["todo"]["payload"]["target_status"])
+
 
 if __name__ == "__main__":
     unittest.main()

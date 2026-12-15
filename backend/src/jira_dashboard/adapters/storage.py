@@ -741,7 +741,21 @@ class SQLiteStorage:
             conn = self._get_connection()
             with conn:
                 row = conn.execute(
-                    "SELECT * FROM sync_outbox WHERE status = 'pending' ORDER BY id ASC LIMIT 1;"
+                    """
+                    SELECT * FROM sync_outbox o
+                    WHERE o.status = 'pending'
+                      AND NOT (
+                        o.action_type != 'create_issue'
+                        AND EXISTS (
+                          SELECT 1 FROM sync_outbox c
+                          WHERE c.action_type = 'create_issue'
+                            AND c.issue_key = o.issue_key
+                            AND c.status IN ('pending', 'in_progress')
+                        )
+                      )
+                    ORDER BY o.id ASC
+                    LIMIT 1;
+                    """
                 ).fetchone()
                 if row is not None:
                     cur = conn.execute(
@@ -764,14 +778,24 @@ class SQLiteStorage:
                         return claimed
 
                 # Reclaim stale in_progress item ONLY when safe (never blindly re-run
-                # create_issue before created_issue_key is persisted).
+                # create_issue before created_issue_key is persisted, and never claim a
+                # follow-up item while its parent create_issue is still active).
                 stale_row = conn.execute(
                     """
-                    SELECT * FROM sync_outbox
-                    WHERE status = 'in_progress'
-                      AND COALESCE(claimed_at, updated_at) < ?
-                      AND (action_type != 'create_issue' OR created_issue_key IS NOT NULL)
-                    ORDER BY id ASC
+                    SELECT * FROM sync_outbox o
+                    WHERE o.status = 'in_progress'
+                      AND COALESCE(o.claimed_at, o.updated_at) < ?
+                      AND (o.action_type != 'create_issue' OR o.created_issue_key IS NOT NULL)
+                      AND NOT (
+                        o.action_type != 'create_issue'
+                        AND EXISTS (
+                          SELECT 1 FROM sync_outbox c
+                          WHERE c.action_type = 'create_issue'
+                            AND c.issue_key = o.issue_key
+                            AND c.status IN ('pending', 'in_progress')
+                        )
+                      )
+                    ORDER BY o.id ASC
                     LIMIT 1;
                     """,
                     (stale_cutoff,),
@@ -846,6 +870,24 @@ class SQLiteStorage:
                     (new_key, now, old_key),
                 )
                 return int(cur.rowcount or 0)
+
+    def has_active_create_outbox(self, issue_key: str) -> bool:
+        """Return True if a pending/in_progress create_issue outbox entry exists for issue_key."""
+        if not issue_key:
+            return False
+        with self._lock:
+            conn = self._get_connection()
+            row = conn.execute(
+                """
+                SELECT 1 FROM sync_outbox
+                WHERE action_type = 'create_issue'
+                  AND issue_key = ?
+                  AND status IN ('pending', 'in_progress')
+                LIMIT 1;
+                """,
+                (issue_key,),
+            ).fetchone()
+            return row is not None
 
     def update_outbox_status(
         self,

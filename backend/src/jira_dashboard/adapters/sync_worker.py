@@ -98,6 +98,22 @@ class JiraSyncWorker:
                     if resolved_key != issue_key:
                         issue_key = resolved_key
                         base_updated_at = None
+                    else:
+                        if self.storage.has_active_create_outbox(issue_key):
+                            logger.debug(
+                                "Deferring outbox item %d (%s on %s) until create_issue finishes",
+                                outbox_id,
+                                action_type,
+                                issue_key,
+                            )
+                            self.storage.update_outbox_status(outbox_id, "pending")
+                            return False
+                        self.storage.update_outbox_status(
+                            outbox_id,
+                            "failed",
+                            error_message=f"Parent temporary issue {issue_key} was never created",
+                        )
+                        return True
 
                 if action_type == "transition_issue":
                     await self._process_transition(outbox_id, issue_key, payload, base_updated_at)
@@ -458,10 +474,18 @@ class JiraSyncWorker:
         base_updated_at: str | None = None,
     ) -> None:
         board_id = payload.get("board_id")
+        rank_before_key = payload.get("rank_before_key")
+        if rank_before_key and is_temp_issue_key(rank_before_key):
+            resolved_before = self.storage.resolve_issue_key(rank_before_key)
+            rank_before_key = None if is_temp_issue_key(resolved_before) else resolved_before
+        rank_after_key = payload.get("rank_after_key")
+        if rank_after_key and is_temp_issue_key(rank_after_key):
+            resolved_after = self.storage.resolve_issue_key(rank_after_key)
+            rank_after_key = None if is_temp_issue_key(resolved_after) else resolved_after
         ranked = await self.jira_client.rank_issue(
             issue_key=issue_key,
-            rank_before_key=payload.get("rank_before_key"),
-            rank_after_key=payload.get("rank_after_key"),
+            rank_before_key=rank_before_key,
+            rank_after_key=rank_after_key,
             target_rank=payload.get("rank") or payload.get("target_rank"),
         )
         self.storage.upsert_issue(ranked)

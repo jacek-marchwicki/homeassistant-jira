@@ -457,6 +457,54 @@ class BaseStorageComplianceTest:
         assert other_item["issue_key"] == "HOME-999"
         assert other_item["base_updated_at"] == "2026-10-01T10:02:00Z"
 
+    def test_claim_next_pending_outbox_skips_followup_while_create_in_progress(self) -> None:
+        storage = self.create_storage()
+        create_id = storage.enqueue_outbox(
+            "mut-active-create",
+            "create_issue",
+            "TMP-inflight1234",
+            {"summary": "In Flight"},
+            initial_status="in_progress",
+            worker_id="http-create-1",
+        )
+        followup_id = storage.enqueue_outbox(
+            "mut-followup-edit",
+            "update_issue",
+            "TMP-inflight1234",
+            {"description": "Edited while creating"},
+        )
+        unrelated_id = storage.enqueue_outbox(
+            "mut-unrelated-edit",
+            "update_issue",
+            "HOME-777",
+            {"description": "Unrelated"},
+        )
+
+        assert storage.has_active_create_outbox("TMP-inflight1234") is True
+        assert storage.has_active_create_outbox("HOME-777") is False
+
+        # Must skip follow-up on TMP-inflight1234 and claim unrelated HOME-777 instead
+        claimed_first = storage.claim_next_pending_outbox(worker_id="worker-1")
+        assert claimed_first is not None
+        assert claimed_first["id"] == unrelated_id
+        assert claimed_first["issue_key"] == "HOME-777"
+
+        # Next claim must return None while TMP-inflight1234 create_issue is still in_progress
+        assert storage.claim_next_pending_outbox(worker_id="worker-1") is None
+        followup = storage.get_outbox_item(followup_id)
+        assert followup is not None
+        assert followup["status"] == "pending"
+
+        # Complete create_issue and remap -> follow-up becomes claimable
+        storage.remap_outbox_issue_key("TMP-inflight1234", "HOME-888")
+        storage.update_outbox_status(create_id, "completed", created_issue_key="HOME-888")
+        assert storage.has_active_create_outbox("TMP-inflight1234") is False
+
+        claimed_second = storage.claim_next_pending_outbox(worker_id="worker-1")
+        assert claimed_second is not None
+        assert claimed_second["id"] == followup_id
+        assert claimed_second["issue_key"] == "HOME-888"
+
 
 class TestSQLiteStorage(BaseStorageComplianceTest, unittest.TestCase):
     def setUp(self) -> None:

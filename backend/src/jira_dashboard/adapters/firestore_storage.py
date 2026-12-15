@@ -12,7 +12,7 @@ import threading
 import time
 from typing import Any
 
-from jira_dashboard.domain.models import BoardColumn, JiraIssue
+from jira_dashboard.domain.models import BoardColumn, JiraIssue, is_temp_issue_key
 
 logger = logging.getLogger(__name__)
 
@@ -390,20 +390,57 @@ class FirestoreStorage:
         stale_cutoff = now - lease_seconds
         col = self.client.collection("outbox")
 
-        candidates: list[dict[str, Any]] = []
+        pending_raw: list[dict[str, Any]] = []
+        active_create_keys: set[str] = set()
+        needs_in_progress_create_check = False
         for doc in col.where("status", "==", "pending").stream():
             data = doc.to_dict()
             if data:
                 data["id"] = int(data.get("id", doc.id))
-                candidates.append(data)
+                pending_raw.append(data)
+                if data.get("action_type") == "create_issue" and data.get("issue_key"):
+                    active_create_keys.add(str(data["issue_key"]))
+                elif data.get("action_type") != "create_issue" and is_temp_issue_key(
+                    data.get("issue_key")
+                ):
+                    needs_in_progress_create_check = True
+
+        in_progress_raw: list[dict[str, Any]] | None = None
+
+        def _load_in_progress() -> list[dict[str, Any]]:
+            nonlocal in_progress_raw
+            if in_progress_raw is None:
+                loaded: list[dict[str, Any]] = []
+                for doc in col.where("status", "==", "in_progress").stream():
+                    data = doc.to_dict()
+                    if data:
+                        data["id"] = int(data.get("id", doc.id))
+                        loaded.append(data)
+                        if data.get("action_type") == "create_issue" and data.get("issue_key"):
+                            active_create_keys.add(str(data["issue_key"]))
+                in_progress_raw = loaded
+            return in_progress_raw
+
+        if needs_in_progress_create_check:
+            _load_in_progress()
+
+        candidates = [
+            d
+            for d in pending_raw
+            if not (
+                d.get("action_type") != "create_issue"
+                and str(d.get("issue_key") or "") in active_create_keys
+            )
+        ]
         candidates.sort(key=lambda x: x["id"])
 
         stale_candidates: list[dict[str, Any]] = []
         if not candidates:
-            for doc in col.where("status", "==", "in_progress").stream():
-                data = doc.to_dict()
-                if data and self._is_reclaimable_stale_outbox(data, stale_cutoff):
-                    data["id"] = int(data.get("id", doc.id))
+            for data in _load_in_progress():
+                if self._is_reclaimable_stale_outbox(data, stale_cutoff) and not (
+                    data.get("action_type") != "create_issue"
+                    and str(data.get("issue_key") or "") in active_create_keys
+                ):
                     stale_candidates.append(data)
             stale_candidates.sort(key=lambda x: x["id"])
 
@@ -544,6 +581,17 @@ class FirestoreStorage:
                     )
                     count += 1
             return count
+
+    def has_active_create_outbox(self, issue_key: str) -> bool:
+        if not issue_key:
+            return False
+        col = self.client.collection("outbox")
+        for status_val in ("pending", "in_progress"):
+            for doc in col.where("status", "==", status_val).stream():
+                data = doc.to_dict() or {}
+                if data.get("action_type") == "create_issue" and data.get("issue_key") == issue_key:
+                    return True
+        return False
 
     # -------------------------------------------------------------------------
     # Durable Recurrence Clone Guard

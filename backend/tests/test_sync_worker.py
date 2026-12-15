@@ -788,3 +788,144 @@ def test_sync_worker_create_ambiguous_read_timeout_marks_failed_without_retry() 
         assert create_calls == 1
 
     asyncio.run(_test())
+
+
+def test_sync_worker_defers_followup_during_in_progress_create_and_applies_after_remap() -> None:
+    """Follow-up update/transition on TMP- while create_issue is in_progress must NOT fail."""
+
+    async def _test() -> None:
+        storage = SQLiteStorage(":memory:")
+        storage.init_db()
+        fake_jira = FakeJiraClient()
+        fake_jira.reset()
+
+        get_issue_calls: list[str] = []
+        orig_get_issue = fake_jira.get_issue
+
+        async def tracking_get_issue(key: str) -> JiraIssue | None:
+            get_issue_calls.append(key)
+            return await orig_get_issue(key)
+
+        fake_jira.get_issue = tracking_get_issue  # type: ignore[method-assign]
+        worker = JiraSyncWorker(storage, fake_jira)
+
+        temp_key = "TMP-inflight9876"
+        create_id = storage.enqueue_outbox(
+            client_mutation_id="mut-inflight-create",
+            action_type="create_issue",
+            issue_key=temp_key,
+            payload={"summary": "In-flight task", "project_key": "HOME"},
+            initial_status="in_progress",
+            worker_id="http-create-1",
+        )
+        update_id = storage.enqueue_outbox(
+            client_mutation_id="mut-inflight-update",
+            action_type="update_issue",
+            issue_key=temp_key,
+            payload={"description": "Edited mid-flight"},
+            base_updated_at="2026-10-07T12:00:00Z",
+        )
+
+        # Draining while create_issue is in_progress must NOT touch Jira or fail the update
+        processed = await worker.drain_once()
+        assert processed == 0
+        assert get_issue_calls == []
+        update_item = storage.get_outbox_item(update_id)
+        assert update_item is not None
+        assert update_item["status"] == "pending"
+        assert update_item["retry_count"] == 0
+
+        # Simulate inline create finishing in Jira, saving alias, remapping, and completing
+        real_issue = await fake_jira.create_issue(summary="In-flight task", project_key="HOME")
+        storage.save_issue_alias(temp_key, real_issue.key)
+        storage.remap_outbox_issue_key(temp_key, real_issue.key)
+        storage.upsert_issue(real_issue)
+        storage.update_outbox_status(create_id, "completed", created_issue_key=real_issue.key)
+
+        # Now draining applies the follow-up update to the real Jira issue
+        processed_after = await worker.drain_once()
+        assert processed_after == 1
+        update_item_after = storage.get_outbox_item(update_id)
+        assert update_item_after is not None
+        assert update_item_after["status"] == "completed"
+        updated_jira = await fake_jira.get_issue(real_issue.key)
+        assert updated_jira is not None
+        assert updated_jira.description == "Edited mid-flight"
+
+    asyncio.run(_test())
+
+
+def test_sync_worker_fails_orphaned_temp_followup_and_defers_if_claimed_while_active() -> None:
+    """Defensive worker guard: defer if parent create is active; fail if parent create failed."""
+
+    async def _test() -> None:
+        storage = SQLiteStorage(":memory:")
+        storage.init_db()
+        fake_jira = FakeJiraClient()
+        fake_jira.reset()
+
+        jira_calls = 0
+
+        async def fail_if_called(key: str) -> JiraIssue | None:
+            nonlocal jira_calls
+            jira_calls += 1
+            return None
+
+        fake_jira.get_issue = fail_if_called  # type: ignore[method-assign]
+        worker = JiraSyncWorker(storage, fake_jira)
+
+        # Case 1: Parent create failed -> orphaned follow-up is marked failed without hitting Jira
+        temp_failed = "TMP-failedparent1"
+        create_id = storage.enqueue_outbox(
+            client_mutation_id="mut-parent-fail",
+            action_type="create_issue",
+            issue_key=temp_failed,
+            payload={"summary": "Will Fail"},
+        )
+        storage.update_outbox_status(create_id, "failed", error_message="400 Bad Request")
+        orphan_id = storage.enqueue_outbox(
+            client_mutation_id="mut-orphan-update",
+            action_type="update_issue",
+            issue_key=temp_failed,
+            payload={"description": "Orphan edit"},
+        )
+
+        assert await worker.process_next_pending() is True
+        assert jira_calls == 0
+        orphan_item = storage.get_outbox_item(orphan_id)
+        assert orphan_item is not None
+        assert orphan_item["status"] == "failed"
+
+        # Case 2: Defensive check if a storage mock returned a temp follow-up while create is active
+        temp_active = "TMP-activeguard1"
+        storage.enqueue_outbox(
+            client_mutation_id="mut-active-parent",
+            action_type="create_issue",
+            issue_key=temp_active,
+            payload={"summary": "Still Creating"},
+            initial_status="in_progress",
+            worker_id="http-1",
+        )
+        deferred_id = storage.enqueue_outbox(
+            client_mutation_id="mut-active-child",
+            action_type="update_issue",
+            issue_key=temp_active,
+            payload={"description": "Deferred edit"},
+        )
+        deferred_row = storage.get_outbox_item(deferred_id)
+        assert deferred_row is not None
+        storage.update_outbox_status(deferred_id, "in_progress")
+        orig_claim = storage.claim_next_pending_outbox
+        storage.claim_next_pending_outbox = lambda **kwargs: deferred_row  # type: ignore[method-assign]
+        try:
+            assert await worker.process_next_pending() is False
+        finally:
+            storage.claim_next_pending_outbox = orig_claim  # type: ignore[method-assign]
+
+        assert jira_calls == 0
+        deferred_after = storage.get_outbox_item(deferred_id)
+        assert deferred_after is not None
+        assert deferred_after["status"] == "pending"
+        assert deferred_after["retry_count"] == 0
+
+    asyncio.run(_test())

@@ -978,6 +978,13 @@ class JiraCloudClient(JiraClientProtocol):
                 if not target_trans_id and fallback_todo_id is not None:
                     target_trans_id = fallback_todo_id
 
+                # If no transition into target_category is available, treat already-in-category
+                # as an idempotent no-op (e.g. Jira workflows without self-transitions).
+                if not target_trans_id:
+                    current = await self.get_issue(issue_key)
+                    if current is not None and current.status.category == target_category:
+                        return current
+
             if not target_trans_id:
                 available_names = [
                     f"{t.get('name')} -> {t.get('to', {}).get('name')}" for t in available

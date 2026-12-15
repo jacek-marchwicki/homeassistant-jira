@@ -2535,3 +2535,63 @@ def test_create_issue_read_timeout_raises_504_while_connect_error_raises_503() -
         await client_connect.close()
 
     asyncio.run(_test())
+
+
+def test_transition_issue_category_only_already_in_category_is_idempotent_noop() -> None:
+    """Category-only transition returns current issue if already in target_category without
+    an explicit self-transition in Jira's /transitions response."""
+
+    async def _test() -> None:
+        post_calls = 0
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            nonlocal post_calls
+            if request.method == "GET" and request.url.path.endswith("/transitions"):
+                # Only transitions to To Do / In Progress exist; issue is already Done
+                return httpx.Response(
+                    200,
+                    json={
+                        "transitions": [
+                            {
+                                "id": "11",
+                                "name": "Ready",
+                                "to": {
+                                    "id": "10003",
+                                    "name": "Ready",
+                                    "statusCategory": {"key": "new"},
+                                },
+                            }
+                        ]
+                    },
+                )
+            if request.method == "POST" and request.url.path.endswith("/transitions"):
+                post_calls += 1
+                return httpx.Response(204)
+            if request.method == "GET" and request.url.path == "/rest/api/3/issue/HOME-715":
+                return httpx.Response(
+                    200,
+                    json={
+                        "id": "715",
+                        "key": "HOME-715",
+                        "fields": {
+                            "summary": "Already Done Task",
+                            "priority": {"name": "Medium"},
+                            "issuetype": {"name": "Task"},
+                            "status": {
+                                "id": "10005",
+                                "name": "Closed",
+                                "statusCategory": {"id": 3, "key": "done", "name": "Done"},
+                            },
+                        },
+                    },
+                )
+            return httpx.Response(404)
+
+        client = create_mock_client(handler)
+        result = await client.transition_issue("HOME-715", target_category=StatusCategory.DONE)
+        assert post_calls == 0
+        assert result.status.name == "Closed"
+        assert result.status.category == StatusCategory.DONE
+        await client.close()
+
+    asyncio.run(_test())

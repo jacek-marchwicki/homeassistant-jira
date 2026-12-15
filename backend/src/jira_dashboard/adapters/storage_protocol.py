@@ -150,6 +150,10 @@ class StorageProtocol(Protocol):
         """Remap pending non-create outbox items from old_key to new_key."""
         ...
 
+    def has_active_create_outbox(self, issue_key: str) -> bool:
+        """Return True if a pending/in_progress create_issue outbox entry exists for issue_key."""
+        ...
+
     # -------------------------------------------------------------------------
     # Durable Recurrence Clone Guard
     # -------------------------------------------------------------------------

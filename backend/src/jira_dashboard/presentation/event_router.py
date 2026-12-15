@@ -64,7 +64,13 @@ class AsyncioEventRouter:
                 board_id=board_id, since_seq=last_seq, limit=1000
             )
             if not events:
-                self._last_dispatched_seq[board_id] = max(last_seq, seq)
+                logger.debug(
+                    "No events found yet for board %s since seq %d (wake_up seq=%d); "
+                    "keeping _last_dispatched_seq unchanged",
+                    board_id,
+                    last_seq,
+                    seq,
+                )
                 return
 
             subscribers = list(self._subscribers.get(board_id, set()))
@@ -106,6 +112,14 @@ class AsyncioEventRouter:
             board_id,
             new_seq,
         )
-        await self.event_bus.publish_wake_up(board_id=board_id, seq=new_seq)
+        try:
+            await self.event_bus.publish_wake_up(board_id=board_id, seq=new_seq)
+        except Exception as exc:
+            logger.warning(
+                "Failed to publish WAKE_UP for board '%s' (seq: %d); dispatching locally: %s",
+                board_id,
+                new_seq,
+                exc,
+            )
         await self.handle_wake_up(board_id=board_id, seq=new_seq)
         return new_seq

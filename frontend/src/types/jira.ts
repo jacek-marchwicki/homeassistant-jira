@@ -152,6 +152,8 @@ export interface IssueCreatePayload {
   rank?: string;
   target_rank?: string;
   rank_before_key?: string | null;
+  client_mutation_id?: string;
+  temp_key?: string;
 }
 
 export interface GeminiUsageStats {

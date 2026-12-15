@@ -1307,3 +1307,197 @@ def test_mcp_get_known_users_excludes_removed_user_with_only_done_tasks() -> Non
         mock_client.get_assignable_users.assert_awaited_once_with(project_key="HOME")
 
     asyncio.run(_test())
+
+
+def test_mcp_create_task_calls_storage_get_issues_at_most_once_with_assignee() -> None:
+    """home_tasks_create_task with assignee must fetch storage.get_issues() at most once."""
+    import asyncio
+    from unittest.mock import AsyncMock, MagicMock
+
+    from jira_dashboard.domain import (
+        IssueType,
+        JiraIssue,
+        JiraStatus,
+        JiraUser,
+        Priority,
+        StatusCategory,
+    )
+    from jira_dashboard.presentation.mcp import MCPServerHandler
+
+    async def _test() -> None:
+        existing_issue = JiraIssue(
+            id="701",
+            key="HOME-701",
+            summary="Existing top task",
+            priority=Priority.MEDIUM,
+            issue_type=IssueType.TASK,
+            status=JiraStatus(id="10", name="Ready", category=StatusCategory.TODO),
+            assignee=JiraUser(account_id="acc-alice", display_name="Alice"),
+            rank="0|i00010:",
+            updated_at="2026-11-01T00:00:00Z",
+        )
+        created_issue = JiraIssue(
+            id="702",
+            key="HOME-702",
+            summary="Fast Created Task",
+            priority=Priority.MEDIUM,
+            issue_type=IssueType.TASK,
+            status=JiraStatus(id="10", name="Ready", category=StatusCategory.TODO),
+            assignee=JiraUser(account_id="acc-alice", display_name="Alice"),
+            rank="0|i00005:",
+            updated_at="2026-11-02T00:00:00Z",
+        )
+
+        mock_client = AsyncMock()
+        mock_client.get_assignable_users = AsyncMock(
+            return_value=[JiraUser(account_id="acc-alice", display_name="Alice")]
+        )
+        mock_client.create_issue = AsyncMock(return_value=created_issue)
+
+        mock_storage = MagicMock()
+        mock_storage.get_issues = MagicMock(return_value=[existing_issue])
+        mock_storage.get_account_types = MagicMock(return_value={})
+
+        handler = MCPServerHandler(jira_client=mock_client, storage=mock_storage)
+        result = await handler.execute_tool(
+            "home_tasks_create_task",
+            {"summary": "Fast Created Task", "assignee": "Alice"},
+        )
+
+        assert mock_storage.get_issues.call_count == 1
+        assert result["key"] == "HOME-702"
+        assert result["assignee"] == "Alice"
+        assert result["assignee_account_id"] == "acc-alice"
+        create_kwargs = mock_client.create_issue.await_args.kwargs
+        assert create_kwargs["assignee_account_id"] == "acc-alice"
+        assert create_kwargs["rank_before_key"] == "HOME-701"
+        assert create_kwargs["rank"] < existing_issue.rank
+
+    asyncio.run(_test())
+
+
+def test_mcp_create_task_uses_warm_cached_issues_without_calling_storage_get_issues() -> None:
+    """When get_cached_issues is warm, home_tasks_create_task calls storage.get_issues() 0 times."""
+    import asyncio
+    from unittest.mock import AsyncMock, MagicMock
+
+    from jira_dashboard.domain import (
+        IssueType,
+        JiraIssue,
+        JiraStatus,
+        JiraUser,
+        Priority,
+        StatusCategory,
+    )
+    from jira_dashboard.presentation.mcp import MCPServerHandler
+
+    async def _test() -> None:
+        cached_issue = JiraIssue(
+            id="801",
+            key="HOME-801",
+            summary="Cached top task",
+            priority=Priority.MEDIUM,
+            issue_type=IssueType.TASK,
+            status=JiraStatus(id="10", name="Ready", category=StatusCategory.TODO),
+            assignee=JiraUser(account_id="acc-bob", display_name="Bob"),
+            rank="0|i00020:",
+            updated_at="2026-11-01T00:00:00Z",
+        )
+        created_issue = JiraIssue(
+            id="802",
+            key="HOME-802",
+            summary="Zero Firestore Stream Task",
+            priority=Priority.HIGH,
+            issue_type=IssueType.TASK,
+            status=JiraStatus(id="10", name="Ready", category=StatusCategory.TODO),
+            assignee=JiraUser(account_id="acc-bob", display_name="Bob"),
+            rank="0|i00010:",
+            updated_at="2026-11-02T00:00:00Z",
+        )
+
+        mock_client = AsyncMock()
+        mock_client.get_assignable_users = AsyncMock(
+            return_value=[JiraUser(account_id="acc-bob", display_name="Bob")]
+        )
+        mock_client.create_issue = AsyncMock(return_value=created_issue)
+
+        mock_storage = MagicMock()
+        mock_storage.get_issues = MagicMock(return_value=[cached_issue])
+        mock_storage.get_account_types = MagicMock(return_value={})
+
+        cache_state: dict[str, list[JiraIssue] | None] = {"issues": [cached_issue]}
+        handler = MCPServerHandler(
+            jira_client=mock_client,
+            storage=mock_storage,
+            get_cached_issues=lambda: cache_state["issues"],
+        )
+
+        # Warm cache -> 0 storage.get_issues() calls
+        res_warm = await handler.execute_tool(
+            "home_tasks_create_task",
+            {"summary": "Zero Firestore Stream Task", "assignee": "Bob", "priority": "High"},
+        )
+        assert mock_storage.get_issues.call_count == 0
+        assert res_warm["key"] == "HOME-802"
+        assert mock_client.create_issue.await_args.kwargs["rank_before_key"] == "HOME-801"
+        assert mock_client.create_issue.await_args.kwargs["assignee_account_id"] == "acc-bob"
+
+        # Cold cache (None) -> falls back to storage.get_issues() once
+        cache_state["issues"] = None
+        res_cold = await handler.execute_tool(
+            "home_tasks_create_task",
+            {"summary": "Cold Cache Task", "assignee": "Bob"},
+        )
+        assert mock_storage.get_issues.call_count == 1
+        assert res_cold["key"] == "HOME-802"
+
+    asyncio.run(_test())
+
+
+def test_mcp_get_task_resolves_temp_key_alias() -> None:
+    """home_tasks_get_task('TMP-...') resolves via issue_aliases and returns canonical key."""
+    import asyncio
+
+    from jira_dashboard.adapters.jira_client import FakeJiraClient
+    from jira_dashboard.adapters.storage import SQLiteStorage
+    from jira_dashboard.domain.models import (
+        IssueType,
+        JiraIssue,
+        JiraStatus,
+        Priority,
+        StatusCategory,
+    )
+    from jira_dashboard.presentation.mcp import MCPServerHandler
+
+    async def _test() -> None:
+        storage = SQLiteStorage(":memory:")
+        storage.init_db()
+        canonical = JiraIssue(
+            id="123",
+            key="HOME-123",
+            summary="Canonical Aliased Task",
+            description="Resolved from TMP alias",
+            priority=Priority.HIGH,
+            issue_type=IssueType.TASK,
+            status=JiraStatus(id="10", name="Ready", category=StatusCategory.TODO),
+            updated_at="2026-11-01T00:00:00Z",
+        )
+        storage.upsert_issue(canonical)
+        storage.save_issue_alias("TMP-abc123456789", "HOME-123")
+
+        fake_jira = FakeJiraClient(initial_issues=[canonical])
+        handler = MCPServerHandler(
+            jira_client=fake_jira,
+            storage=storage,
+            base_url="https://tasks.example.com",
+        )
+
+        result = await handler.execute_tool(
+            "home_tasks_get_task",
+            {"task_key": "TMP-abc123456789"},
+        )
+        assert result["key"] == "HOME-123"
+        assert result["summary"] == "Canonical Aliased Task"
+        assert result["dashboard_url"] == "https://tasks.example.com/task/HOME-123"
+
+    asyncio.run(_test())

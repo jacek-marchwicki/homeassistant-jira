@@ -655,4 +655,49 @@ describe('CreateIssueModal component', () => {
       vi.useRealTimers();
     }
   });
+
+  it('guards against rapid double-submit on Create button and resets when reopened', async () => {
+    const handleClose = vi.fn();
+    const createSpy = vi.spyOn(useBoardStore.getState(), 'createIssueOptimistic').mockResolvedValue(null);
+
+    await act(async () => {
+      root.render(<CreateIssueModal isOpen={true} onClose={handleClose} />);
+    });
+
+    const summaryInput = container.querySelector('#create-summary') as HTMLInputElement;
+    await act(async () => {
+      setInputValue(summaryInput, 'Do not duplicate');
+    });
+
+    const form = container.querySelector('form') as HTMLFormElement;
+    // Simulate rapid double-tap / double-submit before modal unmounts
+    await act(async () => {
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+
+    expect(createSpy).toHaveBeenCalledTimes(1);
+    expect(handleClose).toHaveBeenCalledTimes(1);
+
+    // Close and reopen modal -> guard must reset for a new task
+    await act(async () => {
+      root.render(<CreateIssueModal isOpen={false} onClose={handleClose} />);
+    });
+    await act(async () => {
+      root.render(<CreateIssueModal isOpen={true} onClose={handleClose} />);
+    });
+
+    const reopenedSummaryInput = container.querySelector('#create-summary') as HTMLInputElement;
+    await act(async () => {
+      setInputValue(reopenedSummaryInput, 'Second distinct task');
+    });
+
+    const reopenedForm = container.querySelector('form') as HTMLFormElement;
+    await act(async () => {
+      reopenedForm.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+
+    expect(createSpy).toHaveBeenCalledTimes(2);
+    createSpy.mockRestore();
+  });
 });

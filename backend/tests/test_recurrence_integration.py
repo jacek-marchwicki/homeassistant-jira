@@ -1076,3 +1076,167 @@ def test_clone_failure_does_not_break_done_transition() -> None:
         assert not any(e["event"] == "issue_created" for e in broadcast_events)
 
     asyncio.run(_test())
+
+
+def test_concurrent_clone_recurring_issue_calls_create_only_one_clone() -> None:
+    """Concurrent clone_recurring_issue_if_needed calls for the same source_key only clone once."""
+
+    async def _test() -> None:
+        storage = SQLiteStorage(":memory:")
+        storage.init_db()
+        prev_issue = _make_repeating_issue(key="HOME-960", recreate_after="1w")
+        done_issue = prev_issue.model_copy(
+            update={"status": JiraStatus(id="4", name="Done", category=StatusCategory.DONE)}
+        )
+        storage.save_issues([done_issue])
+
+        create_calls = 0
+
+        class SlowCloneJira(FakeJiraClient):
+            async def create_issue(self, **kwargs: Any) -> JiraIssue:
+                nonlocal create_calls
+                create_calls += 1
+                await asyncio.sleep(0.05)
+                return await super().create_issue(**kwargs)
+
+        slow_jira = SlowCloneJira(initial_issues=[done_issue])
+
+        results = await asyncio.gather(
+            clone_recurring_issue_if_needed(
+                previous_issue=prev_issue,
+                transitioned_issue=done_issue,
+                jira_client=slow_jira,
+                storage=storage,
+                board_id="HOME",
+                today=date(2026, 4, 10),
+            ),
+            clone_recurring_issue_if_needed(
+                previous_issue=prev_issue,
+                transitioned_issue=done_issue,
+                jira_client=slow_jira,
+                storage=storage,
+                board_id="HOME",
+                today=date(2026, 4, 10),
+            ),
+        )
+
+        created_clones = [r for r in results if r is not None]
+        assert len(created_clones) == 1
+        assert create_calls == 1
+        assert len([i for i in storage.get_issues() if i.key != "HOME-960"]) == 1
+
+    asyncio.run(_test())
+
+
+def test_reopening_and_recompleting_recurring_issue_does_not_clone_again() -> None:
+    """Re-opening and re-completing an already cloned issue must NOT create a second clone."""
+
+    async def _test() -> None:
+        storage = SQLiteStorage(":memory:")
+        storage.init_db()
+        todo_issue = _make_repeating_issue(key="HOME-970", recreate_after="1w")
+        done_issue = todo_issue.model_copy(
+            update={"status": JiraStatus(id="4", name="Done", category=StatusCategory.DONE)}
+        )
+        storage.save_issues([done_issue])
+        fake_jira = FakeJiraClient(initial_issues=[done_issue])
+
+        first_clone = await clone_recurring_issue_if_needed(
+            previous_issue=todo_issue,
+            transitioned_issue=done_issue,
+            jira_client=fake_jira,
+            storage=storage,
+            board_id="HOME",
+            today=date(2026, 4, 10),
+        )
+        assert first_clone is not None
+
+        # Simulate re-opening and completing HOME-970 again (even without links on passed objects)
+        second_clone = await clone_recurring_issue_if_needed(
+            previous_issue=todo_issue,
+            transitioned_issue=done_issue,
+            jira_client=fake_jira,
+            storage=storage,
+            board_id="HOME",
+            today=date(2026, 4, 10),
+        )
+        assert second_clone is None
+
+        # Also verify fresh storage (no recurrence_clones row) still skips if inward link exists
+        fresh_storage = SQLiteStorage(":memory:")
+        fresh_storage.init_db()
+        source_with_inward_link = done_issue.model_copy(
+            update={
+                "issue_links": [
+                    JiraIssueLink(
+                        id="link-existing",
+                        relationship="is cloned by",
+                        direction="inward",
+                        issue=JiraLinkedIssue(
+                            id="971", key=first_clone.key, summary=first_clone.summary
+                        ),
+                    )
+                ]
+            }
+        )
+        fresh_storage.save_issues([source_with_inward_link])
+        third_clone = await clone_recurring_issue_if_needed(
+            previous_issue=todo_issue,
+            transitioned_issue=done_issue,
+            jira_client=fake_jira,
+            storage=fresh_storage,
+            board_id="HOME",
+            today=date(2026, 4, 10),
+        )
+        assert third_clone is None
+
+    asyncio.run(_test())
+
+
+def test_pre_create_failure_releases_recurrence_claim_allowing_retry() -> None:
+    """If jira_client.create_issue fails BEFORE creating an issue, claim is released for retry."""
+
+    async def _test() -> None:
+        storage = SQLiteStorage(":memory:")
+        storage.init_db()
+        prev_issue = _make_repeating_issue(key="HOME-980", recreate_after="1w")
+        done_issue = prev_issue.model_copy(
+            update={"status": JiraStatus(id="4", name="Done", category=StatusCategory.DONE)}
+        )
+        storage.save_issues([done_issue])
+
+        should_fail = True
+
+        class FlakyCreateJira(FakeJiraClient):
+            async def create_issue(self, **kwargs: Any) -> JiraIssue:
+                if should_fail:
+                    raise JiraAPIError("Transient 503 outage", status_code=503)
+                return await super().create_issue(**kwargs)
+
+        flaky_jira = FlakyCreateJira(initial_issues=[done_issue])
+
+        # First attempt fails before Jira issue creation
+        first = await clone_recurring_issue_if_needed(
+            previous_issue=prev_issue,
+            transitioned_issue=done_issue,
+            jira_client=flaky_jira,
+            storage=storage,
+            board_id="HOME",
+            today=date(2026, 4, 10),
+        )
+        assert first is None
+
+        # Retry after outage clears must succeed because claim was released
+        should_fail = False
+        second = await clone_recurring_issue_if_needed(
+            previous_issue=prev_issue,
+            transitioned_issue=done_issue,
+            jira_client=flaky_jira,
+            storage=storage,
+            board_id="HOME",
+            today=date(2026, 4, 10),
+        )
+        assert second is not None
+        assert second.key != "HOME-980"
+
+    asyncio.run(_test())

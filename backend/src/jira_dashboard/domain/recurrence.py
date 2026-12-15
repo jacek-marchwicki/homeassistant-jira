@@ -154,17 +154,34 @@ def calculate_recurrence_dates(
     return RecurrenceDates(start_date=new_start, due_date=new_due)
 
 
+def has_inward_clone_link(issue: JiraIssue | None) -> bool:
+    """Return True iff ``issue`` already has an inward 'is cloned by' link."""
+    if not isinstance(issue, JiraIssue) or not issue.issue_links:
+        return False
+    for link in issue.issue_links:
+        rel = (link.relationship or "").strip().lower()
+        direction = (link.direction or "").strip().lower()
+        if direction == "inward" and ("cloned by" in rel or "clon" in rel):
+            return True
+        if "is cloned by" in rel:
+            return True
+    return False
+
+
 def should_clone_recurring_issue(
     previous_issue: JiraIssue | None,
     transitioned_issue: JiraIssue,
 ) -> bool:
     """Return True iff ``transitioned_issue`` just transitioned into Done and repeats.
 
-    Guards against duplicate cloning when an issue was already in a Done status.
+    Guards against duplicate cloning when an issue was already in a Done status
+    or already carries an inward clone link.
     """
     if not transitioned_issue.is_done():
         return False
     if previous_issue is not None and previous_issue.is_done():
+        return False
+    if has_inward_clone_link(transitioned_issue) or has_inward_clone_link(previous_issue):
         return False
     recreate_after = transitioned_issue.recreate_after
     return bool(recreate_after and recreate_after.strip())

@@ -157,7 +157,15 @@ class JiraDashboardSettings(BaseModel):
         description="Whether to automatically register webhooks with Jira REST API on startup",
     )
     polling_interval_seconds: int = Field(
-        default=60, description="Interval in seconds for fallback polling (0 disables polling)"
+        default=3600,
+        description="Interval in seconds for fallback polling (0 disables polling)",
+    )
+    board_cache_ttl_seconds: int | None = Field(
+        default=None,
+        description=(
+            "Optional override for board cache TTL in seconds "
+            "(defaults to polling_interval_seconds when > 0, else 3600)"
+        ),
     )
     data_dir: Path = Field(
         default_factory=resolve_data_dir,
@@ -296,6 +304,15 @@ class JiraDashboardSettings(BaseModel):
         return str(v).strip()
 
     @property
+    def effective_board_cache_ttl_seconds(self) -> int:
+        """Return effective board cache TTL in seconds."""
+        if self.board_cache_ttl_seconds is not None:
+            return max(0, self.board_cache_ttl_seconds)
+        if self.polling_interval_seconds > 0:
+            return self.polling_interval_seconds
+        return 3600
+
+    @property
     def effective_sqlite_db_path(self) -> Path | str:
         """Resolved path to the SQLite database file."""
         if self.sqlite_db_path is not None:
@@ -365,6 +382,7 @@ class JiraDashboardSettings(BaseModel):
             "jira_board_id": "JIRA_BOARD_ID",
             "webhook_secret": "JIRA_WEBHOOK_SECRET",
             "polling_interval_seconds": "POLLING_INTERVAL_SECONDS",
+            "board_cache_ttl_seconds": "BOARD_CACHE_TTL_SECONDS",
             "sqlite_db_path": "SQLITE_DB_PATH",
             "gemini_api_key": "GEMINI_API_KEY",
             "gemini_model": "GEMINI_MODEL",
@@ -398,6 +416,7 @@ class JiraDashboardSettings(BaseModel):
 
         int_fields = {
             "polling_interval_seconds",
+            "board_cache_ttl_seconds",
             "gemini_daily_limit",
             "gemini_debounce_seconds",
             "gemini_cache_retention_seconds",

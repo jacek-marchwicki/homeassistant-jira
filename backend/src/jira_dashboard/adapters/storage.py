@@ -25,7 +25,7 @@ from jira_dashboard.domain import (
     StatusCategory,
 )
 
-CURRENT_SCHEMA_VERSION = 1
+CURRENT_SCHEMA_VERSION = 3
 
 
 class SQLiteStorage:
@@ -136,9 +136,48 @@ class SQLiteStorage:
                         status TEXT NOT NULL DEFAULT 'pending',
                         retry_count INTEGER NOT NULL DEFAULT 0,
                         error_message TEXT,
+                        claimed_at REAL,
+                        worker_id TEXT,
+                        created_issue_key TEXT,
                         created_at REAL NOT NULL,
                         updated_at REAL NOT NULL
                     );
+                    """
+                )
+                cur_outbox = conn.execute("PRAGMA table_info(sync_outbox);")
+                outbox_cols = {
+                    row["name"] if isinstance(row, sqlite3.Row) else row[1]
+                    for row in cur_outbox.fetchall()
+                }
+                if "claimed_at" not in outbox_cols:
+                    conn.execute("ALTER TABLE sync_outbox ADD COLUMN claimed_at REAL;")
+                if "worker_id" not in outbox_cols:
+                    conn.execute("ALTER TABLE sync_outbox ADD COLUMN worker_id TEXT;")
+                if "created_issue_key" not in outbox_cols:
+                    conn.execute("ALTER TABLE sync_outbox ADD COLUMN created_issue_key TEXT;")
+
+                conn.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS recurrence_clones (
+                        source_key TEXT PRIMARY KEY,
+                        cloned_key TEXT,
+                        created_at REAL NOT NULL
+                    );
+                    """
+                )
+                conn.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS issue_aliases (
+                        alias_key TEXT PRIMARY KEY,
+                        main_issue_key TEXT NOT NULL,
+                        created_at REAL NOT NULL
+                    );
+                    """
+                )
+                conn.execute(
+                    """
+                    CREATE INDEX IF NOT EXISTS idx_issue_aliases_created_at
+                    ON issue_aliases(created_at);
                     """
                 )
                 conn.execute(
@@ -261,6 +300,8 @@ class SQLiteStorage:
                     "cached_board_meta",
                     "cached_issues",
                     "sync_outbox",
+                    "recurrence_clones",
+                    "issue_aliases",
                     "issue_background_links",
                     "background_images",
                     "gemini_daily_usage",
@@ -438,7 +479,8 @@ class SQLiteStorage:
                     row["issue_key"]
                     for row in conn.execute(
                         "SELECT issue_key FROM sync_outbox "
-                        "WHERE status = 'pending' AND action_type = 'create_issue';"
+                        "WHERE status IN ('pending', 'in_progress') "
+                        "AND action_type = 'create_issue';"
                     ).fetchall()
                     if row["issue_key"]
                 }
@@ -536,14 +578,73 @@ class SQLiteStorage:
             return [self._row_to_issue(r) for r in cur.fetchall()]
 
     def get_issue(self, key: str) -> JiraIssue | None:
-        """Fetch single cached issue by key."""
+        """Fetch single cached issue by key, transparently resolving aliases if not found."""
         with self._lock:
             conn = self._get_connection()
             cur = conn.execute("SELECT * FROM cached_issues WHERE key = ?;", (key,))
             row = cur.fetchone()
-            if not row:
-                return None
-            return self._row_to_issue(row)
+            if row is not None:
+                return self._row_to_issue(row)
+            resolved = self.resolve_issue_key(key)
+            if resolved != key:
+                cur = conn.execute("SELECT * FROM cached_issues WHERE key = ?;", (resolved,))
+                row = cur.fetchone()
+                if row is not None:
+                    return self._row_to_issue(row)
+            return None
+
+    def save_issue_alias(self, alias_key: str, main_issue_key: str) -> None:
+        """Persist durable alias mapping from a temporary key to its canonical Jira key."""
+        if not alias_key or not main_issue_key or alias_key == main_issue_key:
+            return
+        now = time.time()
+        with self._lock:
+            conn = self._get_connection()
+            with conn:
+                conn.execute(
+                    """
+                    INSERT INTO issue_aliases (alias_key, main_issue_key, created_at)
+                    VALUES (?, ?, ?)
+                    ON CONFLICT(alias_key) DO UPDATE SET
+                        main_issue_key = excluded.main_issue_key,
+                        created_at = excluded.created_at;
+                    """,
+                    (alias_key, main_issue_key, now),
+                )
+
+    def resolve_issue_key(self, key: str) -> str:
+        """Follow issue_aliases up to 5 hops (preventing cycles) to return the canonical key."""
+        if not key:
+            return key
+        with self._lock:
+            conn = self._get_connection()
+            current = key
+            visited = {current}
+            for _ in range(5):
+                row = conn.execute(
+                    "SELECT main_issue_key FROM issue_aliases WHERE alias_key = ?;",
+                    (current,),
+                ).fetchone()
+                if row is None:
+                    break
+                next_key = str(row["main_issue_key"])
+                if not next_key or next_key in visited:
+                    break
+                visited.add(next_key)
+                current = next_key
+            return current
+
+    def prune_expired_issue_aliases(self, retention_seconds: int = 7 * 86400) -> int:
+        """Delete issue aliases older than retention_seconds and return deleted count."""
+        cutoff = time.time() - retention_seconds
+        with self._lock:
+            conn = self._get_connection()
+            with conn:
+                cur = conn.execute(
+                    "DELETE FROM issue_aliases WHERE created_at < ?;",
+                    (cutoff,),
+                )
+                return int(cur.rowcount or 0)
 
     def delete_issue(self, key: str) -> None:
         """Delete an issue from the cache (e.g. when replacing TEMP key)."""
@@ -552,6 +653,26 @@ class SQLiteStorage:
             with conn:
                 conn.execute("DELETE FROM cached_issues WHERE key = ?;", (key,))
 
+    @staticmethod
+    def _row_to_outbox_item(r: sqlite3.Row) -> dict[str, Any]:
+        keys = r.keys()
+        return {
+            "id": r["id"],
+            "client_mutation_id": r["client_mutation_id"],
+            "action_type": r["action_type"],
+            "issue_key": r["issue_key"],
+            "payload": json.loads(r["payload_json"]),
+            "base_updated_at": r["base_updated_at"],
+            "status": r["status"],
+            "retry_count": r["retry_count"],
+            "error_message": r["error_message"],
+            "claimed_at": r["claimed_at"] if "claimed_at" in keys else None,
+            "worker_id": r["worker_id"] if "worker_id" in keys else None,
+            "created_issue_key": r["created_issue_key"] if "created_issue_key" in keys else None,
+            "created_at": r["created_at"],
+            "updated_at": r["updated_at"],
+        }
+
     def enqueue_outbox(
         self,
         client_mutation_id: str,
@@ -559,19 +680,24 @@ class SQLiteStorage:
         issue_key: str,
         payload: dict[str, Any],
         base_updated_at: str | None = None,
+        initial_status: str = "pending",
+        worker_id: str | None = None,
     ) -> int:
-        """Enqueue an asynchronous mutation into the outbox."""
+        """Enqueue an asynchronous mutation into the outbox idempotently by client_mutation_id."""
         now = time.time()
         payload_json = json.dumps(payload)
+        claimed_at = now if initial_status == "in_progress" else None
+        effective_worker_id = worker_id if initial_status == "in_progress" else None
         with self._lock:
             conn = self._get_connection()
             with conn:
                 cur = conn.execute(
                     """
-                    INSERT INTO sync_outbox (
+                    INSERT OR IGNORE INTO sync_outbox (
                         client_mutation_id, action_type, issue_key, payload_json,
-                        base_updated_at, status, retry_count, created_at, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, 'pending', 0, ?, ?);
+                        base_updated_at, status, retry_count, claimed_at, worker_id,
+                        created_at, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?);
                     """,
                     (
                         client_mutation_id,
@@ -579,11 +705,20 @@ class SQLiteStorage:
                         issue_key,
                         payload_json,
                         base_updated_at,
+                        initial_status,
+                        claimed_at,
+                        effective_worker_id,
                         now,
                         now,
                     ),
                 )
-                return int(cur.lastrowid)
+                if cur.rowcount == 1 and cur.lastrowid is not None:
+                    return int(cur.lastrowid)
+                existing = conn.execute(
+                    "SELECT id FROM sync_outbox WHERE client_mutation_id = ?;",
+                    (client_mutation_id,),
+                ).fetchone()
+                return int(existing["id"])
 
     def get_pending_outbox(self) -> list[dict[str, Any]]:
         """Retrieve all pending outbox entries ordered FIFO by id."""
@@ -592,25 +727,101 @@ class SQLiteStorage:
             cur = conn.execute(
                 "SELECT * FROM sync_outbox WHERE status = 'pending' ORDER BY id ASC;"
             )
-            rows = cur.fetchall()
-            results = []
-            for r in rows:
-                results.append(
-                    {
-                        "id": r["id"],
-                        "client_mutation_id": r["client_mutation_id"],
-                        "action_type": r["action_type"],
-                        "issue_key": r["issue_key"],
-                        "payload": json.loads(r["payload_json"]),
-                        "base_updated_at": r["base_updated_at"],
-                        "status": r["status"],
-                        "retry_count": r["retry_count"],
-                        "error_message": r["error_message"],
-                        "created_at": r["created_at"],
-                        "updated_at": r["updated_at"],
-                    }
-                )
-            return results
+            return [self._row_to_outbox_item(r) for r in cur.fetchall()]
+
+    def claim_next_pending_outbox(
+        self,
+        worker_id: str | None = None,
+        lease_seconds: float = 120.0,
+    ) -> dict[str, Any] | None:
+        """Atomically claim the oldest pending (or safely reclaimable stale) outbox item."""
+        now = time.time()
+        stale_cutoff = now - lease_seconds
+        with self._lock:
+            conn = self._get_connection()
+            with conn:
+                row = conn.execute(
+                    """
+                    SELECT * FROM sync_outbox o
+                    WHERE o.status = 'pending'
+                      AND NOT (
+                        o.action_type != 'create_issue'
+                        AND EXISTS (
+                          SELECT 1 FROM sync_outbox c
+                          WHERE c.action_type = 'create_issue'
+                            AND c.issue_key = o.issue_key
+                            AND c.status IN ('pending', 'in_progress')
+                        )
+                      )
+                    ORDER BY o.id ASC
+                    LIMIT 1;
+                    """
+                ).fetchone()
+                if row is not None:
+                    cur = conn.execute(
+                        """
+                        UPDATE sync_outbox
+                        SET status = 'in_progress',
+                            claimed_at = ?,
+                            worker_id = ?,
+                            updated_at = ?
+                        WHERE id = ? AND status = 'pending';
+                        """,
+                        (now, worker_id, now, row["id"]),
+                    )
+                    if cur.rowcount == 1:
+                        claimed = self._row_to_outbox_item(row)
+                        claimed["status"] = "in_progress"
+                        claimed["claimed_at"] = now
+                        claimed["worker_id"] = worker_id
+                        claimed["updated_at"] = now
+                        return claimed
+
+                # Reclaim stale in_progress item ONLY when safe (never blindly re-run
+                # create_issue before created_issue_key is persisted, and never claim a
+                # follow-up item while its parent create_issue is still active).
+                stale_row = conn.execute(
+                    """
+                    SELECT * FROM sync_outbox o
+                    WHERE o.status = 'in_progress'
+                      AND COALESCE(o.claimed_at, o.updated_at) < ?
+                      AND (o.action_type != 'create_issue' OR o.created_issue_key IS NOT NULL)
+                      AND NOT (
+                        o.action_type != 'create_issue'
+                        AND EXISTS (
+                          SELECT 1 FROM sync_outbox c
+                          WHERE c.action_type = 'create_issue'
+                            AND c.issue_key = o.issue_key
+                            AND c.status IN ('pending', 'in_progress')
+                        )
+                      )
+                    ORDER BY o.id ASC
+                    LIMIT 1;
+                    """,
+                    (stale_cutoff,),
+                ).fetchone()
+                if stale_row is not None:
+                    cur = conn.execute(
+                        """
+                        UPDATE sync_outbox
+                        SET status = 'in_progress',
+                            claimed_at = ?,
+                            worker_id = ?,
+                            updated_at = ?
+                        WHERE id = ?
+                          AND status = 'in_progress'
+                          AND COALESCE(claimed_at, updated_at) < ?;
+                        """,
+                        (now, worker_id, now, stale_row["id"], stale_cutoff),
+                    )
+                    if cur.rowcount == 1:
+                        claimed = self._row_to_outbox_item(stale_row)
+                        claimed["status"] = "in_progress"
+                        claimed["claimed_at"] = now
+                        claimed["worker_id"] = worker_id
+                        claimed["updated_at"] = now
+                        return claimed
+                return None
 
     def get_outbox_item(self, outbox_id: int) -> dict[str, Any] | None:
         """Retrieve a specific outbox item by id."""
@@ -620,19 +831,20 @@ class SQLiteStorage:
             r = cur.fetchone()
             if not r:
                 return None
-            return {
-                "id": r["id"],
-                "client_mutation_id": r["client_mutation_id"],
-                "action_type": r["action_type"],
-                "issue_key": r["issue_key"],
-                "payload": json.loads(r["payload_json"]),
-                "base_updated_at": r["base_updated_at"],
-                "status": r["status"],
-                "retry_count": r["retry_count"],
-                "error_message": r["error_message"],
-                "created_at": r["created_at"],
-                "updated_at": r["updated_at"],
-            }
+            return self._row_to_outbox_item(r)
+
+    def get_outbox_by_mutation_id(self, client_mutation_id: str) -> dict[str, Any] | None:
+        """Retrieve a specific outbox item by client_mutation_id."""
+        with self._lock:
+            conn = self._get_connection()
+            cur = conn.execute(
+                "SELECT * FROM sync_outbox WHERE client_mutation_id = ?;",
+                (client_mutation_id,),
+            )
+            r = cur.fetchone()
+            if not r:
+                return None
+            return self._row_to_outbox_item(r)
 
     def clear_outbox(self) -> None:
         """Clear all entries from sync_outbox (primarily for testing resets)."""
@@ -641,41 +853,118 @@ class SQLiteStorage:
             with conn:
                 conn.execute("DELETE FROM sync_outbox;")
 
+    def remap_outbox_issue_key(self, old_key: str, new_key: str) -> int:
+        """Remap pending non-create outbox items from old_key to new_key."""
+        if not old_key or not new_key or old_key == new_key:
+            return 0
+        now = time.time()
+        with self._lock:
+            conn = self._get_connection()
+            with conn:
+                cur = conn.execute(
+                    """
+                    UPDATE sync_outbox
+                    SET issue_key = ?, base_updated_at = NULL, updated_at = ?
+                    WHERE status = 'pending' AND issue_key = ? AND action_type != 'create_issue';
+                    """,
+                    (new_key, now, old_key),
+                )
+                return int(cur.rowcount or 0)
+
+    def has_active_create_outbox(self, issue_key: str) -> bool:
+        """Return True if a pending/in_progress create_issue outbox entry exists for issue_key."""
+        if not issue_key:
+            return False
+        with self._lock:
+            conn = self._get_connection()
+            row = conn.execute(
+                """
+                SELECT 1 FROM sync_outbox
+                WHERE action_type = 'create_issue'
+                  AND issue_key = ?
+                  AND status IN ('pending', 'in_progress')
+                LIMIT 1;
+                """,
+                (issue_key,),
+            ).fetchone()
+            return row is not None
+
     def update_outbox_status(
         self,
         outbox_id: int,
         status: str,
         error_message: str | None = None,
         increment_retry: bool = False,
+        created_issue_key: str | None = None,
     ) -> None:
-        """Update outbox item status and optional error message."""
+        """Update outbox item status, optional created_issue_key, and optional error message."""
         now = time.time()
         with self._lock:
             conn = self._get_connection()
             with conn:
+                set_clauses = [
+                    "status = ?",
+                    "error_message = ?",
+                    "updated_at = ?",
+                ]
+                params: list[Any] = [status, error_message, now]
                 if increment_retry:
-                    conn.execute(
-                        """
-                        UPDATE sync_outbox SET
-                            status = ?,
-                            error_message = ?,
-                            retry_count = retry_count + 1,
-                            updated_at = ?
-                        WHERE id = ?;
-                        """,
-                        (status, error_message, now, outbox_id),
-                    )
-                else:
-                    conn.execute(
-                        """
-                        UPDATE sync_outbox SET
-                            status = ?,
-                            error_message = ?,
-                            updated_at = ?
-                        WHERE id = ?;
-                        """,
-                        (status, error_message, now, outbox_id),
-                    )
+                    set_clauses.append("retry_count = retry_count + 1")
+                if created_issue_key is not None:
+                    set_clauses.append("created_issue_key = ?")
+                    params.append(created_issue_key)
+                if status == "pending":
+                    set_clauses.append("claimed_at = NULL")
+                    set_clauses.append("worker_id = NULL")
+                params.append(outbox_id)
+                conn.execute(
+                    f"UPDATE sync_outbox SET {', '.join(set_clauses)} WHERE id = ?;",
+                    params,
+                )
+
+    # -------------------------------------------------------------------------
+    # Durable Recurrence Clone Guard
+    # -------------------------------------------------------------------------
+
+    def claim_recurrence_clone(self, source_key: str) -> bool:
+        """Atomically claim recurrence cloning for source_key."""
+        now = time.time()
+        with self._lock:
+            conn = self._get_connection()
+            with conn:
+                cur = conn.execute(
+                    """
+                    INSERT OR IGNORE INTO recurrence_clones (source_key, cloned_key, created_at)
+                    VALUES (?, NULL, ?);
+                    """,
+                    (source_key, now),
+                )
+                return cur.rowcount == 1
+
+    def record_recurrence_clone(self, source_key: str, cloned_key: str) -> None:
+        """Persist the created cloned_key for a claimed recurring source issue."""
+        now = time.time()
+        with self._lock:
+            conn = self._get_connection()
+            with conn:
+                conn.execute(
+                    """
+                    INSERT INTO recurrence_clones (source_key, cloned_key, created_at)
+                    VALUES (?, ?, ?)
+                    ON CONFLICT(source_key) DO UPDATE SET cloned_key = excluded.cloned_key;
+                    """,
+                    (source_key, cloned_key, now),
+                )
+
+    def release_recurrence_clone(self, source_key: str) -> None:
+        """Release an unrecorded recurrence claim (only when Jira create failed beforehand)."""
+        with self._lock:
+            conn = self._get_connection()
+            with conn:
+                conn.execute(
+                    "DELETE FROM recurrence_clones WHERE source_key = ? AND cloned_key IS NULL;",
+                    (source_key,),
+                )
 
     # -------------------------------------------------------------------------
     # Board Event Stream & Sequence Control
@@ -859,7 +1148,22 @@ class SQLiteStorage:
                 (issue_key,),
             )
             row = cur.fetchone()
-            return row["last_content_hash"] if row else None
+            if row is not None:
+                return row["last_content_hash"]
+            resolved = self.resolve_issue_key(issue_key)
+            if resolved != issue_key:
+                cur = conn.execute(
+                    """
+                    SELECT last_content_hash
+                    FROM issue_background_links
+                    WHERE issue_key = ?;
+                    """,
+                    (resolved,),
+                )
+                row = cur.fetchone()
+                if row is not None:
+                    return row["last_content_hash"]
+            return None
 
     def get_daily_generation_count(self, date_str: str) -> int:
         """Get the number of images generated for a given calendar date ('YYYY-MM-DD')."""

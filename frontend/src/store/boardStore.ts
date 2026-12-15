@@ -14,6 +14,8 @@ import {
   AccountType,
   AccountTypes,
   calculateRankBetween,
+  generateTempIssueKey,
+  isTempIssueKey,
   sortIssuesByRank,
 } from '../utils/boardUtils.ts';
 import {
@@ -96,6 +98,13 @@ export function isServerRejectionError(err: unknown): err is ServerRejectionErro
   );
 }
 
+
+function generateMutationId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `mut-${Date.now()}-${Math.random().toString(36).slice(2, 11)}`;
+}
 
 export interface OfflineOutboxItem {
   id: string;
@@ -528,7 +537,7 @@ export interface BoardStoreState {
   resolveRouteTask: () => void;
   moveToBacklog: (issueKey: string) => Promise<void>;
   moveToBoard: (issueKey: string) => Promise<void>;
-  loadBoard: (options?: { silent?: boolean }) => Promise<void>;
+  loadBoard: (options?: { silent?: boolean; refresh?: boolean }) => Promise<void>;
   fetchUsers: () => Promise<void>;
   fetchGeminiStats: () => Promise<void>;
   transitionIssueOptimistic: (
@@ -564,6 +573,60 @@ const initialCache = loadCachedBoard();
 const initialOutbox = loadCachedOutbox();
 const initialRoute = getCurrentRoute();
 
+function reconcileIssueMutationResponse(
+  issues: JiraIssue[],
+  requestedKey: string,
+  returnedIssue: JiraIssue,
+  options?: { sort?: boolean; fallbackRank?: string; mergeExisting?: boolean }
+): JiraIssue[] {
+  const rankOverride =
+    options?.fallbackRank && !returnedIssue.rank ? { rank: options.fallbackRank } : {};
+  const syncedIssue: JiraIssue = {
+    ...returnedIssue,
+    ...rankOverride,
+    _optimisticState: 'synced',
+  };
+
+  if (returnedIssue.key !== requestedKey) {
+    const withoutOld = issues.filter((item) => item.key !== requestedKey);
+    const alreadyHasUpdated = withoutOld.some((item) => item.key === returnedIssue.key);
+    const nextIssues = alreadyHasUpdated
+      ? withoutOld.map((item) =>
+          item.key === returnedIssue.key
+            ? options?.mergeExisting
+              ? { ...item, ...syncedIssue }
+              : syncedIssue
+            : item
+        )
+      : [syncedIssue, ...withoutOld];
+    return sortIssuesByRank(nextIssues);
+  }
+
+  const mapped = issues.map((item) =>
+    item.key === requestedKey
+      ? options?.mergeExisting
+        ? { ...item, ...syncedIssue }
+        : syncedIssue
+      : item
+  );
+  return options?.sort ? sortIssuesByRank(mapped) : mapped;
+}
+
+function scheduleTempIssueFallbackRefresh(
+  stuckKey: string,
+  get: () => BoardStoreState
+): void {
+  setTimeout(() => {
+    const currentState = get();
+    if (
+      currentState.issues.some((i) => i.key === stuckKey) &&
+      currentState.offlineOutbox.length === 0
+    ) {
+      void currentState.loadBoard({ silent: true });
+    }
+  }, 5000);
+}
+
 async function syncTransitionToBackend(
   issueKey: string,
   originalIssue: JiraIssue,
@@ -591,12 +654,26 @@ async function syncTransitionToBackend(
       throw new ServerRejectionError(`Server returned ${res.status}`);
     }
 
-    const updated = await res.json();
-    set((state) => ({
-      issues: state.issues.map((item) =>
-        item.key === issueKey ? { ...updated, _optimisticState: 'synced' } : item
-      ),
-    }));
+    const updated: JiraIssue = await res.json();
+    let shouldReplaceRoute = false;
+    set((state) => {
+      const nextIssues = reconcileIssueMutationResponse(state.issues, issueKey, updated);
+      const editingWasOld = updated.key !== issueKey && state.editingIssue?.key === issueKey;
+      const routeWasOld = updated.key !== issueKey && state.routeTaskKey === issueKey;
+      if (editingWasOld || routeWasOld) {
+        shouldReplaceRoute = true;
+      }
+      return {
+        issues: nextIssues,
+        editingIssue: editingWasOld
+          ? { ...updated, _optimisticState: 'synced' as const }
+          : state.editingIssue,
+        routeTaskKey: routeWasOld ? updated.key : state.routeTaskKey,
+      };
+    });
+    if (shouldReplaceRoute) {
+      replaceRoute({ kind: 'task', key: updated.key });
+    }
     persistCurrentBoardState(get);
   } catch (err) {
     if (isServerRejectionError(err)) {
@@ -967,15 +1044,23 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
       if (res.ok) {
         const fetched: JiraIssue = await res.json();
         set((state) => {
-          const exists = state.issues.some((i) => i.key === fetched.key);
+          const filtered =
+            fetched.key !== key ? state.issues.filter((i) => i.key !== key) : state.issues;
+          const exists = filtered.some((i) => i.key === fetched.key);
+          const nextIssues = exists
+            ? filtered.map((i) => (i.key === fetched.key ? fetched : i))
+            : sortIssuesByRank([fetched, ...filtered]);
           return {
-            issues: exists ? state.issues : sortIssuesByRank([fetched, ...state.issues]),
+            issues: nextIssues,
             editingIssue: fetched,
             routeTaskKey: fetched.key,
             routeTaskStatus: null,
             routeTaskError: null,
           };
         });
+        if (fetched.key !== key) {
+          replaceRoute({ kind: 'task', key: fetched.key });
+        }
       } else if (res.status === 404) {
         set({ routeTaskStatus: 'not_found', routeTaskError: null });
       } else {
@@ -1198,15 +1283,25 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
       if (res.ok) {
         const fetched: JiraIssue = await res.json();
         set((state) => {
-          const exists = state.issues.some((i) => i.key === fetched.key);
+          const filtered =
+            fetched.key !== routeTaskKey
+              ? state.issues.filter((i) => i.key !== routeTaskKey)
+              : state.issues;
+          const exists = filtered.some((i) => i.key === fetched.key);
+          const nextIssues = exists
+            ? filtered.map((i) => (i.key === fetched.key ? fetched : i))
+            : sortIssuesByRank([fetched, ...filtered]);
           return {
-            issues: exists ? state.issues : sortIssuesByRank([fetched, ...state.issues]),
+            issues: nextIssues,
             editingIssue: fetched,
             routeTaskKey: fetched.key,
             routeTaskStatus: null,
             routeTaskError: null,
           };
         });
+        if (fetched.key !== routeTaskKey) {
+          replaceRoute({ kind: 'task', key: fetched.key });
+        }
       } else if (res.status === 404) {
         set({ routeTaskStatus: 'not_found', routeTaskError: null });
       } else {
@@ -1336,8 +1431,9 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
     }
   },
 
-  loadBoard: async (options?: { silent?: boolean }) => {
+  loadBoard: async (options?: { silent?: boolean; refresh?: boolean }) => {
     const silent = Boolean(options?.silent);
+    const forceRefresh = Boolean(options?.refresh);
     const hasExistingData = get().issues.length > 0 || Boolean(get().boardName);
     if (!hasExistingData) {
       set({ isLoading: true });
@@ -1348,7 +1444,8 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
     get().fetchUsers().catch(() => {});
     get().fetchAccountTypes().catch(() => {});
     try {
-      const res = await fetch(getApiUrl('/api/board'), { credentials: 'include' });
+      const boardEndpoint = forceRefresh ? '/api/board?refresh=true' : '/api/board';
+      const res = await fetch(getApiUrl(boardEndpoint), { credentials: 'include' });
       if (res.ok) {
         const data = await res.json();
         const nextState: CachedBoardData = {
@@ -1867,11 +1964,9 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
         throw new ServerRejectionError(`Server returned ${res.status}`);
       }
 
-      const updated = await res.json();
+      const updated: JiraIssue = await res.json();
       set((state) => ({
-        issues: state.issues.map((item) =>
-          item.key === issueKey ? { ...updated, _optimisticState: 'synced' } : item
-        ),
+        issues: reconcileIssueMutationResponse(state.issues, issueKey, updated),
       }));
       persistCurrentBoardState(get);
     } catch (err) {
@@ -1917,7 +2012,7 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
     const { columns, issues } = get();
 
     // 1. Instant Optimistic State Mutation (< 50ms)
-    const tempKey = `TEMP-${Date.now()}`;
+    const tempKey = payload.temp_key || generateTempIssueKey();
     const targetCategory = payload.status_category || 'todo';
     const targetStatusName = payload.status_name || CATEGORY_TITLES[targetCategory] || 'To Do';
 
@@ -1930,9 +2025,7 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
       payload.status_id || targetCol?.status_ids?.[0] || targetCol?.id || `col-${targetCategory}`;
 
     // Calculate highest rank so new task appears at the top of the list
-    const realIssues = issues.filter(
-      (i) => !i.key.startsWith('TEMP-') && !i.key.includes('-TEMP-')
-    );
+    const realIssues = issues.filter((i) => !isTempIssueKey(i.key));
     const topReal = realIssues.length > 0 ? realIssues[0] : null;
     let topIssueKey: string | null = topReal?.key || null;
 
@@ -1941,9 +2034,7 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
     if (rankedIssues.length > 0) {
       const sortedRanks = [...rankedIssues].sort((a, b) => (a.rank! < b.rank! ? -1 : 1));
       topRank = calculateRankBetween(null, sortedRanks[0].rank);
-      const topRankedReal = sortedRanks.find(
-        (i) => !i.key.startsWith('TEMP-') && !i.key.includes('-TEMP-')
-      );
+      const topRankedReal = sortedRanks.find((i) => !isTempIssueKey(i.key));
       if (topRankedReal) {
         topIssueKey = topRankedReal.key;
       }
@@ -1993,7 +2084,9 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
     const inferredProjectKey =
       payload.project_key ||
       (currentBoardId && !/^\d+$/.test(currentBoardId) ? currentBoardId.split('-')[0].toUpperCase() : undefined) ||
-      (realIssues[0]?.key && !realIssues[0].key.includes('-TEMP-') ? realIssues[0].key.split('-')[0].toUpperCase() : undefined);
+      (realIssues[0]?.key && !isTempIssueKey(realIssues[0].key) ? realIssues[0].key.split('-')[0].toUpperCase() : undefined);
+
+    const clientMutationId = payload.client_mutation_id || generateMutationId();
 
     const finalPayload: IssueCreatePayload = {
       ...payload,
@@ -2004,6 +2097,8 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
       rank: topRank,
       target_rank: topRank,
       rank_before_key: payload.rank_before_key || topIssueKey,
+      client_mutation_id: clientMutationId,
+      temp_key: tempKey,
     };
 
     const wasCreating = get().isCreateModalOpen;
@@ -2020,7 +2115,10 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
       const res = await fetch(getApiUrl('/api/issues'), {
         method: 'POST',
         credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'Idempotency-Key': clientMutationId,
+        },
         body: JSON.stringify(finalPayload),
       });
 
@@ -2036,30 +2134,42 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
       const finalCreated: JiraIssue = {
         ...created,
         rank: createdRank,
-        _optimisticState: 'synced',
+        _optimisticState: isTempIssueKey(created.key) ? 'pending' : 'synced',
       };
 
+      let shouldReplaceRoute = false;
       set((state) => {
         const withoutTemp = state.issues.filter((item) => item.key !== tempKey);
         const alreadyHasCreated = withoutTemp.some((item) => item.key === finalCreated.key);
-        if (alreadyHasCreated) {
-          return {
-            issues: sortIssuesByRank(
+        const nextIssues = alreadyHasCreated
+          ? sortIssuesByRank(
               withoutTemp.map((item) =>
                 item.key === finalCreated.key ? finalCreated : item
               )
-            ),
-          };
+            )
+          : sortIssuesByRank(
+              state.issues.map((item) =>
+                item.key === tempKey ? finalCreated : item
+              )
+            );
+        const editingWasTemp = state.editingIssue?.key === tempKey;
+        const routeWasTemp = state.routeTaskKey === tempKey;
+        if (finalCreated.key !== tempKey && (editingWasTemp || routeWasTemp)) {
+          shouldReplaceRoute = true;
         }
         return {
-          issues: sortIssuesByRank(
-            state.issues.map((item) =>
-              item.key === tempKey ? finalCreated : item
-            )
-          ),
+          issues: nextIssues,
+          editingIssue: editingWasTemp ? finalCreated : state.editingIssue,
+          routeTaskKey: routeWasTemp ? finalCreated.key : state.routeTaskKey,
         };
       });
+      if (shouldReplaceRoute) {
+        replaceRoute({ kind: 'task', key: finalCreated.key });
+      }
       persistCurrentBoardState(get);
+      if (isTempIssueKey(finalCreated.key)) {
+        scheduleTempIssueFallbackRefresh(finalCreated.key, get);
+      }
       return finalCreated;
     } catch (err) {
       if (isServerRejectionError(err)) {
@@ -2226,24 +2336,33 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
         throw new ServerRejectionError(`Server returned ${res.status}`);
       }
 
-      const updated = await res.json();
-      set((state) => ({
-        issues: sortIssuesByRank(
-          state.issues.map((item) =>
-            item.key === issueKey
-              ? {
-                  ...item,
-                  ...updated,
-                  rank: updated.rank || newRank,
-                  _optimisticState: 'synced',
-                }
-              : item
-          )
-        ),
-        rollbackQueue: Object.fromEntries(
-          Object.entries(state.rollbackQueue).filter(([k]) => k !== issueKey)
-        ),
-      }));
+      const updated: JiraIssue = await res.json();
+      let shouldReplaceRoute = false;
+      set((state) => {
+        const nextIssues = reconcileIssueMutationResponse(state.issues, issueKey, updated, {
+          sort: true,
+          fallbackRank: newRank,
+          mergeExisting: true,
+        });
+        const editingWasOld = updated.key !== issueKey && state.editingIssue?.key === issueKey;
+        const routeWasOld = updated.key !== issueKey && state.routeTaskKey === issueKey;
+        if (editingWasOld || routeWasOld) {
+          shouldReplaceRoute = true;
+        }
+        return {
+          issues: nextIssues,
+          editingIssue: editingWasOld
+            ? { ...updated, rank: updated.rank || newRank, _optimisticState: 'synced' as const }
+            : state.editingIssue,
+          routeTaskKey: routeWasOld ? updated.key : state.routeTaskKey,
+          rollbackQueue: Object.fromEntries(
+            Object.entries(state.rollbackQueue).filter(([k]) => k !== issueKey)
+          ),
+        };
+      });
+      if (shouldReplaceRoute) {
+        replaceRoute({ kind: 'task', key: updated.key });
+      }
       persistCurrentBoardState(get);
     } catch (err) {
       if (isServerRejectionError(err)) {
@@ -2301,39 +2420,53 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
 
     set({ syncStatus: 'syncing', syncError: null });
 
+    const keyRemap: Record<string, string> = {};
+
     for (const item of currentQueue) {
+      const effectiveKey = item.issueKey ? keyRemap[item.issueKey] || item.issueKey : undefined;
       try {
         let res: Response;
-        if (item.action === 'transition_issue' && item.issueKey) {
-          res = await fetch(getApiUrl(`/api/issues/${item.issueKey}/transition`), {
+        if (item.action === 'transition_issue' && effectiveKey) {
+          res = await fetch(getApiUrl(`/api/issues/${effectiveKey}/transition`), {
             method: 'POST',
             credentials: 'include',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(item.payload),
           });
-        } else if (item.action === 'update_issue' && item.issueKey) {
-          res = await fetch(getApiUrl(`/api/issues/${item.issueKey}`), {
+        } else if (item.action === 'update_issue' && effectiveKey) {
+          res = await fetch(getApiUrl(`/api/issues/${effectiveKey}`), {
             method: 'PATCH',
             credentials: 'include',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(item.payload),
           });
-        } else if (item.action === 'rank_issue' && item.issueKey) {
-          res = await fetch(getApiUrl(`/api/issues/${item.issueKey}/rank`), {
+        } else if (item.action === 'rank_issue' && effectiveKey) {
+          const rankPayload = { ...item.payload };
+          if (typeof rankPayload.rank_before_key === 'string' && keyRemap[rankPayload.rank_before_key]) {
+            rankPayload.rank_before_key = keyRemap[rankPayload.rank_before_key];
+          }
+          if (typeof rankPayload.rank_after_key === 'string' && keyRemap[rankPayload.rank_after_key]) {
+            rankPayload.rank_after_key = keyRemap[rankPayload.rank_after_key];
+          }
+          res = await fetch(getApiUrl(`/api/issues/${effectiveKey}/rank`), {
             method: 'PUT',
             credentials: 'include',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(item.payload),
+            body: JSON.stringify(rankPayload),
           });
         } else if (item.action === 'create_issue') {
+          const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+          if (typeof item.payload?.client_mutation_id === 'string' && item.payload.client_mutation_id) {
+            headers['Idempotency-Key'] = item.payload.client_mutation_id;
+          }
           res = await fetch(getApiUrl('/api/issues'), {
             method: 'POST',
             credentials: 'include',
-            headers: { 'Content-Type': 'application/json' },
+            headers,
             body: JSON.stringify(item.payload),
           });
-        } else if (item.action === 'delete_issue' && item.issueKey) {
-          res = await fetch(getApiUrl(`/api/issues/${item.issueKey}`), {
+        } else if (item.action === 'delete_issue' && effectiveKey) {
+          res = await fetch(getApiUrl(`/api/issues/${effectiveKey}`), {
             method: 'DELETE',
             credentials: 'include',
           });
@@ -2347,46 +2480,77 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
           continue;
         }
 
+        let remappedOldKey: string | null = null;
+        let remappedNewKey: string | null = null;
+
         if (res.ok) {
           if (item.action === 'delete_issue') {
             set((state) => ({
-              issues: state.issues.filter((i) => i.key !== item.issueKey),
-              editingIssue: state.editingIssue?.key === item.issueKey ? null : state.editingIssue,
+              issues: state.issues.filter(
+                (i) => i.key !== effectiveKey && i.key !== item.issueKey
+              ),
+              editingIssue:
+                state.editingIssue?.key === effectiveKey || state.editingIssue?.key === item.issueKey
+                  ? null
+                  : state.editingIssue,
             }));
           } else {
             const remoteIssue: JiraIssue = await res.json();
+            const createdOptimisticState: 'pending' | 'synced' = isTempIssueKey(remoteIssue.key)
+              ? 'pending'
+              : 'synced';
+            let shouldReplaceRoute = false;
+            if (item.action === 'create_issue' && item.issueKey && remoteIssue.key !== item.issueKey) {
+              keyRemap[item.issueKey] = remoteIssue.key;
+              remappedOldKey = item.issueKey;
+              remappedNewKey = remoteIssue.key;
+            }
             set((state) => {
               if (item.action === 'create_issue' && item.issueKey) {
                 const withoutTemp = state.issues.filter((i) => i.key !== item.issueKey);
                 const exists = withoutTemp.some((i) => i.key === remoteIssue.key);
-                if (exists) {
-                  return {
-                    issues: sortIssuesByRank(
+                const nextIssues = exists
+                  ? sortIssuesByRank(
                       withoutTemp.map((i) =>
-                        i.key === remoteIssue.key ? { ...remoteIssue, _optimisticState: 'synced' } : i
+                        i.key === remoteIssue.key
+                          ? { ...remoteIssue, _optimisticState: createdOptimisticState }
+                          : i
                       )
-                    ),
-                  };
+                    )
+                  : sortIssuesByRank(
+                      state.issues.map((i) =>
+                        i.key === item.issueKey
+                          ? { ...remoteIssue, _optimisticState: createdOptimisticState }
+                          : i
+                      )
+                    );
+                const editingWasTemp = state.editingIssue?.key === item.issueKey;
+                const routeWasTemp = state.routeTaskKey === item.issueKey;
+                if (remoteIssue.key !== item.issueKey && (editingWasTemp || routeWasTemp)) {
+                  shouldReplaceRoute = true;
                 }
                 return {
-                  issues: sortIssuesByRank(
-                    state.issues.map((i) =>
-                      i.key === item.issueKey ? { ...remoteIssue, _optimisticState: 'synced' } : i
-                    )
-                  ),
+                  issues: nextIssues,
+                  editingIssue: editingWasTemp
+                    ? { ...remoteIssue, _optimisticState: createdOptimisticState }
+                    : state.editingIssue,
+                  routeTaskKey: routeWasTemp ? remoteIssue.key : state.routeTaskKey,
                 };
               } else {
+                const targetKey = effectiveKey || remoteIssue.key;
                 return {
-                  issues: sortIssuesByRank(
-                    state.issues.map((i) =>
-                      i.key === (item.issueKey || remoteIssue.key)
-                        ? { ...remoteIssue, _optimisticState: 'synced' }
-                        : i
-                    )
-                  ),
+                  issues: reconcileIssueMutationResponse(state.issues, targetKey, remoteIssue, {
+                    sort: true,
+                  }),
                 };
               }
             });
+            if (shouldReplaceRoute) {
+              replaceRoute({ kind: 'task', key: remoteIssue.key });
+            }
+            if (item.action === 'create_issue' && isTempIssueKey(remoteIssue.key)) {
+              scheduleTempIssueFallbackRefresh(remoteIssue.key, get);
+            }
           }
         } else {
           // Server rejected or conflict: adopt remote state if returned
@@ -2406,8 +2570,33 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
           }
         }
 
-        // Successfully drained or skipped conflict: remove from outbox
-        const nextOutbox = get().offlineOutbox.filter((it) => it.id !== item.id);
+        // Successfully drained or skipped conflict: remove from outbox & remap remaining entries
+        const nextOutbox = get()
+          .offlineOutbox.filter((it) => it.id !== item.id)
+          .map((it) => {
+            if (!remappedOldKey || !remappedNewKey) return it;
+            const nextIssueKey = it.issueKey === remappedOldKey ? remappedNewKey : it.issueKey;
+            let nextPayload = it.payload;
+            if (
+              it.payload &&
+              (it.payload.rank_before_key === remappedOldKey ||
+                it.payload.rank_after_key === remappedOldKey)
+            ) {
+              nextPayload = {
+                ...it.payload,
+                ...(it.payload.rank_before_key === remappedOldKey
+                  ? { rank_before_key: remappedNewKey }
+                  : {}),
+                ...(it.payload.rank_after_key === remappedOldKey
+                  ? { rank_after_key: remappedNewKey }
+                  : {}),
+              };
+            }
+            if (nextIssueKey !== it.issueKey || nextPayload !== it.payload) {
+              return { ...it, issueKey: nextIssueKey, payload: nextPayload };
+            }
+            return it;
+          });
         saveCachedOutbox(nextOutbox);
         set({
           offlineOutbox: nextOutbox,
@@ -2504,7 +2693,7 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
       syncStatus: get().wsConnected ? 'synced' : 'offline',
       lastSeenSeq: null,
     });
-    await get().loadBoard();
+    await get().loadBoard({ refresh: true });
   },
 
   setLastSeenSeq: (seq: number) => {
@@ -2534,6 +2723,13 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
         set((state) => ({
           lastSeenSeq: Math.max(state.lastSeenSeq ?? 0, msg.synced_seq as number),
         }));
+      }
+      const currentState = get();
+      if (
+        currentState.issues.some((i) => isTempIssueKey(i.key)) &&
+        currentState.offlineOutbox.length === 0
+      ) {
+        void currentState.loadBoard({ silent: true });
       }
       return;
     }
@@ -2567,16 +2763,16 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
     if (msg.event === 'issue_created' && msg.issue) {
       const incomingIssue = msg.issue as JiraIssue;
       const tempKey = typeof msg.temp_key === 'string' ? msg.temp_key : null;
+      let shouldReplaceRoute = false;
       set((state) => {
         let tempIndex = -1;
         if (tempKey) {
           tempIndex = state.issues.findIndex((i) => i.key === tempKey);
         }
         if (tempIndex === -1) {
+          const incomingSummary = (incomingIssue.summary || '').trim();
           tempIndex = state.issues.findIndex(
-            (i) =>
-              (i.key.startsWith('TEMP-') || i.key.includes('-TEMP-')) &&
-              i.summary === incomingIssue.summary
+            (i) => isTempIssueKey(i.key) && (i.summary || '').trim() === incomingSummary
           );
         }
 
@@ -2584,17 +2780,36 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
         const nextUsers = upsertUserInList(state.availableUsers, incomingIssue.assignee);
 
         let newEditingIssue = state.editingIssue;
+        let nextRouteTaskKey = state.routeTaskKey;
         let nextRouteStatus = state.routeTaskStatus;
+
+        const routeMatchesTemp = Boolean(
+          state.routeTaskKey &&
+            ((tempKey && state.routeTaskKey === tempKey) ||
+              (isTempIssueKey(state.routeTaskKey) &&
+                tempIndex !== -1 &&
+                state.issues[tempIndex].key === state.routeTaskKey))
+        );
+        const editingMatchesTemp = Boolean(
+          state.editingIssue &&
+            ((tempKey && state.editingIssue.key === tempKey) ||
+              (isTempIssueKey(state.editingIssue.key) &&
+                (state.editingIssue.summary || '').trim() === (incomingIssue.summary || '').trim()))
+        );
+
         if (state.routeTaskKey && state.routeTaskKey === incomingIssue.key) {
           newEditingIssue = incomingIssue;
           nextRouteStatus = null;
-        } else if (
-          state.editingIssue &&
-          (state.editingIssue.key === incomingIssue.key ||
-            (tempKey && state.editingIssue.key === tempKey) ||
-            ((state.editingIssue.key.startsWith('TEMP-') || state.editingIssue.key.includes('-TEMP-')) &&
-              state.editingIssue.summary === incomingIssue.summary))
-        ) {
+        } else if (routeMatchesTemp || editingMatchesTemp) {
+          newEditingIssue = { ...incomingIssue, _optimisticState: 'synced' };
+          nextRouteStatus = null;
+          if (routeMatchesTemp || (editingMatchesTemp && state.routeTaskKey !== null)) {
+            nextRouteTaskKey = incomingIssue.key;
+            if (state.routeTaskKey !== incomingIssue.key) {
+              shouldReplaceRoute = true;
+            }
+          }
+        } else if (state.editingIssue && state.editingIssue.key === incomingIssue.key) {
           newEditingIssue = { ...incomingIssue, _optimisticState: 'synced' };
         }
 
@@ -2617,6 +2832,7 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
             issues: sortIssuesByRank(deduped),
             availableUsers: nextUsers,
             editingIssue: newEditingIssue,
+            routeTaskKey: nextRouteTaskKey,
             routeTaskStatus: nextRouteStatus,
           };
         }
@@ -2631,6 +2847,7 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
             ),
             availableUsers: nextUsers,
             editingIssue: newEditingIssue,
+            routeTaskKey: nextRouteTaskKey,
             routeTaskStatus: nextRouteStatus,
           };
         }
@@ -2638,9 +2855,13 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
           issues: sortIssuesByRank([incomingIssue, ...state.issues]),
           availableUsers: nextUsers,
           editingIssue: newEditingIssue,
+          routeTaskKey: nextRouteTaskKey,
           routeTaskStatus: nextRouteStatus,
         };
       });
+      if (shouldReplaceRoute) {
+        replaceRoute({ kind: 'task', key: incomingIssue.key });
+      }
       persistCurrentBoardState(get);
     } else if (
       (msg.event === 'issue_transitioned' ||

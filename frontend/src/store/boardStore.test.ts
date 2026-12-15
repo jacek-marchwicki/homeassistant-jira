@@ -525,7 +525,7 @@ describe('Zustand BoardStore', () => {
 
     const issues = useBoardStore.getState().issues;
     expect(issues.some((i) => i.key === 'HOME-11')).toBe(true);
-    expect(issues.some((i) => i.key.startsWith('TEMP-'))).toBe(false);
+    expect(issues.some((i) => i.key.startsWith('TEMP-') || i.key.startsWith('TMP-'))).toBe(false);
   });
 
   it('handleWsMessage issue_created promptly resolves temporary key and updates editingIssue (HOME-15503)', () => {
@@ -1854,7 +1854,7 @@ describe('URL navigation', () => {
         summary: 'Fresh Backend Issue Summary',
       };
 
-      global.fetch = vi.fn().mockImplementation((url: string) => {
+      const fetchMock = vi.fn().mockImplementation((url: string) => {
         if (url.includes('/api/board')) {
           return Promise.resolve({
             ok: true,
@@ -1875,8 +1875,15 @@ describe('URL navigation', () => {
         }
         return Promise.reject(new Error('Unknown url'));
       });
+      global.fetch = fetchMock;
 
       await useBoardStore.getState().clearLocalDataAndRefetch();
+
+      const boardCalls = fetchMock.mock.calls
+        .map((call) => String(call[0]))
+        .filter((url) => url.includes('/api/board'));
+      expect(boardCalls).toHaveLength(1);
+      expect(boardCalls[0]).toContain('/api/board?refresh=true');
 
       const state = useBoardStore.getState();
       expect(state.offlineOutbox).toEqual([]);
@@ -2477,6 +2484,460 @@ describe('URL navigation', () => {
       expect(state.availableUsers[0].displayName || state.availableUsers[0].display_name).toBe(
         'New Name'
       );
+    });
+  });
+
+  describe('Unified TMP-... keys and URL canonicalization (HOME-15805)', () => {
+    it('createIssueOptimistic generates collision-resistant TMP-... key and sends temp_key matching optimistic key', async () => {
+      let observedOptimisticKey = '';
+      global.fetch = vi.fn().mockImplementation(async (_url: string, init?: RequestInit) => {
+        const body = JSON.parse(init?.body as string);
+        observedOptimisticKey = useBoardStore.getState().issues[0]?.key || '';
+        return {
+          ok: true,
+          json: async () => ({
+            id: body.temp_key,
+            key: body.temp_key,
+            summary: body.summary,
+            priority: 'high',
+            issue_type: 'task',
+            status: { id: 'col-todo', name: 'To Do', category: 'todo' },
+          }),
+        };
+      });
+
+      const created = await useBoardStore.getState().createIssueOptimistic({
+        summary: 'Unified Temp Key Frontend Task',
+        priority: 'high',
+      });
+
+      expect(observedOptimisticKey).toMatch(/^TMP-[a-z0-9]{12,}$/i);
+      const sentBody = JSON.parse((global.fetch as any).mock.calls[0][1].body);
+      expect(sentBody.temp_key).toBe(observedOptimisticKey);
+      expect(created?.key).toBe(observedOptimisticKey);
+    });
+
+    it('opening /task/TMP-... when backend resolves alias to HOME-1234 displays HOME-1234 and replaces URL', async () => {
+      window.history.replaceState(null, '', '/task/TMP-abc123456789');
+      const replaceStateSpy = vi.spyOn(window.history, 'replaceState');
+
+      useBoardStore.setState({
+        issues: [],
+        initialSyncCompleted: true,
+        isLoading: false,
+        isSyncing: false,
+        errorMessage: null,
+        routeTaskKey: 'TMP-abc123456789',
+        editingIssue: null,
+      });
+
+      const canonicalIssue: JiraIssue = {
+        ...mockIssue,
+        id: '1234',
+        key: 'HOME-1234',
+        summary: 'Canonical Task From Alias',
+      };
+
+      global.fetch = vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => canonicalIssue,
+      });
+
+      await useBoardStore.getState().resolveRouteTask();
+
+      const state = useBoardStore.getState();
+      expect(state.editingIssue?.key).toBe('HOME-1234');
+      expect(state.routeTaskKey).toBe('HOME-1234');
+      expect(state.routeTaskStatus).toBeNull();
+      expect(state.issues.some((i) => i.key === 'HOME-1234')).toBe(true);
+      expect(window.location.pathname).toBe('/task/HOME-1234');
+      expect(replaceStateSpy).toHaveBeenCalledWith(null, '', '/task/HOME-1234');
+    });
+
+    it('handleWsMessage issue_created with temp_key while viewing /task/TMP-... updates editingIssue and replaces URL', () => {
+      window.history.replaceState(null, '', '/task/TMP-abc123456789');
+      const replaceStateSpy = vi.spyOn(window.history, 'replaceState');
+
+      const tempIssue: JiraIssue = {
+        ...mockIssue,
+        id: 'TMP-abc123456789',
+        key: 'TMP-abc123456789',
+        summary: 'Viewing Temp Task',
+        _optimisticState: 'pending',
+      };
+
+      useBoardStore.setState({
+        issues: [tempIssue],
+        editingIssue: tempIssue,
+        routeTaskKey: 'TMP-abc123456789',
+      });
+
+      useBoardStore.getState().handleWsMessage({
+        event: 'issue_created',
+        issue_key: 'HOME-1234',
+        temp_key: 'TMP-abc123456789',
+        issue: {
+          ...mockIssue,
+          id: '1234',
+          key: 'HOME-1234',
+          summary: 'Viewing Temp Task',
+        },
+      });
+
+      const state = useBoardStore.getState();
+      expect(state.editingIssue?.key).toBe('HOME-1234');
+      expect(state.routeTaskKey).toBe('HOME-1234');
+      expect(state.issues.some((i) => i.key === 'TMP-abc123456789')).toBe(false);
+      expect(state.issues.some((i) => i.key === 'HOME-1234')).toBe(true);
+      expect(window.location.pathname).toBe('/task/HOME-1234');
+      expect(replaceStateSpy).toHaveBeenCalledWith(null, '', '/task/HOME-1234');
+    });
+  });
+
+  describe('Temp-key polish & self-healing (HOME-15806)', () => {
+    it('createIssueOptimistic keeps _optimisticState pending when backend returns offline-fallback TMP key and schedules bounded reconciliation', async () => {
+      vi.useFakeTimers();
+      try {
+        const loadBoardSpy = vi.fn().mockResolvedValue(undefined);
+        useBoardStore.setState({
+          issues: [],
+          offlineOutbox: [],
+          loadBoard: loadBoardSpy,
+        });
+
+        global.fetch = vi.fn().mockImplementation(async (_url: string, init?: RequestInit) => {
+          const body = JSON.parse(init?.body as string);
+          return {
+            ok: true,
+            json: async () => ({
+              id: body.temp_key,
+              key: body.temp_key,
+              summary: body.summary,
+              priority: 'high',
+              issue_type: 'task',
+              status: { id: 'col-todo', name: 'To Do', category: 'todo' },
+            }),
+          };
+        });
+
+        const created = await useBoardStore.getState().createIssueOptimistic({
+          summary: 'Backend Offline Fallback Task',
+          priority: 'high',
+        });
+
+        expect(created?.key).toMatch(/^TMP-/);
+        expect(created?._optimisticState).toBe('pending');
+        expect(useBoardStore.getState().issues[0]._optimisticState).toBe('pending');
+
+        // Still stuck after 5s with empty offlineOutbox -> triggers silent loadBoard once
+        vi.advanceTimersByTime(5000);
+        expect(loadBoardSpy).toHaveBeenCalledTimes(1);
+        expect(loadBoardSpy).toHaveBeenCalledWith({ silent: true });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('createIssueOptimistic marks synced and skips fallback reconciliation when backend returns canonical key directly', async () => {
+      vi.useFakeTimers();
+      try {
+        const loadBoardSpy = vi.fn().mockResolvedValue(undefined);
+        useBoardStore.setState({
+          issues: [],
+          offlineOutbox: [],
+          loadBoard: loadBoardSpy,
+        });
+
+        global.fetch = vi.fn().mockResolvedValue({
+          ok: true,
+          json: async () => ({
+            id: '888',
+            key: 'HOME-888',
+            summary: 'Online Fast Path Task',
+            priority: 'high',
+            issue_type: 'task',
+            status: { id: 'col-todo', name: 'To Do', category: 'todo' },
+          }),
+        });
+
+        const created = await useBoardStore.getState().createIssueOptimistic({
+          summary: 'Online Fast Path Task',
+          priority: 'high',
+        });
+
+        expect(created?.key).toBe('HOME-888');
+        expect(created?._optimisticState).toBe('synced');
+        expect(useBoardStore.getState().issues[0].key).toBe('HOME-888');
+        expect(useBoardStore.getState().issues[0]._optimisticState).toBe('synced');
+
+        vi.advanceTimersByTime(6000);
+        expect(loadBoardSpy).not.toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('handleWsMessage issue_created matches temp key fallback with trimmed summaries', () => {
+      const tempIssue: JiraIssue = {
+        ...mockIssue,
+        id: 'TMP-trim12345678',
+        key: 'TMP-trim12345678',
+        summary: '  Trimmed Summary Task  ',
+        _optimisticState: 'pending',
+      };
+
+      useBoardStore.setState({
+        issues: [tempIssue],
+        editingIssue: tempIssue,
+        routeTaskKey: 'TMP-trim12345678',
+      });
+
+      useBoardStore.getState().handleWsMessage({
+        event: 'issue_created',
+        issue_key: 'HOME-777',
+        issue: {
+          ...mockIssue,
+          id: '777',
+          key: 'HOME-777',
+          summary: 'Trimmed Summary Task',
+        },
+      });
+
+      const state = useBoardStore.getState();
+      expect(state.issues.some((i) => i.key === 'TMP-trim12345678')).toBe(false);
+      expect(state.issues.some((i) => i.key === 'HOME-777')).toBe(true);
+      expect(state.editingIssue?.key).toBe('HOME-777');
+    });
+
+    it('handleWsMessage catchup_complete triggers silent loadBoard if temp keys remain and outbox is empty', () => {
+      const loadBoardSpy = vi.fn().mockResolvedValue(undefined);
+      const tempIssue: JiraIssue = {
+        ...mockIssue,
+        id: 'TMP-stuck1234567',
+        key: 'TMP-stuck1234567',
+        summary: 'Stuck Temp Task',
+        _optimisticState: 'pending',
+      };
+
+      useBoardStore.setState({
+        issues: [tempIssue],
+        offlineOutbox: [],
+        loadBoard: loadBoardSpy,
+      });
+
+      useBoardStore.getState().handleWsMessage({
+        event: 'catchup_complete',
+        synced_seq: 42,
+      });
+
+      expect(loadBoardSpy).toHaveBeenCalledTimes(1);
+      expect(loadBoardSpy).toHaveBeenCalledWith({ silent: true });
+    });
+
+    it('transitionIssueOptimistic and rankIssueOptimistic deduplicate when backend returns canonical key for a TMP key', async () => {
+      window.history.replaceState(null, '', '/task/TMP-alias1234567');
+      const replaceStateSpy = vi.spyOn(window.history, 'replaceState');
+
+      const tempIssue: JiraIssue = {
+        ...mockIssue,
+        id: 'TMP-alias1234567',
+        key: 'TMP-alias1234567',
+        summary: 'Aliased Task',
+        rank: '0|i00005:',
+      };
+      const existingCanonical: JiraIssue = {
+        ...mockIssue,
+        id: '901',
+        key: 'HOME-901',
+        summary: 'Aliased Task',
+        rank: '0|i00005:',
+      };
+
+      // Simulate race where both TMP-... and canonical HOME-901 exist when transition resolves
+      useBoardStore.setState({
+        issues: [tempIssue, existingCanonical],
+        editingIssue: tempIssue,
+        routeTaskKey: 'TMP-alias1234567',
+      });
+
+      global.fetch = vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          ...existingCanonical,
+          status: { id: '31', name: 'Done', category: 'done' },
+        }),
+      });
+
+      await useBoardStore.getState().transitionIssueOptimistic('TMP-alias1234567', 'done', 'Done');
+
+      let state = useBoardStore.getState();
+      expect(state.issues.filter((i) => i.key === 'HOME-901')).toHaveLength(1);
+      expect(state.issues.some((i) => i.key === 'TMP-alias1234567')).toBe(false);
+      expect(state.editingIssue?.key).toBe('HOME-901');
+      expect(state.routeTaskKey).toBe('HOME-901');
+      expect(replaceStateSpy).toHaveBeenCalledWith(null, '', '/task/HOME-901');
+
+      // Same deduplication check for rankIssueOptimistic
+      const tempIssue2: JiraIssue = {
+        ...mockIssue,
+        id: 'TMP-rank12345678',
+        key: 'TMP-rank12345678',
+        summary: 'Aliased Rank Task',
+        rank: '0|i00010:',
+      };
+      const canonical2: JiraIssue = {
+        ...mockIssue,
+        id: '902',
+        key: 'HOME-902',
+        summary: 'Aliased Rank Task',
+        rank: '0|i00010:',
+      };
+      useBoardStore.setState({
+        issues: [tempIssue2, canonical2],
+        editingIssue: tempIssue2,
+        routeTaskKey: 'TMP-rank12345678',
+      });
+
+      global.fetch = vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          ...canonical2,
+          rank: '0|i00001:',
+        }),
+      });
+
+      await useBoardStore
+        .getState()
+        .rankIssueOptimistic('TMP-rank12345678', undefined, undefined, '0|i00001:');
+
+      state = useBoardStore.getState();
+      expect(state.issues.filter((i) => i.key === 'HOME-902')).toHaveLength(1);
+      expect(state.issues.some((i) => i.key === 'TMP-rank12345678')).toBe(false);
+      expect(state.issues[0].rank).toBe('0|i00001:');
+      expect(state.editingIssue?.key).toBe('HOME-902');
+      expect(state.routeTaskKey).toBe('HOME-902');
+    });
+
+    it('flushOfflineQueue keeps _optimisticState pending and schedules fallback refresh when server returns TMP fallback', async () => {
+      vi.useFakeTimers();
+      try {
+        const loadBoardSpy = vi.fn().mockResolvedValue(undefined);
+        const tempIssue: JiraIssue = {
+          ...mockIssue,
+          id: 'TMP-flush1234567',
+          key: 'TMP-flush1234567',
+          summary: 'Offline Queued Task',
+          _optimisticState: 'pending',
+        };
+
+        useBoardStore.setState({
+          issues: [tempIssue],
+          offlineOutbox: [
+            {
+              id: 'outbox-1',
+              action: 'create_issue',
+              issueKey: 'TMP-flush1234567',
+              payload: {
+                summary: 'Offline Queued Task',
+                temp_key: 'TMP-flush1234567',
+                client_mutation_id: 'mut-flush-1',
+              },
+              createdAt: Date.now(),
+            },
+          ],
+          pendingSyncCount: 1,
+          syncStatus: 'offline',
+          loadBoard: loadBoardSpy,
+        });
+
+        global.fetch = vi.fn().mockResolvedValue({
+          ok: true,
+          json: async () => ({
+            ...tempIssue,
+          }),
+        });
+
+        await useBoardStore.getState().flushOfflineQueue();
+
+        const state = useBoardStore.getState();
+        expect(state.offlineOutbox).toHaveLength(0);
+        expect(state.issues[0].key).toBe('TMP-flush1234567');
+        expect(state.issues[0]._optimisticState).toBe('pending');
+
+        vi.advanceTimersByTime(5000);
+        expect(loadBoardSpy).toHaveBeenCalledTimes(1);
+        expect(loadBoardSpy).toHaveBeenCalledWith({ silent: true });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('flushOfflineQueue remaps rank_before_key and rank_after_key in persisted remaining outbox items on partial drain', async () => {
+      const tempIssue: JiraIssue = {
+        ...mockIssue,
+        id: 'TMP-anchor123456',
+        key: 'TMP-anchor123456',
+        summary: 'Anchor Task',
+      };
+      const otherIssue: JiraIssue = {
+        ...mockIssue,
+        id: '910',
+        key: 'HOME-910',
+        summary: 'Ranked Task',
+      };
+
+      useBoardStore.setState({
+        issues: [tempIssue, otherIssue],
+        offlineOutbox: [
+          {
+            id: 'outbox-create',
+            action: 'create_issue',
+            issueKey: 'TMP-anchor123456',
+            payload: {
+              summary: 'Anchor Task',
+              temp_key: 'TMP-anchor123456',
+              client_mutation_id: 'mut-anchor',
+            },
+            createdAt: Date.now(),
+          },
+          {
+            id: 'outbox-rank',
+            action: 'rank_issue',
+            issueKey: 'HOME-910',
+            payload: {
+              rank_before_key: 'TMP-anchor123456',
+              rank_after_key: 'TMP-anchor123456',
+              target_rank: '0|i00002:',
+            },
+            createdAt: Date.now() + 1,
+          },
+        ],
+        pendingSyncCount: 2,
+        syncStatus: 'offline',
+      });
+
+      let callCount = 0;
+      global.fetch = vi.fn().mockImplementation(async () => {
+        callCount += 1;
+        if (callCount === 1) {
+          return {
+            ok: true,
+            json: async () => ({
+              ...tempIssue,
+              id: '911',
+              key: 'HOME-911',
+            }),
+          };
+        }
+        throw new TypeError('Failed to fetch');
+      });
+
+      await useBoardStore.getState().flushOfflineQueue();
+
+      const remaining = useBoardStore.getState().offlineOutbox;
+      expect(remaining).toHaveLength(1);
+      expect(remaining[0].payload.rank_before_key).toBe('HOME-911');
+      expect(remaining[0].payload.rank_after_key).toBe('HOME-911');
     });
   });
 });

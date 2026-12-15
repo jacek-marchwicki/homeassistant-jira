@@ -1843,3 +1843,755 @@ def test_get_assignable_users_updates_renamed_user_and_evicts_old_name_cache() -
         await client.close()
 
     asyncio.run(_test())
+
+
+def test_create_issue_returns_best_effort_issue_when_post_create_get_fails() -> None:
+    """If POST /rest/api/3/issue returns 201 and subsequent GET fails, do NOT raise."""
+
+    async def _test() -> None:
+        post_calls = 0
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            nonlocal post_calls
+            if request.method == "POST" and request.url.path == "/rest/api/3/issue":
+                post_calls += 1
+                return httpx.Response(201, json={"id": "555", "key": "HOME-555"})
+            if request.method == "GET" and request.url.path == "/rest/api/3/issue/HOME-555":
+                return httpx.Response(503, text="Transient Jira outage")
+            return httpx.Response(404)
+
+        client = create_mock_client(handler)
+        created = await client.create_issue(
+            summary="Created then GET failed",
+            description="Details",
+            issue_type=IssueType.TASK,
+            priority=Priority.HIGH,
+            status_category=StatusCategory.TODO,
+            status_name="Ready",
+            assignee_name="Alice",
+            assignee_account_id="acc-alice",
+            due_date="2026-05-01",
+            start_date="2026-04-20",
+            recreate_after="1w",
+            board_id="HOME",
+            project_key="HOME",
+            rank="0|i00001:",
+        )
+
+        assert post_calls == 1
+        assert created.key == "HOME-555"
+        assert created.id == "555"
+        assert created.summary == "Created then GET failed"
+        assert created.description == "Details"
+        assert created.priority == Priority.HIGH
+        assert created.status.name == "Ready"
+        assert created.rank == "0|i00001:"
+        assert created.recreate_after == "1w"
+        await client.close()
+
+    asyncio.run(_test())
+
+
+def test_create_issue_skips_transition_when_status_matches_and_avoids_redundant_gets() -> None:
+    """When Jira creates an issue already in the requested status, skip transition_issue
+    and do NOT issue redundant GET /issue calls."""
+
+    async def _test() -> None:
+        calls: list[tuple[str, str]] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            calls.append((request.method, request.url.path))
+            if request.method == "POST" and request.url.path == "/rest/api/3/issue":
+                return httpx.Response(201, json={"id": "700", "key": "HOME-700"})
+            if request.method == "GET" and request.url.path == "/rest/api/3/issue/HOME-700":
+                return httpx.Response(
+                    200,
+                    json={
+                        "id": "700",
+                        "key": "HOME-700",
+                        "fields": {
+                            "summary": "Default Ready Task",
+                            "priority": {"name": "Medium"},
+                            "issuetype": {"name": "Task"},
+                            "status": {
+                                "id": "10003",
+                                "name": "Ready",
+                                "statusCategory": {"id": 2, "key": "new", "name": "To Do"},
+                            },
+                        },
+                    },
+                )
+            return httpx.Response(404)
+
+        client = create_mock_client(handler)
+        created = await client.create_issue(
+            summary="Default Ready Task",
+            status_category=StatusCategory.TODO,
+            status_name="Ready",
+            board_id="HOME",
+            project_key="HOME",
+        )
+        assert created.key == "HOME-700"
+        assert created.status.name == "Ready"
+        # Exactly 1 POST /issue and 1 GET /issue; ZERO /transitions calls!
+        assert calls == [
+            ("POST", "/rest/api/3/issue"),
+            ("GET", "/rest/api/3/issue/HOME-700"),
+        ]
+        await client.close()
+
+    asyncio.run(_test())
+
+
+def test_create_issue_transitions_only_when_status_differs_without_extra_trailing_get() -> None:
+    """When created status differs from requested status_name, transition_issue runs once
+    and reuses its result without a redundant trailing GET."""
+
+    async def _test() -> None:
+        calls: list[tuple[str, str]] = []
+        transitioned = False
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            nonlocal transitioned
+            calls.append((request.method, request.url.path))
+            if request.method == "POST" and request.url.path == "/rest/api/3/issue":
+                return httpx.Response(201, json={"id": "701", "key": "HOME-701"})
+            if request.method == "GET" and request.url.path == "/rest/api/3/issue/HOME-701":
+                status_obj = (
+                    {
+                        "id": "31",
+                        "name": "In Progress",
+                        "statusCategory": {"id": 4, "key": "indeterminate", "name": "In Progress"},
+                    }
+                    if transitioned
+                    else {
+                        "id": "10003",
+                        "name": "Ready",
+                        "statusCategory": {"id": 2, "key": "new", "name": "To Do"},
+                    }
+                )
+                return httpx.Response(
+                    200,
+                    json={
+                        "id": "701",
+                        "key": "HOME-701",
+                        "fields": {
+                            "summary": "In Progress Task",
+                            "priority": {"name": "Medium"},
+                            "issuetype": {"name": "Task"},
+                            "status": status_obj,
+                        },
+                    },
+                )
+            if (
+                request.method == "GET"
+                and request.url.path == "/rest/api/3/issue/HOME-701/transitions"
+            ):
+                return httpx.Response(
+                    200,
+                    json={
+                        "transitions": [
+                            {
+                                "id": "21",
+                                "name": "Start Progress",
+                                "to": {
+                                    "id": "31",
+                                    "name": "In Progress",
+                                    "statusCategory": {
+                                        "id": 4,
+                                        "key": "indeterminate",
+                                        "name": "In Progress",
+                                    },
+                                },
+                            }
+                        ]
+                    },
+                )
+            if (
+                request.method == "POST"
+                and request.url.path == "/rest/api/3/issue/HOME-701/transitions"
+            ):
+                transitioned = True
+                return httpx.Response(204)
+            return httpx.Response(404)
+
+        client = create_mock_client(handler)
+        created = await client.create_issue(
+            summary="In Progress Task",
+            status_category=StatusCategory.IN_PROGRESS,
+            status_name="In Progress",
+            board_id="HOME",
+            project_key="HOME",
+        )
+        assert created.key == "HOME-701"
+        assert created.status.name == "In Progress"
+        assert created.status.category == StatusCategory.IN_PROGRESS
+        # POST /issue, initial GET /issue, GET /transitions, POST /transitions,
+        # GET /issue inside transition_issue — NO extra trailing GET!
+        get_issue_calls = [c for c in calls if c == ("GET", "/rest/api/3/issue/HOME-701")]
+        assert len(get_issue_calls) == 2
+        assert ("POST", "/rest/api/3/issue/HOME-701/transitions") in calls
+        await client.close()
+
+    asyncio.run(_test())
+
+
+def test_create_issue_with_rank_reuses_ranked_issue_without_extra_trailing_get() -> None:
+    """When rank_before_key is requested on default status, create_issue skips transition
+    and reuses rank_issue's return value without an extra trailing GET /issue."""
+
+    async def _test() -> None:
+        calls: list[tuple[str, str]] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            calls.append((request.method, request.url.path))
+            if request.method == "POST" and request.url.path == "/rest/api/3/issue":
+                return httpx.Response(201, json={"id": "702", "key": "HOME-702"})
+            if request.method == "PUT" and request.url.path == "/rest/agile/1.0/issue/rank":
+                return httpx.Response(204)
+            if request.method == "GET" and request.url.path == "/rest/api/3/issue/HOME-702":
+                return httpx.Response(
+                    200,
+                    json={
+                        "id": "702",
+                        "key": "HOME-702",
+                        "fields": {
+                            "summary": "Ranked Task",
+                            "priority": {"name": "Medium"},
+                            "issuetype": {"name": "Task"},
+                            "status": {
+                                "id": "10003",
+                                "name": "Ready",
+                                "statusCategory": {"id": 2, "key": "new", "name": "To Do"},
+                            },
+                            "customfield_10019": "0|i00000:",
+                        },
+                    },
+                )
+            return httpx.Response(404)
+
+        client = create_mock_client(handler)
+        created = await client.create_issue(
+            summary="Ranked Task",
+            status_category=StatusCategory.TODO,
+            status_name="Ready",
+            board_id="HOME",
+            project_key="HOME",
+            rank="0|i00000:",
+            rank_before_key="HOME-100",
+        )
+        assert created.key == "HOME-702"
+        assert created.rank == "0|i00000:"
+        # POST /issue, initial GET /issue, PUT /rank, GET /issue inside rank_issue (2 GETs total)
+        assert calls == [
+            ("POST", "/rest/api/3/issue"),
+            ("GET", "/rest/api/3/issue/HOME-702"),
+            ("PUT", "/rest/agile/1.0/issue/rank"),
+            ("GET", "/rest/api/3/issue/HOME-702"),
+        ]
+        await client.close()
+
+    asyncio.run(_test())
+
+
+def test_create_issue_ready_stays_ready_and_does_not_transition_to_backlog() -> None:
+    """Issue created as Ready with status_name='Ready' and category=TODO must stay Ready
+    even when available transitions are [Backlog, In Progress, Done]."""
+
+    async def _test() -> None:
+        calls: list[tuple[str, str]] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            calls.append((request.method, request.url.path))
+            if request.method == "POST" and request.url.path == "/rest/api/3/issue":
+                return httpx.Response(201, json={"id": "710", "key": "HOME-710"})
+            if request.method == "GET" and request.url.path == "/rest/api/3/issue/HOME-710":
+                return httpx.Response(
+                    200,
+                    json={
+                        "id": "710",
+                        "key": "HOME-710",
+                        "fields": {
+                            "summary": "Ready Task",
+                            "priority": {"name": "Medium"},
+                            "issuetype": {"name": "Task"},
+                            "status": {
+                                "id": "10003",
+                                "name": "Ready",
+                                "statusCategory": {"id": 2, "key": "new", "name": "To Do"},
+                            },
+                        },
+                    },
+                )
+            if request.method == "GET" and request.url.path.endswith("/transitions"):
+                return httpx.Response(
+                    200,
+                    json={
+                        "transitions": [
+                            {
+                                "id": "11",
+                                "name": "Backlog",
+                                "to": {
+                                    "id": "10002",
+                                    "name": "Backlog",
+                                    "statusCategory": {"key": "new"},
+                                },
+                            },
+                            {
+                                "id": "21",
+                                "name": "In Progress",
+                                "to": {
+                                    "id": "31",
+                                    "name": "In Progress",
+                                    "statusCategory": {"key": "indeterminate"},
+                                },
+                            },
+                            {
+                                "id": "31",
+                                "name": "Done",
+                                "to": {
+                                    "id": "41",
+                                    "name": "Done",
+                                    "statusCategory": {"key": "done"},
+                                },
+                            },
+                        ]
+                    },
+                )
+            return httpx.Response(404)
+
+        client = create_mock_client(handler)
+        created = await client.create_issue(
+            summary="Ready Task",
+            status_category=StatusCategory.TODO,
+            status_name="Ready",
+            board_id="HOME",
+            project_key="HOME",
+        )
+        assert created.status.name == "Ready"
+        assert ("POST", "/rest/api/3/issue/HOME-710/transitions") not in calls
+        await client.close()
+
+    asyncio.run(_test())
+
+
+def test_create_issue_backlog_default_transitions_to_requested_ready() -> None:
+    """Issue created in Backlog when user requested status_name='Ready' transitions to Ready."""
+
+    async def _test() -> None:
+        executed_trans_id: str | None = None
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            nonlocal executed_trans_id
+            if request.method == "POST" and request.url.path == "/rest/api/3/issue":
+                return httpx.Response(201, json={"id": "711", "key": "HOME-711"})
+            if request.method == "GET" and request.url.path == "/rest/api/3/issue/HOME-711":
+                st = (
+                    {
+                        "id": "10003",
+                        "name": "Ready",
+                        "statusCategory": {"id": 2, "key": "new", "name": "To Do"},
+                    }
+                    if executed_trans_id == "21"
+                    else {
+                        "id": "10002",
+                        "name": "Backlog",
+                        "statusCategory": {"id": 2, "key": "new", "name": "To Do"},
+                    }
+                )
+                return httpx.Response(
+                    200,
+                    json={
+                        "id": "711",
+                        "key": "HOME-711",
+                        "fields": {
+                            "summary": "Move From Backlog To Ready",
+                            "priority": {"name": "Medium"},
+                            "issuetype": {"name": "Task"},
+                            "status": st,
+                        },
+                    },
+                )
+            if request.method == "GET" and request.url.path.endswith("/transitions"):
+                return httpx.Response(
+                    200,
+                    json={
+                        "transitions": [
+                            {
+                                "id": "21",
+                                "name": "Ready",
+                                "to": {
+                                    "id": "10003",
+                                    "name": "Ready",
+                                    "statusCategory": {"key": "new"},
+                                },
+                            },
+                            {
+                                "id": "31",
+                                "name": "In Progress",
+                                "to": {
+                                    "id": "31",
+                                    "name": "In Progress",
+                                    "statusCategory": {"key": "indeterminate"},
+                                },
+                            },
+                            {
+                                "id": "41",
+                                "name": "Done",
+                                "to": {
+                                    "id": "41",
+                                    "name": "Done",
+                                    "statusCategory": {"key": "done"},
+                                },
+                            },
+                        ]
+                    },
+                )
+            if request.method == "POST" and request.url.path.endswith("/transitions"):
+                import json
+
+                executed_trans_id = json.loads(request.content)["transition"]["id"]
+                return httpx.Response(204)
+            return httpx.Response(404)
+
+        client = create_mock_client(handler)
+        created = await client.create_issue(
+            summary="Move From Backlog To Ready",
+            status_category=StatusCategory.TODO,
+            status_name="Ready",
+            board_id="HOME",
+            project_key="HOME",
+        )
+        assert executed_trans_id == "21"
+        assert created.status.name == "Ready"
+        await client.close()
+
+    asyncio.run(_test())
+
+
+def test_create_issue_ready_default_transitions_to_requested_backlog() -> None:
+    """Issue created in Ready when user requested status_name='Backlog' transitions to Backlog."""
+
+    async def _test() -> None:
+        executed_trans_id: str | None = None
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            nonlocal executed_trans_id
+            if request.method == "POST" and request.url.path == "/rest/api/3/issue":
+                return httpx.Response(201, json={"id": "712", "key": "HOME-712"})
+            if request.method == "GET" and request.url.path == "/rest/api/3/issue/HOME-712":
+                st = (
+                    {
+                        "id": "10002",
+                        "name": "Backlog",
+                        "statusCategory": {"id": 2, "key": "new", "name": "To Do"},
+                    }
+                    if executed_trans_id == "11"
+                    else {
+                        "id": "10003",
+                        "name": "Ready",
+                        "statusCategory": {"id": 2, "key": "new", "name": "To Do"},
+                    }
+                )
+                return httpx.Response(
+                    200,
+                    json={
+                        "id": "712",
+                        "key": "HOME-712",
+                        "fields": {
+                            "summary": "Move From Ready To Backlog",
+                            "priority": {"name": "Medium"},
+                            "issuetype": {"name": "Task"},
+                            "status": st,
+                        },
+                    },
+                )
+            if request.method == "GET" and request.url.path.endswith("/transitions"):
+                return httpx.Response(
+                    200,
+                    json={
+                        "transitions": [
+                            {
+                                "id": "11",
+                                "name": "Backlog",
+                                "to": {
+                                    "id": "10002",
+                                    "name": "Backlog",
+                                    "statusCategory": {"key": "new"},
+                                },
+                            },
+                            {
+                                "id": "31",
+                                "name": "In Progress",
+                                "to": {
+                                    "id": "31",
+                                    "name": "In Progress",
+                                    "statusCategory": {"key": "indeterminate"},
+                                },
+                            },
+                            {
+                                "id": "41",
+                                "name": "Done",
+                                "to": {
+                                    "id": "41",
+                                    "name": "Done",
+                                    "statusCategory": {"key": "done"},
+                                },
+                            },
+                        ]
+                    },
+                )
+            if request.method == "POST" and request.url.path.endswith("/transitions"):
+                import json
+
+                executed_trans_id = json.loads(request.content)["transition"]["id"]
+                return httpx.Response(204)
+            return httpx.Response(404)
+
+        client = create_mock_client(handler)
+        created = await client.create_issue(
+            summary="Move From Ready To Backlog",
+            status_category=StatusCategory.TODO,
+            status_name="Backlog",
+            board_id="HOME",
+            project_key="HOME",
+        )
+        assert executed_trans_id == "11"
+        assert created.status.name == "Backlog"
+        await client.close()
+
+    asyncio.run(_test())
+
+
+def test_transition_issue_already_in_target_status_is_noop_not_backlog() -> None:
+    """transition_issue(key, TODO, target_status='Ready') when issue is ALREADY Ready
+    must return Ready as a no-op and NEVER fall back to Backlog via StatusCategory.TODO."""
+
+    async def _test() -> None:
+        post_called = False
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            nonlocal post_called
+            if request.method == "GET" and request.url.path.endswith("/transitions"):
+                return httpx.Response(
+                    200,
+                    json={
+                        "transitions": [
+                            {
+                                "id": "11",
+                                "name": "Backlog",
+                                "to": {
+                                    "id": "10002",
+                                    "name": "Backlog",
+                                    "statusCategory": {"key": "new"},
+                                },
+                            },
+                            {
+                                "id": "21",
+                                "name": "In Progress",
+                                "to": {
+                                    "id": "31",
+                                    "name": "In Progress",
+                                    "statusCategory": {"key": "indeterminate"},
+                                },
+                            },
+                            {
+                                "id": "31",
+                                "name": "Done",
+                                "to": {
+                                    "id": "41",
+                                    "name": "Done",
+                                    "statusCategory": {"key": "done"},
+                                },
+                            },
+                        ]
+                    },
+                )
+            if request.method == "POST" and request.url.path.endswith("/transitions"):
+                post_called = True
+                return httpx.Response(204)
+            if request.method == "GET" and request.url.path == "/rest/api/3/issue/HOME-713":
+                return httpx.Response(
+                    200,
+                    json={
+                        "id": "713",
+                        "key": "HOME-713",
+                        "fields": {
+                            "summary": "Already Ready",
+                            "priority": {"name": "Medium"},
+                            "issuetype": {"name": "Task"},
+                            "status": {
+                                "id": "10003",
+                                "name": "Ready",
+                                "statusCategory": {"id": 2, "key": "new", "name": "To Do"},
+                            },
+                        },
+                    },
+                )
+            return httpx.Response(404)
+
+        client = create_mock_client(handler)
+        result = await client.transition_issue(
+            "HOME-713",
+            target_category=StatusCategory.TODO,
+            target_status="Ready",
+        )
+        assert post_called is False
+        assert result.status.name == "Ready"
+        await client.close()
+
+    asyncio.run(_test())
+
+
+def test_transition_issue_todo_category_prefers_non_backlog_over_backlog() -> None:
+    """transition_issue(key, TODO) without target_status prefers Ready over Backlog."""
+
+    async def _test() -> None:
+        executed_trans_id: str | None = None
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            nonlocal executed_trans_id
+            if request.method == "GET" and request.url.path.endswith("/transitions"):
+                return httpx.Response(
+                    200,
+                    json={
+                        "transitions": [
+                            {
+                                "id": "11",
+                                "name": "Backlog",
+                                "to": {
+                                    "id": "10002",
+                                    "name": "Backlog",
+                                    "statusCategory": {"key": "new"},
+                                },
+                            },
+                            {
+                                "id": "21",
+                                "name": "Ready",
+                                "to": {
+                                    "id": "10003",
+                                    "name": "Ready",
+                                    "statusCategory": {"key": "new"},
+                                },
+                            },
+                        ]
+                    },
+                )
+            if request.method == "POST" and request.url.path.endswith("/transitions"):
+                import json
+
+                executed_trans_id = json.loads(request.content)["transition"]["id"]
+                return httpx.Response(204)
+            if request.method == "GET" and request.url.path == "/rest/api/3/issue/HOME-714":
+                return httpx.Response(
+                    200,
+                    json={
+                        "id": "714",
+                        "key": "HOME-714",
+                        "fields": {
+                            "summary": "Moved To Ready",
+                            "priority": {"name": "Medium"},
+                            "issuetype": {"name": "Task"},
+                            "status": {
+                                "id": "10003",
+                                "name": "Ready",
+                                "statusCategory": {"id": 2, "key": "new", "name": "To Do"},
+                            },
+                        },
+                    },
+                )
+            return httpx.Response(404)
+
+        client = create_mock_client(handler)
+        result = await client.transition_issue("HOME-714", target_category=StatusCategory.TODO)
+        assert executed_trans_id == "21"
+        assert result.status.name == "Ready"
+        await client.close()
+
+    asyncio.run(_test())
+
+
+def test_create_issue_read_timeout_raises_504_while_connect_error_raises_503() -> None:
+    """create_issue maps ambiguous ReadTimeout to 504 and pre-send ConnectError to 503."""
+
+    async def _test() -> None:
+        def timeout_handler(request: httpx.Request) -> httpx.Response:
+            raise httpx.ReadTimeout("Timed out waiting for response")
+
+        client_timeout = create_mock_client(timeout_handler)
+        with pytest.raises(JiraAPIError) as exc_timeout:
+            await client_timeout.create_issue(summary="Slow create", project_key="HOME")
+        assert exc_timeout.value.status_code == 504
+        assert isinstance(exc_timeout.value.__cause__, httpx.ReadTimeout)
+        await client_timeout.close()
+
+        def connect_handler(request: httpx.Request) -> httpx.Response:
+            raise httpx.ConnectError("Connection refused")
+
+        client_connect = create_mock_client(connect_handler)
+        with pytest.raises(JiraAPIError) as exc_connect:
+            await client_connect.create_issue(summary="Offline create", project_key="HOME")
+        assert exc_connect.value.status_code == 503
+        await client_connect.close()
+
+    asyncio.run(_test())
+
+
+def test_transition_issue_category_only_already_in_category_is_idempotent_noop() -> None:
+    """Category-only transition returns current issue if already in target_category without
+    an explicit self-transition in Jira's /transitions response."""
+
+    async def _test() -> None:
+        post_calls = 0
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            nonlocal post_calls
+            if request.method == "GET" and request.url.path.endswith("/transitions"):
+                # Only transitions to To Do / In Progress exist; issue is already Done
+                return httpx.Response(
+                    200,
+                    json={
+                        "transitions": [
+                            {
+                                "id": "11",
+                                "name": "Ready",
+                                "to": {
+                                    "id": "10003",
+                                    "name": "Ready",
+                                    "statusCategory": {"key": "new"},
+                                },
+                            }
+                        ]
+                    },
+                )
+            if request.method == "POST" and request.url.path.endswith("/transitions"):
+                post_calls += 1
+                return httpx.Response(204)
+            if request.method == "GET" and request.url.path == "/rest/api/3/issue/HOME-715":
+                return httpx.Response(
+                    200,
+                    json={
+                        "id": "715",
+                        "key": "HOME-715",
+                        "fields": {
+                            "summary": "Already Done Task",
+                            "priority": {"name": "Medium"},
+                            "issuetype": {"name": "Task"},
+                            "status": {
+                                "id": "10005",
+                                "name": "Closed",
+                                "statusCategory": {"id": 3, "key": "done", "name": "Done"},
+                            },
+                        },
+                    },
+                )
+            return httpx.Response(404)
+
+        client = create_mock_client(handler)
+        result = await client.transition_issue("HOME-715", target_category=StatusCategory.DONE)
+        assert post_calls == 0
+        assert result.status.name == "Closed"
+        assert result.status.category == StatusCategory.DONE
+        await client.close()
+
+    asyncio.run(_test())

@@ -34,6 +34,7 @@ import {
   splitReadyAndDoneIssues,
   filterIssuesForPeopleColumn,
   extractIssueKey,
+  generateTempIssueKey,
   handlePeopleDragEnd,
   getAccountType,
   isPersonAllDoneForDay,
@@ -41,6 +42,7 @@ import {
   ALL_DONE_ANIMATION_DURATION_MS,
   getLatestCompletedAtMs,
   getRemainingCelebrationAnimationMs,
+  isTempIssueKey,
 } from './boardUtils.ts';
 import { BoardColumn, JiraIssue } from '../types/jira.ts';
 
@@ -2189,5 +2191,23 @@ describe('All-tasks-done detection helpers (HOME-15784)', () => {
 
     // Clock skew (timestamp slightly in the future) clamps to full duration, never exceeding 2 minutes
     expect(getRemainingCelebrationAnimationMs(nowMs + 15_000, nowMs)).toBe(120_000);
+  });
+
+  it('isTempIssueKey and generateTempIssueKey handle TMP- and TEMP- prefixes', () => {
+    expect(isTempIssueKey('TMP-a8f3k29d1c4e')).toBe(true);
+    expect(isTempIssueKey('TEMP-12345')).toBe(true);
+    expect(isTempIssueKey('HOME-TEMP-12345')).toBe(true);
+    expect(isTempIssueKey('HOME-TMP-12345')).toBe(true);
+    expect(isTempIssueKey('HOME-1234')).toBe(false);
+    expect(isTempIssueKey('')).toBe(false);
+    expect(isTempIssueKey(null)).toBe(false);
+    expect(isTempIssueKey(undefined)).toBe(false);
+
+    const k1 = generateTempIssueKey();
+    const k2 = generateTempIssueKey();
+    expect(k1).toMatch(/^TMP-[a-z0-9]{12,}$/i);
+    expect(k2).toMatch(/^TMP-[a-z0-9]{12,}$/i);
+    expect(k1).not.toBe(k2);
+    expect(isTempIssueKey(k1)).toBe(true);
   });
 });

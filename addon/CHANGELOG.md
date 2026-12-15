@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.14.2
+
+- fix: guard in-flight temp follow-ups, reject failed create replays, and preserve category-only transitions
+- fix: harden temp-key cache preservation, timeout handling, Firestore doc IDs, and frontend reconciliation
+- fix: fast-path online task creation, reliable sync events, and preserve requested status (HOME-15806)
+- fix: prevent duplicate task creation and add unified TMP keys with issue aliases (HOME-15805)
+- fix(celebration): stop all-tasks-done card animation after 2 minutes (HOME-15807)
+- fix(frontend): wrap dense issue card metadata to prevent horizontal scroll (HOME-15804)
+
 ## 0.14.1
 
 - fix(users): prune removed Jira users and deduplicate renamed users by accountId

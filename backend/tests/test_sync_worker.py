@@ -747,3 +747,44 @@ def test_sync_worker_offline_create_then_edit_remaps_and_applies_to_jira() -> No
         assert local_issue.description == "Updated description written offline"
 
     asyncio.run(_test())
+
+
+def test_sync_worker_create_ambiguous_read_timeout_marks_failed_without_retry() -> None:
+    """Ambiguous 504/ReadTimeout on create_issue must NOT re-queue to pending."""
+    import httpx
+
+    async def _test() -> None:
+        storage = SQLiteStorage(":memory:")
+        storage.init_db()
+
+        create_calls = 0
+
+        class TimeoutJira(FakeJiraClient):
+            async def create_issue(self, **kwargs: Any) -> JiraIssue:
+                nonlocal create_calls
+                create_calls += 1
+                cause = httpx.ReadTimeout("Read timed out")
+                raise JiraAPIError("Timeout reading Jira response", status_code=504) from cause
+
+        worker = JiraSyncWorker(storage, TimeoutJira())
+        outbox_id = storage.enqueue_outbox(
+            client_mutation_id="mut-worker-read-timeout",
+            action_type="create_issue",
+            issue_key="TMP-timeout99999",
+            payload={"summary": "Ambiguous Timeout Task", "project_key": "HOME"},
+        )
+
+        processed = await worker.process_next_pending()
+        assert processed is False
+        assert create_calls == 1
+
+        item = storage.get_outbox_item(outbox_id)
+        assert item is not None
+        assert item["status"] == "failed"
+        assert storage.get_pending_outbox() == []
+
+        # Subsequent worker pass must not retry POST /issue
+        assert await worker.process_next_pending() is False
+        assert create_calls == 1
+
+    asyncio.run(_test())

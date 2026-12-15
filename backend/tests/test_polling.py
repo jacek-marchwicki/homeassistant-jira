@@ -278,3 +278,135 @@ def test_poll_board_issues_broadcasts_issue_created_for_new_issues_after_seed(
         assert kwargs["message"]["issue_key"] == "HOME-302"
 
     asyncio.run(_test())
+
+
+def test_poll_and_fetch_preserve_pending_temp_issues_in_cached_board(monkeypatch) -> None:
+    """poll_board_issues and fetch_and_cache_board keep preserved pending TMP- issues in memory."""
+    from jira_dashboard.domain.models import IssueType, JiraIssue, JiraStatus, Priority
+
+    async def _test() -> None:
+        jira_issue = JiraIssue(
+            id="401",
+            key="HOME-401",
+            summary="Remote Jira Issue",
+            issue_type=IssueType.TASK,
+            priority=Priority.MEDIUM,
+            status=JiraStatus(id="10", name="Ready", category=StatusCategory.TODO),
+            rank="0|i00010:",
+            updated_at="2026-10-05T10:00:00Z",
+        )
+        temp_issue = JiraIssue(
+            id="TMP-pending12345",
+            key="TMP-pending12345",
+            summary="Unsynced Local Task",
+            issue_type=IssueType.TASK,
+            priority=Priority.HIGH,
+            status=JiraStatus(id="10", name="Ready", category=StatusCategory.TODO),
+            rank="0|i00001:",
+            updated_at="2026-10-05T10:01:00Z",
+        )
+
+        main.storage.clear_all_data()
+        main.storage.upsert_issue(temp_issue)
+        main.storage.enqueue_outbox(
+            client_mutation_id="mut-preserved-temp",
+            action_type="create_issue",
+            issue_key=temp_issue.key,
+            payload={"summary": temp_issue.summary, "board_id": "HOME"},
+        )
+        main._cached_board_response = None
+        main._board_cache_timestamp = 0.0
+        main._cached_issue_state.clear()
+
+        monkeypatch.setattr(
+            main.jira_client, "get_board_issues", AsyncMock(return_value=[jira_issue])
+        )
+        monkeypatch.setattr(main.jira_client, "get_board_columns", AsyncMock(return_value=[]))
+
+        board = await main.fetch_and_cache_board(force=True)
+        assert {i.key for i in board.issues} == {"HOME-401", "TMP-pending12345"}
+        assert main._cached_board_response is not None
+        assert {i.key for i in main._cached_board_response.issues} == {
+            "HOME-401",
+            "TMP-pending12345",
+        }
+
+        # Polling must also retain the pending TMP- issue in _cached_board_response.issues
+        await poll_board_issues("HOME", force=True)
+        assert {i.key for i in main._cached_board_response.issues} == {
+            "HOME-401",
+            "TMP-pending12345",
+        }
+
+        main.storage.clear_all_data()
+
+    asyncio.run(_test())
+
+
+def test_sync_broadcast_with_temp_key_seeds_state_and_inserts_when_temp_missing(
+    monkeypatch,
+) -> None:
+    """_sync_broadcast with temp_key must update _cached_issue_state and insert real_issue even
+    when temp_key is absent from _cached_board_response.issues."""
+    from jira_dashboard.domain.models import IssueType, JiraIssue, JiraStatus, Priority
+
+    async def _test() -> None:
+        existing = JiraIssue(
+            id="501",
+            key="HOME-501",
+            summary="Existing",
+            issue_type=IssueType.TASK,
+            priority=Priority.MEDIUM,
+            status=JiraStatus(id="10", name="Ready", category=StatusCategory.TODO),
+            rank="0|i00010:",
+            updated_at="2026-10-05T10:00:00Z",
+        )
+        synced = JiraIssue(
+            id="502",
+            key="HOME-502",
+            summary="Synced From Offline",
+            issue_type=IssueType.TASK,
+            priority=Priority.HIGH,
+            status=JiraStatus(id="10", name="Ready", category=StatusCategory.TODO),
+            rank="0|i00001:",
+            updated_at="2026-10-05T10:05:00Z",
+        )
+
+        main._cached_board_response = main.BoardResponse(
+            board_id="HOME",
+            board_name="HOME Board",
+            sprint_name="Active",
+            jira_url="https://jira.example.com",
+            columns=[],
+            issues=[existing],
+            gemini_configured=False,
+        )
+        main._cached_issue_state.clear()
+        main._cached_issue_state[existing.key] = main._issue_state_signature(existing)
+
+        mock_broadcast = AsyncMock()
+        monkeypatch.setattr(main, "broadcast_mutation_event", mock_broadcast)
+
+        # temp_key is NOT in _cached_board_response.issues
+        await main._sync_broadcast(
+            {
+                "event": "issue_created",
+                "issue_key": synced.key,
+                "temp_key": "TMP-missing999999",
+                "board_id": "HOME",
+                "issue": synced.model_dump(),
+            }
+        )
+
+        assert {i.key for i in main._cached_board_response.issues} == {"HOME-501", "HOME-502"}
+        assert "HOME-502" in main._cached_issue_state
+
+        # Next poll seeing HOME-502 must NOT broadcast a duplicate issue_created
+        mock_broadcast.reset_mock()
+        monkeypatch.setattr(
+            main.jira_client, "get_board_issues", AsyncMock(return_value=[existing, synced])
+        )
+        await poll_board_issues("HOME", force=True)
+        assert not mock_broadcast.called
+
+    asyncio.run(_test())

@@ -6,6 +6,7 @@ import os
 import time
 import unittest
 from typing import Any
+from unittest.mock import patch
 
 os.environ.setdefault("JIRA_USE_FAKE", "1")
 
@@ -573,6 +574,72 @@ class TestOfflinePresentationApi(unittest.TestCase):
         self.assertEqual(res.status_code, 400)
         self.assertIsNone(storage.get_issue(temp_key))
         self.assertEqual(storage.get_pending_outbox(), [])
+
+    def test_create_issue_fast_path_persists_created_issue_key_before_post_create_writes(
+        self,
+    ) -> None:
+        """Inline fast-path must record created_issue_key on the outbox before upsert/delete."""
+        recorded_calls: list[tuple[str, str | None]] = []
+        orig_update = storage.update_outbox_status
+        orig_upsert = storage.upsert_issue
+
+        def spy_update(outbox_id: int, status: str, **kwargs):
+            recorded_calls.append((f"outbox:{status}", kwargs.get("created_issue_key")))
+            return orig_update(outbox_id, status, **kwargs)
+
+        def spy_upsert(issue):
+            recorded_calls.append(("upsert", issue.key))
+            return orig_upsert(issue)
+
+        temp_key = "TMP-order1234567"
+        with (
+            patch.object(storage, "update_outbox_status", side_effect=spy_update),
+            patch.object(storage, "upsert_issue", side_effect=spy_upsert),
+        ):
+            res = self.client.post(
+                "/api/issues",
+                json={
+                    "summary": "Ordering Check Task",
+                    "board_id": "HOME",
+                    "temp_key": temp_key,
+                    "client_mutation_id": "mut-order-check",
+                },
+            )
+
+        self.assertEqual(res.status_code, 201)
+        real_key = res.json()["key"]
+        in_progress_idx = recorded_calls.index(("outbox:in_progress", real_key))
+        real_upsert_idx = recorded_calls.index(("upsert", real_key))
+        self.assertLess(in_progress_idx, real_upsert_idx)
+
+    def test_create_issue_ambiguous_read_timeout_suppresses_retry_and_returns_504(self) -> None:
+        """Ambiguous post-send ReadTimeout/504 must return 504 and NOT re-queue create_issue."""
+        import httpx
+
+        from jira_dashboard.adapters.jira_client import JiraAPIError
+        from jira_dashboard.presentation import main as main_module
+
+        async def raise_read_timeout(*args, **kwargs):
+            cause = httpx.ReadTimeout("timed out reading Jira response")
+            raise JiraAPIError("Timeout", status_code=504) from cause
+
+        temp_key = "TMP-timeout12345"
+        with patch.object(main_module.jira_client, "create_issue", side_effect=raise_read_timeout):
+            res = self.client.post(
+                "/api/issues",
+                json={
+                    "summary": "Timeout Task",
+                    "temp_key": temp_key,
+                    "client_mutation_id": "mut-timeout-504",
+                },
+            )
+
+        self.assertEqual(res.status_code, 504)
+        self.assertIsNone(storage.get_issue(temp_key))
+        self.assertEqual(storage.get_pending_outbox(), [])
+        rec = storage.get_outbox_by_mutation_id("mut-timeout-504")
+        self.assertIsNotNone(rec)
+        self.assertEqual(rec["status"], "failed")
 
 
 if __name__ == "__main__":

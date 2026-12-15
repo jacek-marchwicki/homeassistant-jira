@@ -221,16 +221,18 @@ async def _sync_broadcast(event_data: dict[str, Any]) -> None:
         if temp_key and real_issue_dict:
             real_issue = JiraIssue.model_validate(real_issue_dict)
             _cached_issue_state.pop(temp_key, None)
-            _cached_board_response.issues = [
-                real_issue if x.key == temp_key else x for x in _cached_board_response.issues
-            ]
-            seen: set[str] = set()
-            deduped: list[JiraIssue] = []
+            _cached_issue_state[real_issue.key] = _issue_state_signature(real_issue)
+            replaced = False
+            next_issues: list[JiraIssue] = []
             for item in _cached_board_response.issues:
-                if item.key not in seen:
-                    seen.add(item.key)
-                    deduped.append(item)
-            _cached_board_response.issues = deduped
+                if item.key == temp_key:
+                    next_issues.append(real_issue)
+                    replaced = True
+                elif item.key != real_issue.key:
+                    next_issues.append(item)
+            if not replaced:
+                next_issues.insert(0, real_issue)
+            _cached_board_response.issues = next_issues
             _cached_board_response.issues.sort(key=issue_sort_key)
             real_key = real_issue.key
             temp_hash = storage.get_issue_last_background_hash(temp_key)
@@ -342,6 +344,23 @@ ha_cloudhook_mgr = HomeAssistantCloudhookManager(
 )
 
 
+def _merge_preserved_temp_issues(jira_issues: list[JiraIssue]) -> list[JiraIssue]:
+    """Merge unsynced local temp issues preserved by storage.replace_all_issues()."""
+    jira_keys = {i.key for i in jira_issues}
+    try:
+        stored_issues = storage.get_issues()
+    except Exception:
+        return list(jira_issues)
+    preserved = [
+        item for item in stored_issues if is_temp_issue_key(item.key) and item.key not in jira_keys
+    ]
+    if not preserved:
+        return list(jira_issues)
+    merged = list(jira_issues) + preserved
+    merged.sort(key=issue_sort_key)
+    return merged
+
+
 async def poll_board_issues(board_id: str, *, force: bool = False) -> None:
     """Fetch board issues and broadcast any detected deltas.
 
@@ -370,6 +389,7 @@ async def poll_board_issues(board_id: str, *, force: bool = False) -> None:
 
     issues = await jira_client.get_board_issues(board_id)
     await asyncio.to_thread(storage.replace_all_issues, issues)
+    merged_issues = await asyncio.to_thread(_merge_preserved_temp_issues, issues)
     existing_meta = await asyncio.to_thread(storage.get_board_meta, board_id)
     if existing_meta is not None:
         await asyncio.to_thread(
@@ -392,7 +412,7 @@ async def poll_board_issues(board_id: str, *, force: bool = False) -> None:
             columns=list(DEFAULT_COLUMNS),
         )
     if _cached_board_response is not None:
-        _cached_board_response.issues = issues
+        _cached_board_response.issues = merged_issues
         _board_cache_timestamp = time.time()
     was_seeded = bool(_cached_issue_state)
     for issue in issues:
@@ -660,6 +680,7 @@ async def fetch_and_cache_board(force: bool = False) -> BoardResponse:
                 jira_client.get_board_columns(board_id),
             )
             await asyncio.to_thread(storage.replace_all_issues, issues)
+            issues = await asyncio.to_thread(_merge_preserved_temp_issues, issues)
             is_fake_test = os.environ.get("JIRA_USE_FAKE") == "1"
             if is_fake_test:
                 b_name = "Engineering Sprint Board"
@@ -2760,7 +2781,7 @@ async def create_issue(
         _cached_board_response.issues.sort(key=issue_sort_key)
 
     # 3. Online fast-path: create directly in Jira inline; fall back to offline outbox on transient
-    # errors or reject cleanly on non-transient 4xx errors.
+    # errors or reject cleanly on non-transient 4xx errors / ambiguous post-send timeouts.
     try:
         real_issue = await jira_client.create_issue(
             summary=request.summary,
@@ -2782,16 +2803,28 @@ async def create_issue(
             rank_before_key=rank_before_key,
         )
     except JiraAPIError as exc:
-        if exc.status_code not in (429, 500, 502, 503, 504):
-            # Non-transient 4xx rejection: clean up local temp issue and surface error
+        is_ambiguous_timeout = exc.status_code == 504 or isinstance(
+            exc.__cause__, (httpx.ReadTimeout, httpx.RemoteProtocolError)
+        )
+        if is_ambiguous_timeout or exc.status_code not in (429, 500, 502, 503):
+            # Non-transient 4xx rejection or ambiguous post-send timeout (where Jira may have
+            # already created the issue): never blindly retry POST /issue in the outbox.
             storage.delete_issue(temp_key)
             _cached_issue_state.pop(temp_key, None)
             if _cached_board_response is not None:
                 _cached_board_response.issues = [
                     x for x in _cached_board_response.issues if x.key != temp_key
                 ]
+            if is_ambiguous_timeout:
+                logger.warning(
+                    "Inline Jira create hit ambiguous timeout for %s (%s); "
+                    "suppressing automatic retry to prevent duplicate creation",
+                    temp_key,
+                    exc,
+                )
             storage.update_outbox_status(outbox_id, "failed", error_message=str(exc))
-            raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+            status_code = 504 if is_ambiguous_timeout else exc.status_code
+            raise HTTPException(status_code=status_code, detail=str(exc)) from exc
 
         logger.warning(
             "Inline Jira create failed transiently for %s (%s); falling back to offline outbox",
@@ -2816,6 +2849,21 @@ async def create_issue(
             generate_task_background(created_issue.key, target_board_id, issue=created_issue)
         )
         return created_issue
+    except (httpx.ReadTimeout, httpx.RemoteProtocolError) as exc:
+        logger.warning(
+            "Inline Jira create timed out reading response for %s (%s); "
+            "suppressing automatic retry to prevent duplicate creation",
+            temp_key,
+            exc,
+        )
+        storage.delete_issue(temp_key)
+        _cached_issue_state.pop(temp_key, None)
+        if _cached_board_response is not None:
+            _cached_board_response.issues = [
+                x for x in _cached_board_response.issues if x.key != temp_key
+            ]
+        storage.update_outbox_status(outbox_id, "failed", error_message=str(exc))
+        raise HTTPException(status_code=504, detail=str(exc)) from exc
     except (httpx.RequestError, asyncio.TimeoutError) as exc:
         logger.warning(
             "Inline Jira create unreachable for %s (%s); falling back to offline outbox",
@@ -2841,7 +2889,10 @@ async def create_issue(
         )
         return created_issue
 
-    # 4. Inline Jira create succeeded -> normalize rank, save alias, remap any in-flight edits
+    # 4. Inline Jira create succeeded -> immediately persist created_issue_key before any
+    # follow-up storage mutations so a crash/retry can never double-create in Jira.
+    storage.update_outbox_status(outbox_id, "in_progress", created_issue_key=real_issue.key)
+
     if new_rank and (not real_issue.rank or real_issue.rank > new_rank):
         real_issue = real_issue.model_copy(update={"rank": new_rank})
 

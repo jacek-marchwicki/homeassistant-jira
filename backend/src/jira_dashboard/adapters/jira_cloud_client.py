@@ -1426,8 +1426,12 @@ class JiraCloudClient(JiraClientProtocol):
             else:
                 raise
         except httpx.RequestError as exc:
+            status_code = (
+                504 if isinstance(exc, (httpx.ReadTimeout, httpx.RemoteProtocolError)) else 503
+            )
             raise JiraAPIError(
-                f"Failed to connect to Jira: {self._format_request_error(exc)}", status_code=503
+                f"Failed to connect to Jira: {self._format_request_error(exc)}",
+                status_code=status_code,
             ) from exc
 
         created_issue: JiraIssue | None = None

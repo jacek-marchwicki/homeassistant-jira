@@ -6,6 +6,7 @@ multi-instance concurrency and scale-to-zero persistence on GCP Cloud Run.
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import threading
 import time
@@ -251,12 +252,8 @@ class FirestoreStorage:
 
     @staticmethod
     def _mutation_doc_id(client_mutation_id: str) -> str:
-        """Encode client_mutation_id into a Firestore-safe document ID."""
-        if "/" in client_mutation_id or not client_mutation_id:
-            import hashlib
-
-            return hashlib.sha256(client_mutation_id.encode("utf-8")).hexdigest()
-        return client_mutation_id
+        """Encode client_mutation_id into a Firestore-safe document ID via SHA-256."""
+        return hashlib.sha256(client_mutation_id.encode("utf-8")).hexdigest()
 
     @staticmethod
     def _is_reclaimable_stale_outbox(data: dict[str, Any], stale_cutoff: float) -> bool:

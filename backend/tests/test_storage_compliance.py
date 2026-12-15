@@ -763,3 +763,41 @@ class TestFirestoreReplaceAllIssuesOptimization(unittest.TestCase):
             "board_streams/HOME/events/2",
             "board_streams/HOME",
         ]
+
+    def test_firestore_mutation_doc_id_sanitizes_reserved_and_long_ids(self) -> None:
+        import re
+        import sys
+
+        tests_dir = Path(__file__).resolve().parent
+        if str(tests_dir) not in sys.path:
+            sys.path.insert(0, str(tests_dir))
+
+        from mocks.fake_firestore import FakeFirestoreClient
+
+        from jira_dashboard.adapters.firestore_storage import FirestoreStorage
+
+        storage = FirestoreStorage(client=FakeFirestoreClient())
+        unsafe_ids = [
+            "",
+            ".",
+            "..",
+            "__reserved__",
+            "a/b/c",
+            "x" * 2000,
+        ]
+        seen_doc_ids: set[str] = set()
+        for raw_id in unsafe_ids:
+            doc_id = storage._mutation_doc_id(raw_id)
+            assert re.fullmatch(r"[0-9a-f]{64}", doc_id)
+            assert doc_id not in seen_doc_ids
+            seen_doc_ids.add(doc_id)
+
+            outbox_id = storage.enqueue_outbox(
+                client_mutation_id=raw_id,
+                action_type="create_issue",
+                issue_key="TMP-unsafe",
+                payload={"summary": "Test"},
+            )
+            found = storage.get_outbox_by_mutation_id(raw_id)
+            assert found is not None
+            assert found["id"] == outbox_id

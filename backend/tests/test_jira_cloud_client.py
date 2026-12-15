@@ -2509,3 +2509,29 @@ def test_transition_issue_todo_category_prefers_non_backlog_over_backlog() -> No
         await client.close()
 
     asyncio.run(_test())
+
+
+def test_create_issue_read_timeout_raises_504_while_connect_error_raises_503() -> None:
+    """create_issue maps ambiguous ReadTimeout to 504 and pre-send ConnectError to 503."""
+
+    async def _test() -> None:
+        def timeout_handler(request: httpx.Request) -> httpx.Response:
+            raise httpx.ReadTimeout("Timed out waiting for response")
+
+        client_timeout = create_mock_client(timeout_handler)
+        with pytest.raises(JiraAPIError) as exc_timeout:
+            await client_timeout.create_issue(summary="Slow create", project_key="HOME")
+        assert exc_timeout.value.status_code == 504
+        assert isinstance(exc_timeout.value.__cause__, httpx.ReadTimeout)
+        await client_timeout.close()
+
+        def connect_handler(request: httpx.Request) -> httpx.Response:
+            raise httpx.ConnectError("Connection refused")
+
+        client_connect = create_mock_client(connect_handler)
+        with pytest.raises(JiraAPIError) as exc_connect:
+            await client_connect.create_issue(summary="Offline create", project_key="HOME")
+        assert exc_connect.value.status_code == 503
+        await client_connect.close()
+
+    asyncio.run(_test())

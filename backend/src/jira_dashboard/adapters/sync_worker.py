@@ -13,6 +13,8 @@ import uuid
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+import httpx
+
 from jira_dashboard.adapters.jira_client import JiraAPIError, JiraClientProtocol
 from jira_dashboard.adapters.recurrence_service import clone_recurring_issue_if_needed
 from jira_dashboard.adapters.storage_protocol import StorageProtocol
@@ -128,23 +130,40 @@ class JiraSyncWorker:
                     return True
 
                 is_unrecoverable = False
+                error_msg = str(exc)
                 if isinstance(exc, JiraAPIError):
                     if exc.status_code in (401, 403) and "scope does not match" in str(exc).lower():
                         is_unrecoverable = True
+                        error_msg = f"Missing Jira OAuth scope ('write:issue:jira-software'): {exc}"
+                    elif (
+                        action_type == "create_issue"
+                        and not (current_item and current_item.get("created_issue_key"))
+                        and (
+                            exc.status_code == 504
+                            or isinstance(
+                                exc.__cause__, (httpx.ReadTimeout, httpx.RemoteProtocolError)
+                            )
+                        )
+                    ):
+                        is_unrecoverable = True
+                elif (
+                    action_type == "create_issue"
+                    and not (current_item and current_item.get("created_issue_key"))
+                    and isinstance(exc, (httpx.ReadTimeout, httpx.RemoteProtocolError))
+                ):
+                    is_unrecoverable = True
 
                 if is_unrecoverable:
                     self.storage.update_outbox_status(
                         outbox_id,
                         "failed",
-                        error_message=(
-                            f"Missing Jira OAuth scope ('write:issue:jira-software'): {exc}"
-                        ),
+                        error_message=error_msg,
                     )
                 else:
                     self.storage.update_outbox_status(
                         outbox_id,
                         "pending",
-                        error_message=str(exc),
+                        error_message=error_msg,
                         increment_retry=True,
                     )
                 logger.warning(

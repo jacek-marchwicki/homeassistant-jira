@@ -943,4 +943,28 @@ This document details the architectural phases, delivered features, and evolutio
   - Frontend unit, component, and offline reactivity tests in [`i18n.test.ts`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/i18n/i18n.test.ts), [`boardUtils.test.ts`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/utils/boardUtils.test.ts), [`StatusSelect.test.tsx`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/components/StatusSelect.test.tsx), [`IssueCard.test.tsx`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/components/IssueCard.test.tsx), [`EditIssueModal.test.tsx`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/components/EditIssueModal.test.tsx), [`boardStore.test.ts`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/store/boardStore.test.ts), and [`offlineReactivity.test.ts`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/store/offlineReactivity.test.ts).
   - Full-stack Playwright E2E test (`28. Per-issue workflow transitions & ID-based status updates in Edit modal and Polish Quick Done`) and full local CI verification (`./scripts/run_ci_locally.py --visual --e2e`).
 
+---
+
+### Phase 32: Automatic PWA Frontend Updates & Atomic Offline Version Preservation (HOME-15901)
+
+- **Overview**:
+  Upgraded the Progressive Web App (PWA) Service Worker build and runtime lifecycle so installed PWAs and always-on dashboards automatically update to newly deployed frontend versions whenever network connectivity is available, while preserving the cached offline version intact whenever offline or during interrupted updates—without sacrificing sub-10ms instant cache-first startup (`HOME-15502`).
+- **Key Enhancements**:
+  - **Deterministic Build-Time Service Worker Stamping (`pwaBuildPlugin.ts`, `vite.config.ts`)**:
+    - Added [`pwaServiceWorkerPlugin`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/utils/pwaBuildPlugin.ts) wired into [`vite.config.ts`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/vite.config.ts) to compute a deterministic `<version>-<12-char-sha256>` `BUILD_ID` over `package.json`, built `index.html`, and all emitted runtime assets (`./assets/*`, excluding `.map` sourcemaps) and stamp `dist/sw.js` on every build.
+    - Guarantees every frontend release or hotfix produces a byte-distinct `sw.js` and versioned cache (`jira-dashboard-v4-<buildId>`) so browsers detect updates automatically.
+  - **Atomic, Offline-Safe Service Worker (`frontend/public/sw.js`)**:
+    - Updated `install` to atomically precache the HTML shell (`./`) and all stamped runtime bundles with `{ cache: 'reload' }`; if the device is offline or any critical asset fails to download, the incomplete cache is deleted and `install` aborts so the previously installed offline Service Worker and cache stay 100% untouched.
+    - Preserved instant `< 10ms` Stale-While-Revalidate navigation startup while guarding versioned builds against overwriting a working offline HTML cache with newer uncached HTML (proactively invoking `self.registration.update()` instead).
+    - Passed `{ ignoreVary: true }` on cache lookups so CORS/proxy `Vary` headers (e.g. FastAPI `CORSMiddleware` on Vite `<script crossorigin>` modules) never break offline bundle serving, served immutable `/assets/` cache-first, and handled `{ type: 'SKIP_WAITING' }` messages.
+  - **Seamless Client Auto-Reload & Safe Modal Guards (`pwa.ts`, `App.tsx`, `SettingsView.tsx`)**:
+    - Wired `navigator.serviceWorker` `controllerchange` handling in [`pwa.ts`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/utils/pwa.ts) to reload automatically when a newer Service Worker replaces an existing controller (skipping initial first-visit claim and enforcing a 10s `sessionStorage` reload-loop cooldown).
+    - Added `online`, `focus`, `visibilitychange`, periodic (15m), WebSocket reconnect (`App.tsx`), and backend version mismatch (`SettingsView.tsx`) update checks, skipping all update checks while `navigator.onLine === false`.
+    - Deferred automatic reloads via `setPwaReloadGuard` / `applyPendingPwaUpdate` while a Create or Edit issue modal is open so active user input is never lost.
+- **Testing & Verification**:
+  - Unit and offline reactivity tests in [`pwaBuildPlugin.test.ts`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/utils/pwaBuildPlugin.test.ts), [`serviceWorkerCache.test.ts`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/utils/serviceWorkerCache.test.ts), [`pwa.test.ts`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/utils/pwa.test.ts), [`App.test.tsx`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/App.test.tsx), and [`offlineReactivity.test.ts`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/store/offlineReactivity.test.ts).
+  - Full-stack real-browser Service Worker Playwright E2E test (`29. PWA Auto-Update when online and offline version preservation when offline (HOME-15901)`) in [`fullstack_e2e.spec.ts`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/tests/integration/fullstack_e2e.spec.ts).
+  - Verified with full local CI (`./scripts/run_ci_locally.py --e2e --visual`).
+
+
 

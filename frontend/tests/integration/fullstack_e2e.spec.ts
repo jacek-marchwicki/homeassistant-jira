@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import * as http from 'node:http';
 
 /**
  * End-to-End Integration Suite.
@@ -1533,6 +1534,213 @@ test.describe('Full-Stack Dashboard Integration (Frontend <-> FastAPI <-> Fake J
     const quickDoneBody = quickDoneReq.postDataJSON();
     expect(quickDoneBody.target_category).toBe('done');
     expect(quickDoneBody.allow_category_fallback).toBe(true);
+  });
+
+  test('29. PWA Auto-Update when online and offline version preservation when offline (HOME-15901)', async ({
+    browser,
+    baseURL,
+  }) => {
+    let servedVersion: 'v1' | 'v2' | 'v3-broken' = 'v1';
+
+    // Real local HTTP proxy in front of the live FastAPI server so Chromium fetches
+    // genuine versioned /sw.js, /, and /assets/* over HTTP (bypassing CDP route limitations on SW scripts).
+    const proxyServer = http.createServer(async (req, res) => {
+      const reqUrl = new URL(req.url || '/', 'http://127.0.0.1');
+
+      if (reqUrl.pathname === '/assets/e2e-v1.js' || reqUrl.pathname === '/assets/e2e-v2.js') {
+        res.writeHead(200, {
+          'Content-Type': 'application/javascript',
+          'Cache-Control': 'public, max-age=31536000, immutable',
+        });
+        res.end(`/* marker ${reqUrl.pathname} */`);
+        return;
+      }
+
+      if (reqUrl.pathname === '/assets/e2e-v3-broken.js') {
+        res.writeHead(503, { 'Content-Type': 'text/plain' });
+        res.end('Simulated network failure during update');
+        return;
+      }
+
+      if (reqUrl.pathname === '/api/board') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            board_id: 'home-1',
+            board_name: 'Home Tasks',
+            sprint_name: 'Active Sprint',
+            columns: [
+              { id: 'col-todo', name: 'Ready', category: 'todo', status_ids: ['1'] },
+              { id: 'col-done', name: 'Done', category: 'done', status_ids: ['4'] },
+            ],
+            issues: [
+              {
+                id: '15901',
+                key: 'HOME-15901',
+                summary: 'Update PWA automatically when online',
+                priority: 'medium',
+                issue_type: 'task',
+                status: { id: '1', name: 'Ready', category: 'todo' },
+                assignee: { display_name: 'Jacek', account_id: 'acc-1' },
+                rank: '0|i00001:',
+              },
+            ],
+          })
+        );
+        return;
+      }
+
+      const upstream = await fetch(`${baseURL}${reqUrl.pathname}${reqUrl.search}`);
+      const contentType = upstream.headers.get('content-type') || 'application/octet-stream';
+
+      if (reqUrl.pathname === '/sw.js') {
+        let swText = await upstream.text();
+        swText = swText.replace(
+          /const BUILD_ID = '[^']+';/,
+          `const BUILD_ID = '0.14.2-e2e-${servedVersion}';`
+        );
+        swText = swText.replace(
+          /const BUILD_PRECACHE_ASSETS = (\[[^\]]*\]);/,
+          (_match, arrJson: string) => {
+            const existing = JSON.parse(arrJson) as string[];
+            const next = [...existing, `./assets/e2e-${servedVersion}.js`];
+            return `const BUILD_PRECACHE_ASSETS = ${JSON.stringify(next)};`;
+          }
+        );
+        res.writeHead(200, {
+          'Content-Type': 'application/javascript',
+          'Cache-Control': 'no-cache, must-revalidate',
+        });
+        res.end(swText);
+        return;
+      }
+
+      if (reqUrl.pathname === '/' || reqUrl.pathname === '/index.html' || reqUrl.pathname === '/people') {
+        const html = (await upstream.text()).replace(
+          '</head>',
+          `<meta name="e2e-frontend-version" content="${servedVersion}" /></head>`
+        );
+        res.writeHead(200, {
+          'Content-Type': 'text/html; charset=utf-8',
+          'Cache-Control': 'no-cache, must-revalidate',
+        });
+        res.end(html);
+        return;
+      }
+
+      const body = Buffer.from(await upstream.arrayBuffer());
+      const headers: Record<string, string> = { 'Content-Type': contentType };
+      const cc = upstream.headers.get('cache-control');
+      if (cc) headers['Cache-Control'] = cc;
+      const vary = upstream.headers.get('vary');
+      if (vary) headers['Vary'] = vary;
+      res.writeHead(upstream.status, headers);
+      res.end(body);
+    });
+
+    await new Promise<void>((resolve) => proxyServer.listen(0, '127.0.0.1', resolve));
+    const addr = proxyServer.address();
+    const proxyPort = typeof addr === 'object' && addr ? addr.port : 0;
+    const proxyBaseUrl = `http://127.0.0.1:${proxyPort}`;
+
+    const context = await browser.newContext({
+      baseURL: proxyBaseUrl,
+      serviceWorkers: 'allow',
+    });
+
+    const page = await context.newPage();
+
+    try {
+      // 1. Cold start on V1: registers SW, caches V1 atomically, does NOT reload on initial claim
+      await page.goto('/');
+      await expect(page.getByText('HOME-15901').first()).toBeVisible({ timeout: 15000 });
+      await expect
+        .poll(() =>
+          page.evaluate(() => ({
+            version: document
+              .querySelector('meta[name="e2e-frontend-version"]')
+              ?.getAttribute('content'),
+            hasController: Boolean(navigator.serviceWorker.controller),
+          }))
+        )
+        .toEqual({ version: 'v1', hasController: true });
+
+      const v1Caches = await page.evaluate(() => caches.keys());
+      expect(v1Caches).toContain('jira-dashboard-v4-0.14.2-e2e-v1');
+
+      // 2. Go OFFLINE: reloading must keep serving cached V1 offline version
+      await context.setOffline(true);
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await expect(page.getByText('HOME-15901').first()).toBeVisible({ timeout: 15000 });
+      const offlineV1 = await page.evaluate(() =>
+        document.querySelector('meta[name="e2e-frontend-version"]')?.getAttribute('content')
+      );
+      expect(offlineV1).toBe('v1');
+
+      // 3. Deploy V2 and restore network: PWA auto-updates and reloads to V2 without manual refresh
+      servedVersion = 'v2';
+      await context.setOffline(false);
+
+      await expect
+        .poll(
+          async () => {
+            try {
+              return await page.evaluate(() =>
+                document
+                  .querySelector('meta[name="e2e-frontend-version"]')
+                  ?.getAttribute('content')
+              );
+            } catch {
+              return 'reloading';
+            }
+          },
+          { timeout: 15000 }
+        )
+        .toBe('v2');
+
+      await expect(page.getByText('HOME-15901').first()).toBeVisible({ timeout: 15000 });
+
+      // Verify old V1 cache was evicted and V2 cache is active
+      const cacheNames = await page.evaluate(() => caches.keys());
+      expect(cacheNames).toContain('jira-dashboard-v4-0.14.2-e2e-v2');
+      expect(cacheNames).not.toContain('jira-dashboard-v4-0.14.2-e2e-v1');
+
+      // 4. Go OFFLINE again: V2 must now work completely offline
+      await context.setOffline(true);
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await expect(page.getByText('HOME-15901').first()).toBeVisible({ timeout: 15000 });
+      const offlineV2 = await page.evaluate(() =>
+        document.querySelector('meta[name="e2e-frontend-version"]')?.getAttribute('content')
+      );
+      expect(offlineV2).toBe('v2');
+
+      // 5. Simulate flaky/failed V3 deploy (sw.js downloads, critical bundle returns 503):
+      // V3 install must abort and keep V2 intact both online and offline.
+      servedVersion = 'v3-broken';
+      await context.setOffline(false);
+      await page.evaluate(async () => {
+        window.sessionStorage.removeItem('ha_jira_pwa_last_reload_at');
+        const reg = await navigator.serviceWorker.getRegistration('./');
+        await reg?.update();
+      });
+      await page.waitForTimeout(800);
+
+      const stillV2 = await page.evaluate(() =>
+        document.querySelector('meta[name="e2e-frontend-version"]')?.getAttribute('content')
+      );
+      expect(stillV2).toBe('v2');
+
+      await context.setOffline(true);
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await expect(page.getByText('HOME-15901').first()).toBeVisible({ timeout: 15000 });
+      const preservedV2 = await page.evaluate(() =>
+        document.querySelector('meta[name="e2e-frontend-version"]')?.getAttribute('content')
+      );
+      expect(preservedV2).toBe('v2');
+    } finally {
+      await context.close();
+      await new Promise<void>((resolve) => proxyServer.close(() => resolve()));
+    }
   });
 });
 

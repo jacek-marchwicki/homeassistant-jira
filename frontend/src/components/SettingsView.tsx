@@ -7,6 +7,7 @@ import { AccountType, getAccountType, getAssigneesFromBoard } from '../utils/boa
 import { CELEBRATION_MASCOTS } from '../utils/celebrationMascots.ts';
 import { getApiUrl } from '../utils/paths.ts';
 import { APP_VERSION } from '../utils/version.ts';
+import { checkForPwaUpdate } from '../utils/pwa.ts';
 import { buildHref, shouldHandleNavigation } from '../utils/navigation.ts';
 import { LanguagePreference, useTranslation } from '../i18n/index.ts';
 import type { ThemeMode } from '../tokens/themeBridge.ts';
@@ -72,6 +73,9 @@ export function SettingsView() {
       .then((data) => {
         if (isMounted && data?.version) {
           setBackendVersion(data.version);
+          if (data.version !== APP_VERSION) {
+            void checkForPwaUpdate();
+          }
         }
       })
       .catch(() => {

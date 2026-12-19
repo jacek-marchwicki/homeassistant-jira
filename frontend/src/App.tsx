@@ -19,6 +19,7 @@ import { getCurrentRoute } from './utils/navigation.ts';
 import { getWsUrl } from './utils/paths.ts';
 import { getLocalDateKey, useMidnightRefresh } from './utils/useMidnightRefresh.ts';
 import { usePwaInstall } from './utils/usePwaInstall.ts';
+import { applyPendingPwaUpdate, checkForPwaUpdate, setPwaReloadGuard } from './utils/pwa.ts';
 import { t as translateImperative, useTranslation } from './i18n/index.ts';
 
 const RECONNECT_DELAY_MS = 3000;
@@ -89,6 +90,24 @@ export default function App() {
     },
   });
 
+  // 1c. Defer automatic PWA update reloads while user is editing or creating an issue,
+  // and apply any pending update reload as soon as modals close.
+  useEffect(() => {
+    setPwaReloadGuard(() => {
+      const state = useBoardStore.getState();
+      return !state.isCreateModalOpen && !state.editingIssue;
+    });
+    return () => {
+      setPwaReloadGuard(() => true);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isCreateModalOpen && !editingIssue) {
+      applyPendingPwaUpdate();
+    }
+  }, [isCreateModalOpen, editingIssue]);
+
   // 2. Establish Resilient WebSocket Connection for Real-Time State Sync
   useEffect(() => {
     let reconnectTimer: ReturnType<typeof setTimeout>;
@@ -118,6 +137,8 @@ export default function App() {
         if (typeof window === 'undefined' || !(window as any).__DISABLE_AUTO_FLUSH__) {
           void useBoardStore.getState().flushOfflineQueue();
         }
+        // Check for a newly deployed frontend PWA version whenever WS connects/reconnects
+        void checkForPwaUpdate();
       };
 
       socket.onmessage = (event) => {

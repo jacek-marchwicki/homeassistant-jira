@@ -12,6 +12,11 @@ import {
   isIssueOverdue,
   isIssueExpedited,
 } from '../utils/boardUtils.ts';
+import {
+  registerServiceWorker,
+  checkForPwaUpdate,
+  resetPwaStateForTests,
+} from '../utils/pwa.ts';
 
 const testColumns: BoardColumn[] = [
   { id: 'col-backlog', name: 'Backlog', category: 'todo', status_ids: ['10'] },
@@ -1071,5 +1076,82 @@ describe('Cross-View & Filter Offline Reactivity', () => {
     );
     expect(useBoardStore.getState().offlineOutbox).toHaveLength(0);
     expect(useBoardStore.getState().issues[0].status.id).toBe('10050');
+  });
+
+  it('preserves offline outbox and skips PWA update while offline, then checks for PWA update and flushes outbox on reconnect', async () => {
+    const originalNavigator = window.navigator;
+    resetPwaStateForTests();
+    window.sessionStorage.clear();
+
+    const mockUpdate = vi.fn().mockResolvedValue(undefined);
+    const mockReload = vi.fn();
+    const swListeners: Record<string, Array<() => void>> = {};
+
+    Object.defineProperty(window, 'navigator', {
+      value: {
+        ...originalNavigator,
+        onLine: false,
+        serviceWorker: {
+          controller: {} as ServiceWorker,
+          register: vi.fn().mockResolvedValue({
+            scope: './',
+            update: mockUpdate,
+          }),
+          addEventListener: vi.fn((type: string, cb: () => void) => {
+            swListeners[type] = swListeners[type] || [];
+            swListeners[type].push(cb);
+          }),
+          removeEventListener: vi.fn(),
+        },
+      },
+      writable: true,
+      configurable: true,
+    });
+
+    try {
+      await registerServiceWorker({ reload: mockReload });
+
+      // Offline mutation is applied optimistically and persisted in localStorage outbox
+      global.fetch = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'));
+      await useBoardStore.getState().transitionIssueOptimistic('PROJ-201', 'done', 'Done');
+      expect(useBoardStore.getState().offlineOutbox).toHaveLength(1);
+      expect(localStorage.getItem(LOCAL_STORAGE_OUTBOX_KEY)).toContain('PROJ-201');
+
+      // While offline, PWA update check is skipped and offline version stays active
+      await checkForPwaUpdate();
+      expect(mockUpdate).not.toHaveBeenCalled();
+      expect(mockReload).not.toHaveBeenCalled();
+
+      // Network becomes available -> mock online fetch before firing browser 'online' event
+      global.fetch = vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          ...backlogIssue,
+          status: { id: '13', name: 'Done', category: 'done' },
+        }),
+      } as Response);
+      Object.defineProperty(window.navigator, 'onLine', {
+        value: true,
+        configurable: true,
+      });
+      window.dispatchEvent(new Event('online'));
+      expect(mockUpdate).toHaveBeenCalledTimes(1);
+
+      // Replaying offline outbox automatically drains persisted mutations on reconnect
+      await vi.waitFor(() => {
+        expect(useBoardStore.getState().offlineOutbox).toHaveLength(0);
+      });
+
+      // Once new SW activates, PWA auto-reloads cleanly into the updated version
+      swListeners['controllerchange']?.forEach((fn) => fn());
+      expect(mockReload).toHaveBeenCalledTimes(1);
+    } finally {
+      resetPwaStateForTests();
+      Object.defineProperty(window, 'navigator', {
+        value: originalNavigator,
+        writable: true,
+        configurable: true,
+      });
+    }
   });
 });

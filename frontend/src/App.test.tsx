@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
 import { useBoardStore } from './store/boardStore.ts';
 import { JiraIssue } from './types/jira.ts';
+import { registerServiceWorker, resetPwaStateForTests } from './utils/pwa.ts';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -73,14 +74,22 @@ describe('App component loading indicator & board rendering', () => {
   });
 
   it('renders board header, filters, and columns once loading completes', async () => {
-    global.fetch = vi.fn().mockResolvedValue({
-      ok: true,
-      json: async () => ({
-        board_name: 'Engineering Sprint Board',
-        sprint_name: 'Active Sprint 42',
-        columns: [],
-        issues: [testIssue],
-      }),
+    global.fetch = vi.fn().mockImplementation((url: string) => {
+      if (String(url).includes('/comments') || String(url).includes('/transitions')) {
+        return Promise.resolve({
+          ok: true,
+          json: async () => [],
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        json: async () => ({
+          board_name: 'Engineering Sprint Board',
+          sprint_name: 'Active Sprint 42',
+          columns: [],
+          issues: [testIssue],
+        }),
+      });
     });
 
     await act(async () => {
@@ -592,5 +601,163 @@ describe('App midnight / day-rollover auto-refresh (HOME-15715)', () => {
       String(u).includes('/api/board')
     ).length;
     expect(boardCallsAfter).toBeGreaterThan(boardCallsBefore);
+  });
+});
+
+describe('App PWA Auto-Update Integration', () => {
+  let container: HTMLDivElement;
+  let root: ReturnType<typeof createRoot>;
+  const originalNavigator = window.navigator;
+
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    resetPwaStateForTests();
+    window.sessionStorage.clear();
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+
+    global.fetch = vi.fn().mockImplementation((url: string) => {
+      if (String(url).includes('/comments') || String(url).includes('/transitions')) {
+        return Promise.resolve({
+          ok: true,
+          json: async () => [],
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        json: async () => ({
+          board_name: 'Engineering Sprint Board',
+          sprint_name: 'Active Sprint 42',
+          columns: [],
+          issues: [testIssue],
+        }),
+      });
+    });
+
+    act(() => {
+      useBoardStore.setState({
+        isLoading: false,
+        boardName: 'Engineering Sprint Board',
+        sprintName: 'Active Sprint 42',
+        issues: [testIssue],
+        editingIssue: null,
+        isCreateModalOpen: false,
+        isAuthRequired: false,
+        errorMessage: null,
+        routeTaskKey: null,
+      });
+    });
+  });
+
+  afterEach(() => {
+    act(() => {
+      root.unmount();
+    });
+    container.remove();
+    resetPwaStateForTests();
+    Object.defineProperty(window, 'navigator', {
+      value: originalNavigator,
+      writable: true,
+      configurable: true,
+    });
+  });
+
+  it('defers automatic PWA update reload while Edit modal is open and reloads immediately on close', async () => {
+    const swListeners: Record<string, Array<() => void>> = {};
+    const mockReload = vi.fn();
+
+    Object.defineProperty(window, 'navigator', {
+      value: {
+        ...originalNavigator,
+        onLine: true,
+        serviceWorker: {
+          controller: {} as ServiceWorker,
+          register: vi.fn().mockResolvedValue({
+            scope: './',
+            update: vi.fn().mockResolvedValue(undefined),
+          }),
+          addEventListener: vi.fn((type: string, cb: () => void) => {
+            swListeners[type] = swListeners[type] || [];
+            swListeners[type].push(cb);
+          }),
+          removeEventListener: vi.fn(),
+        },
+      },
+      writable: true,
+      configurable: true,
+    });
+
+    await registerServiceWorker({ reload: mockReload });
+
+    act(() => {
+      useBoardStore.setState({ editingIssue: testIssue });
+    });
+
+    await act(async () => {
+      root.render(<App />);
+    });
+
+    // New SW activates while user is editing an issue -> must NOT interrupt editing
+    swListeners['controllerchange']?.forEach((fn) => fn());
+    expect(mockReload).not.toHaveBeenCalled();
+
+    // Once user closes the modal, pending PWA update reload triggers immediately
+    await act(async () => {
+      useBoardStore.setState({ editingIssue: null });
+    });
+    expect(mockReload).toHaveBeenCalledTimes(1);
+  });
+
+  it('checks for PWA updates when WebSocket connects while online', async () => {
+    let wsInstance: any = null;
+    class MockWebSocket {
+      onopen: (() => void) | null = null;
+      onmessage: ((event: any) => void) | null = null;
+      onclose: ((event: any) => void) | null = null;
+      onerror: ((event: any) => void) | null = null;
+      close = vi.fn();
+      constructor() {
+        wsInstance = this;
+      }
+    }
+    const originalWebSocket = global.WebSocket;
+    global.WebSocket = MockWebSocket as any;
+
+    const mockUpdate = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(window, 'navigator', {
+      value: {
+        ...originalNavigator,
+        onLine: true,
+        serviceWorker: {
+          controller: {} as ServiceWorker,
+          register: vi.fn().mockResolvedValue({
+            scope: './',
+            update: mockUpdate,
+          }),
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+        },
+      },
+      writable: true,
+      configurable: true,
+    });
+
+    try {
+      await registerServiceWorker();
+
+      await act(async () => {
+        root.render(<App />);
+      });
+
+      expect(wsInstance).not.toBeNull();
+      await act(async () => {
+        wsInstance.onopen?.();
+      });
+
+      expect(mockUpdate).toHaveBeenCalledTimes(1);
+    } finally {
+      global.WebSocket = originalWebSocket;
+    }
   });
 });

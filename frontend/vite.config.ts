@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
+import { pwaServiceWorkerPlugin } from './src/utils/pwaBuildPlugin.ts';
 
 const packageJson = JSON.parse(
   fs.readFileSync(new URL('./package.json', import.meta.url), 'utf-8')
@@ -16,6 +17,7 @@ export default defineConfig({
   plugins: [
     react(),
     tailwindcss(),
+    pwaServiceWorkerPlugin(packageJson.version),
   ],
   // Mandatory for Home Assistant Ingress dynamic proxying:
   // Ensures all asset paths are relative (./assets/...) rather than absolute (/assets/...)

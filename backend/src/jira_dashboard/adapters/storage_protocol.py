@@ -31,6 +31,10 @@ class StorageProtocol(Protocol):
         """Clear all stored data tables/collections for test isolation."""
         ...
 
+    def clear_board_cache(self) -> None:
+        """Clear cached board metadata, issues, sync outbox, and event streams."""
+        ...
+
     # -------------------------------------------------------------------------
     # Board Metadata
     # -------------------------------------------------------------------------

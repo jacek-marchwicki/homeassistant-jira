@@ -28,6 +28,8 @@ import httpx
 from fastapi.testclient import TestClient
 
 os.environ.setdefault("JIRA_USE_FAKE", "1")
+os.environ.setdefault("SQLITE_DB_PATH", ":memory:")
+os.environ.setdefault("HA_OPTIONS_PATH", "/nonexistent/test-options.json")
 
 from jira_dashboard.adapters.jira_client import FakeJiraClient, JiraAPIError
 from jira_dashboard.adapters.jira_cloud_client import JiraCloudClient

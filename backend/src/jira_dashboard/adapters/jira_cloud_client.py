@@ -181,6 +181,12 @@ class JiraCloudClient(JiraClientProtocol):
         self._myself_fetched_at: float = 0.0
         self._user_cache: dict[str, JiraUser] = {}
 
+    def clear_user_cache(self) -> None:
+        """Clear cached Jira user metadata and current-user identity."""
+        self._user_cache.clear()
+        self._myself_user = None
+        self._myself_fetched_at = 0.0
+
     def _cache_user(self, user: JiraUser) -> None:
         """Cache a Jira user by account_id and display_name, evicting stale name keys."""
         if not user.account_id or user.account_id.startswith("usr-"):

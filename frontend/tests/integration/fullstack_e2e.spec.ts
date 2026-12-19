@@ -1742,6 +1742,72 @@ test.describe('Full-Stack Dashboard Integration (Frontend <-> FastAPI <-> Fake J
       await new Promise<void>((resolve) => proxyServer.close(() => resolve()));
     }
   });
+
+  test('30. Clear local data & re-fetch purges stale Alex Lead user and cached issues completely', async ({
+    page,
+  }) => {
+    // 1. Verify initial seed shows Alex Lead on the board and in Who is Me
+    await expect(page.getByText('Alex Lead').first()).toBeVisible();
+    await page.evaluate(() => {
+      window.localStorage.setItem('ha_jira_current_user', 'Alex Lead');
+      window.localStorage.setItem('ha_jira_current_user_account_id', 'usr-2');
+      window.localStorage.setItem('ha_jira_account_types', JSON.stringify({ 'alex lead': 'child' }));
+    });
+    await page.reload();
+    await expect(page.getByText('Alex Lead').first()).toBeVisible();
+
+    // 2. Replace remote FakeJiraClient state so Alex Lead no longer exists remotely
+    //    (browser still has Alex Lead in Zustand + localStorage until user clicks Clear & Re-fetch)
+    await page.request.post('/api/test/reset', {
+      data: {
+        seed_default: false,
+        initial_issues: [
+          {
+            id: '501',
+            key: 'HOME-501',
+            summary: 'Fresh household chore',
+            issue_type: 'task',
+            priority: 'medium',
+            status: { id: '1', name: 'To Do', category: 'todo' },
+            assignee: { account_id: 'usr-1', display_name: 'Jacek Marchwicki' },
+            rank: '0|i00001:',
+            updated_at: '2026-10-05T10:00:00Z',
+          },
+        ],
+      },
+    });
+
+    // 3. Open Connection Status modal and click "Clear local data & re-fetch"
+    await page.locator('[data-testid="connection-status-button"]').click();
+    const clearBtn = page.locator('[data-testid="clear-local-data-button"]');
+    await expect(clearBtn).toBeVisible();
+
+    const clearCachePromise = page.waitForResponse(
+      (res) => res.url().includes('/api/cache/clear') && res.request().method() === 'POST'
+    );
+    const boardRefreshPromise = page.waitForResponse(
+      (res) => res.url().includes('/api/board?refresh=true') && res.status() === 200
+    );
+    const usersPromise = page.waitForResponse(
+      (res) => res.url().includes('/api/users') && res.status() === 200
+    );
+
+    await clearBtn.click();
+    await clearCachePromise;
+    await boardRefreshPromise;
+    await usersPromise;
+
+    // Close modal
+    await page.keyboard.press('Escape');
+
+    // 4. Verify fresh data is rendered and Alex Lead is completely gone from UI and localStorage
+    await expect(page.locator('article', { hasText: 'HOME-501' }).first()).toBeVisible();
+    await expect(page.getByText('Alex Lead')).toHaveCount(0);
+
+    const lsDump = await page.evaluate(() => JSON.stringify(window.localStorage));
+    expect(lsDump).not.toContain('Alex Lead');
+    expect(lsDump).not.toContain('alex lead');
+  });
 });
 
 

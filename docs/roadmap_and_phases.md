@@ -945,6 +945,7 @@ This document details the architectural phases, delivered features, and evolutio
 
 ---
 
+<<<<<<< HEAD
 ### Phase 32: Automatic PWA Frontend Updates & Atomic Offline Version Preservation (HOME-15901)
 
 - **Overview**:
@@ -966,5 +967,21 @@ This document details the architectural phases, delivered features, and evolutio
   - Full-stack real-browser Service Worker Playwright E2E test (`29. PWA Auto-Update when online and offline version preservation when offline (HOME-15901)`) in [`fullstack_e2e.spec.ts`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/tests/integration/fullstack_e2e.spec.ts).
   - Verified with full local CI (`./scripts/run_ci_locally.py --e2e --visual`).
 
+---
+
+### Phase 33: Complete Cache Reset & In-Memory Test Database Isolation
+
+- **Overview**:
+  Prevented automated test runs from polluting the local preview SQLite database (`data/jira_dashboard.sqlite3`) with `FakeJiraClient` seed data (including `"Alex Lead"`), and hardened "Clear local data & re-fetch" (`Wyczyść dane lokalne i pobierz ponownie`) so it purges all cached frontend and backend state without stale users or race conditions surviving.
+- **Key Enhancements**:
+  - **In-Memory Test Database Isolation ([`conftest.py`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/backend/tests/conftest.py), [`backend/tests/__init__.py`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/backend/tests/__init__.py), [`run_ci_locally.py`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/scripts/run_ci_locally.py), [`playwright.config.ts`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/playwright.config.ts))**:
+    - Configured pytest, unittest, local CI runner, and Playwright E2E/Visual servers to default to `SQLITE_DB_PATH=":memory:"` (and isolated `HA_OPTIONS_PATH` for backend unit/integration tests), keeping local preview (`data/jira_dashboard.sqlite3`) completely untouched.
+    - Guarded `FakeJiraClient.get_assignable_users` in [`jira_client.py`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/backend/src/jira_dashboard/adapters/jira_client.py) so fallback `"Alex Lead"` / `"Jacek Marchwicki"` profiles are only synthesized when `JIRA_USE_FAKE=1`.
+  - **Full Backend & Frontend Cache Reset ([`main.py`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/backend/src/jira_dashboard/presentation/main.py), [`storage.py`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/backend/src/jira_dashboard/adapters/storage.py), [`firestore_storage.py`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/backend/src/jira_dashboard/adapters/firestore_storage.py), [`jira_cloud_client.py`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/backend/src/jira_dashboard/adapters/jira_cloud_client.py), [`boardStore.ts`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/store/boardStore.ts))**:
+    - Added `StorageProtocol.clear_board_cache()`, `JiraCloudClient.clear_user_cache()`, and `POST /api/cache/clear` to wipe backend cached board metadata, issues (including stale `TMP-` entries), sync outbox, aliases, event streams, and in-memory Jira user caches while preserving shared `account_types` and image caches.
+    - Updated `clearLocalDataAndRefetch()` to clear all cached Zustand fields (`issues`, `availableUsers`, `currentUser`, `currentUserAccountId`, `accountTypes`, `activeFilters`, `searchQuery`, `pendingQuickDone`, `offlineOutbox`, `rollbackQueue`) and `localStorage` keys, call `POST /api/cache/clear`, and sequentially await `/api/board?refresh=true` before `/api/users` and `/api/account-types` so `/api/users` never races against stale backend storage.
+- **Testing & Verification**:
+  - Backend unit, storage compliance, and API tests in [`test_storage_compliance.py`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/backend/tests/test_storage_compliance.py), [`test_jira_client.py`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/backend/tests/test_jira_client.py), and [`test_api.py`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/backend/tests/test_api.py).
+  - Frontend store unit tests in [`boardStore.test.ts`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/store/boardStore.test.ts) and Playwright E2E test 30 in [`fullstack_e2e.spec.ts`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/tests/integration/fullstack_e2e.spec.ts).
 
 

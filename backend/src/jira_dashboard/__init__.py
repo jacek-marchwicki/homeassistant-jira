@@ -1,3 +1,3 @@
 """Jira Dashboard Backend Package."""
 
-__version__ = "0.14.2"
+__version__ = "0.14.3"

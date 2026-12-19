@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.14.3
+
+- fix(cache,tests): purge all local/backend caches on reset and isolate tests to :memory: SQLite
+- feat(pwa): auto-update PWA when online while preserving offline version (HOME-15901)
+- fix(transitions): support ID-based transitions, per-issue discovery, Polish/English statuses, and 400 rollback
+- fix: preserve issue rank and metadata on edit to prevent list jump
+
 ## 0.14.2
 
 - fix: guard in-flight temp follow-ups, reject failed create replays, and preserve category-only transitions

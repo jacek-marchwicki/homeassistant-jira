@@ -1363,6 +1363,123 @@ test.describe('Full-Stack Dashboard Integration (Frontend <-> FastAPI <-> Fake J
     await expect(sunburst).toHaveCount(0);
     await expect(card).toContainText('All done for today!');
   });
+
+  test('27. Issue Editing: preserves rank and keeps edited card in place without jumping off-screen', async ({
+    page,
+  }) => {
+    // Seed 12 top-ranked tasks so Jacek's column extends past the 900px viewport
+    let topKey = '';
+    for (let i = 1; i <= 12; i++) {
+      const res = await page.request.post('/api/test/jira/issues', {
+        data: {
+          summary: `Ranked Task ${i}`,
+          status_name: 'To Do',
+          status_category: 'todo',
+          priority: 'medium',
+          assignee_name: 'Jacek Marchwicki',
+          assignee_account_id: 'usr-1',
+        },
+        params: { trigger_webhook: 'false' },
+      });
+      expect(res.ok()).toBeTruthy();
+      const created = await res.json();
+      topKey = created.key;
+    }
+
+    await page.reload();
+    await expect(page.locator('h1')).toHaveText('Engineering Sprint Board');
+    await expect(page.getByText('Live WebSocket')).toBeVisible();
+
+    const topCard = page.locator(`article[data-testid="issue-card-${topKey}"]`);
+    await expect(topCard).toBeVisible();
+
+    // Observe every WebSocket issue_updated frame and PATCH response
+    const wsRanks: Array<{ seq: unknown; rank: unknown }> = [];
+    page.on('websocket', (ws) => {
+      ws.on('framereceived', (frame) => {
+        const text = String(frame.payload);
+        if (!text.includes('issue_updated')) return;
+        const parsed = JSON.parse(text);
+        const issue = parsed?.payload?.issue ?? parsed?.issue;
+        if (issue?.key === topKey) {
+          wsRanks.push({ seq: parsed?.seq, rank: issue?.rank ?? null });
+        }
+      });
+    });
+
+    const patchPromise = page.waitForResponse(
+      (res) =>
+        res.url().includes(`/api/issues/${topKey}`) &&
+        res.request().method() === 'PATCH' &&
+        res.status() === 200
+    );
+
+    // Record DOM position & viewport visibility on every mutation after Save
+    await page.evaluate((k) => {
+      (window as any).__editSnapshots = [];
+      const capture = (reason: string) => {
+        const col = document.querySelector('[data-testid="people-column-usr-1"]');
+        const otherKeys = col
+          ? Array.from(col.querySelectorAll('[data-testid="people-section-other"] article')).map((el) =>
+              el.getAttribute('data-testid')
+            )
+          : [];
+        const el = document.querySelector(`article[data-testid="issue-card-${k}"]`);
+        const rect = el ? el.getBoundingClientRect() : null;
+        const inViewport = Boolean(rect && rect.top >= 0 && rect.bottom <= window.innerHeight);
+        (window as any).__editSnapshots.push({
+          reason,
+          index: otherKeys.indexOf(`issue-card-${k}`),
+          total: otherKeys.length,
+          inViewport,
+        });
+      };
+      (window as any).__captureEditSnapshot = capture;
+      const obs = new MutationObserver(() => capture('mutation'));
+      (window as any).__editObs = obs;
+      obs.observe(document.body, { childList: true, subtree: true });
+    }, topKey);
+
+    // Open Edit modal on top-ranked card, edit summary, and save
+    await topCard.click();
+    const dialog = page.getByRole('dialog', { name: new RegExp(`Edit Issue ${topKey}`) });
+    await expect(dialog).toBeVisible();
+    await dialog.locator('#edit-summary').fill(`Ranked Task 12 (Edited)`);
+
+    await page.evaluate(() => {
+      (window as any).__editSnapshots = [];
+      (window as any).__captureEditSnapshot('before-save');
+    });
+
+    await dialog.getByRole('button', { name: 'Save' }).click();
+    await expect(dialog).not.toBeVisible();
+
+    const patchRes = await patchPromise;
+    const patchBody = await patchRes.json();
+    expect(patchBody.rank).toBeTruthy();
+
+    // Allow any background sync_worker / webhook broadcasts to settle
+    await page.waitForTimeout(400);
+
+    const snapshots = await page.evaluate(() => {
+      (window as any).__editObs?.disconnect();
+      return (window as any).__editSnapshots as Array<{
+        reason: string;
+        index: number;
+        total: number;
+        inViewport: boolean;
+      }>;
+    });
+
+    expect(snapshots.length).toBeGreaterThanOrEqual(2);
+    for (const snap of snapshots) {
+      expect(snap.index, `card jumped out of top slot (${JSON.stringify(snap)})`).toBe(0);
+      expect(snap.inViewport, `card disappeared below viewport (${JSON.stringify(snap)})`).toBe(true);
+    }
+    for (const ev of wsRanks) {
+      expect(ev.rank, `WS issue_updated seq=${String(ev.seq)} dropped rank`).toBeTruthy();
+    }
+  });
 });
 
 

@@ -2487,20 +2487,36 @@ async def update_issue(key: str, request: IssueUpdateRequest) -> JiraIssue:
             payload["assignee_account_id"] = None
         else:
             acc_id = request.assignee_account_id
-            if not acc_id:
-                clean_name = request.assignee_name.strip().lower()
-                existing_issues = storage.get_issues()
-                if not existing_issues and _cached_board_response:
-                    existing_issues = _cached_board_response.issues
-                for ex in existing_issues:
-                    if ex.assignee and ex.assignee.display_name.strip().lower() == clean_name:
-                        if ex.assignee.account_id:
-                            acc_id = ex.assignee.account_id
-                            break
+            avatar_url: str | None = None
+            clean_name = request.assignee_name.strip().lower()
+            existing_issues = storage.get_issues()
+            if not existing_issues and _cached_board_response:
+                existing_issues = _cached_board_response.issues
+            for ex in existing_issues:
+                if ex.assignee and (
+                    (acc_id and ex.assignee.account_id == acc_id)
+                    or (not acc_id and ex.assignee.display_name.strip().lower() == clean_name)
+                ):
+                    if not acc_id and ex.assignee.account_id:
+                        acc_id = ex.assignee.account_id
+                    if ex.assignee.avatar_url and not avatar_url:
+                        avatar_url = ex.assignee.avatar_url
+                    if acc_id and avatar_url:
+                        break
+            if (
+                not avatar_url
+                and current_issue.assignee
+                and (
+                    (acc_id and current_issue.assignee.account_id == acc_id)
+                    or current_issue.assignee.display_name.strip().lower() == clean_name
+                )
+            ):
+                avatar_url = current_issue.assignee.avatar_url
             fallback_id = current_issue.assignee.account_id if current_issue.assignee else "usr-1"
             new_assignee = JiraUser(
                 account_id=acc_id or fallback_id,
                 display_name=request.assignee_name.strip(),
+                avatar_url=avatar_url,
             )
             if acc_id:
                 payload["assignee_account_id"] = acc_id
@@ -2527,22 +2543,20 @@ async def update_issue(key: str, request: IssueUpdateRequest) -> JiraIssue:
     )
 
     now_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-    updated_issue = JiraIssue(
-        id=current_issue.id,
-        key=current_issue.key,
-        summary=new_summary,
-        description=new_description,
-        issue_type=new_type,
-        priority=new_priority,
-        status=new_status,
-        assignee=new_assignee,
-        story_points=new_story_points,
-        due_date=new_due_date,
-        start_date=new_start_date,
-        recreate_after=new_recreate_after,
-        url=current_issue.url,
-        created_at=current_issue.created_at,
-        updated_at=now_iso,
+    updated_issue = current_issue.model_copy(
+        update={
+            "summary": new_summary,
+            "description": new_description,
+            "issue_type": new_type,
+            "priority": new_priority,
+            "status": new_status,
+            "assignee": new_assignee,
+            "story_points": new_story_points,
+            "due_date": new_due_date,
+            "start_date": new_start_date,
+            "recreate_after": new_recreate_after,
+            "updated_at": now_iso,
+        }
     )
 
     # 1. Immediate local persistence

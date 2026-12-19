@@ -205,6 +205,41 @@ function setInputValue(element: HTMLInputElement | HTMLSelectElement | HTMLTextA
     expect(handleClose).toHaveBeenCalledTimes(1);
   });
 
+  it('preserves snake_case assignee account_id from backend payload on submit', async () => {
+    const handleClose = vi.fn();
+    const updateSpy = vi.spyOn(useBoardStore.getState(), 'updateIssueOptimistic');
+    const backendIssue = {
+      ...testIssue,
+      assignee: {
+        account_id: 'usr-snake-42',
+        display_name: 'Alex Lead',
+      },
+    } as unknown as JiraIssue;
+
+    await act(async () => {
+      root.render(<EditIssueModal issue={backendIssue} isOpen={true} onClose={handleClose} />);
+    });
+
+    const summaryInput = container.querySelector('#edit-summary') as HTMLInputElement;
+    const form = container.querySelector('form') as HTMLFormElement;
+
+    await act(async () => {
+      setInputValue(summaryInput, 'Edited Snake Case Assignee Task');
+    });
+
+    await act(async () => {
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+
+    expect(updateSpy).toHaveBeenCalledWith(
+      'PROJ-101',
+      expect.objectContaining({
+        assignee_name: 'Alex Lead',
+        assignee_account_id: 'usr-snake-42',
+      })
+    );
+  });
+
   it('allows clicking recreate after hint buttons to populate input', async () => {
     const handleClose = vi.fn();
 

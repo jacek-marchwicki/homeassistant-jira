@@ -907,4 +907,20 @@ This document details the architectural phases, delivered features, and evolutio
   - Full-stack Playwright E2E test (`26. All-Tasks-Done card animation stops automatically after 2 minutes`) in [`fullstack_e2e.spec.ts`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/tests/integration/fullstack_e2e.spec.ts) and visual regression verification in [`screenshots.spec.ts`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/tests/visual/screenshots.spec.ts).
   - Verified with full local CI (`./scripts/run_ci_locally.py --visual --e2e`).
 
+---
+
+### Phase 30: Preserve Issue Rank & Metadata on Edit (Zero List Jump / Flicker)
+
+- **Overview**:
+  Eliminated the temporary disappearance / jump-to-bottom of edited issues by preserving `rank`, `resolved_at`, `issue_links`, and assignee `avatar_url` across `PATCH /api/issues/{key}`, local SQLite hydration, WebSocket updates, and optimistic store reconciliation.
+- **Root Cause & Fix**:
+  - **Backend `update_issue` Preservation ([`main.py`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/backend/src/jira_dashboard/presentation/main.py))**: Replaced manual `JiraIssue(...)` construction (which dropped `rank`, `resolved_at`, and `issue_links`) with `current_issue.model_copy(update={...})` and preserved assignee `avatar_url`, preventing the immediate `issue_updated` broadcast and `PATCH` response from stripping rank and pushing the edited card to the bottom of the list until `JiraSyncWorker` finished.
+  - **SQLite `resolved_at` Round-Trip ([`storage.py`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/backend/src/jira_dashboard/adapters/storage.py))**: Restored `resolved_at` from `raw_json` in `_row_to_issue`.
+  - **Frontend Reconciliation & Modal Parity ([`boardStore.ts`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/store/boardStore.ts), [`EditIssueModal.tsx`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/components/EditIssueModal.tsx))**: Preserved existing `rank` as a fallback across `updateIssueOptimistic`, `syncTransitionToBackend`, `flushOfflineQueue`, and `handleWsMessage`, and read snake_case `assignee.account_id` in `EditIssueModal`.
+- **Testing & Verification**:
+  - Backend API test `test_update_issue_preserves_rank_links_resolved_and_avatar` in [`test_api.py`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/backend/tests/test_api.py).
+  - Frontend unit tests in [`boardStore.test.ts`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/store/boardStore.test.ts) and [`EditIssueModal.test.tsx`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/components/EditIssueModal.test.tsx).
+  - Full-stack Playwright E2E test (`27. Issue Editing: preserves rank and keeps edited card in place without jumping off-screen`) in [`fullstack_e2e.spec.ts`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/tests/integration/fullstack_e2e.spec.ts).
+  - Verified with full local CI (`./scripts/run_ci_locally.py --e2e`).
+
 

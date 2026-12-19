@@ -86,6 +86,57 @@ class TestPresentationApi(unittest.TestCase):
         self.assertEqual(data["story_points"], 5.0)
         self.assertEqual(data["recreate_after"], "7 days")
 
+    def test_update_issue_preserves_rank_links_resolved_and_avatar(self) -> None:
+        """Verify PATCH /api/issues/{key} preserves rank, issue_links, resolved_at, and avatar."""
+        import jira_dashboard.presentation.main as main_module
+
+        # Seed avatar_url and resolved_at on PROJ-101 so we verify all metadata is preserved
+        existing = main_module.storage.get_issue("PROJ-101")
+        self.assertIsNotNone(existing)
+        assert existing is not None
+        enriched = existing.model_copy(
+            update={
+                "rank": "0|i00001:",
+                "resolved_at": "2026-10-04T20:00:00Z",
+                "assignee": existing.assignee.model_copy(
+                    update={"avatar_url": "https://avatar.example.com/jacek.png"}
+                )
+                if existing.assignee
+                else None,
+            }
+        )
+        main_module.storage.upsert_issue(enriched)
+        main_module.jira_client._issues["PROJ-101"] = enriched
+
+        latest_seq_before = main_module.storage.get_latest_board_seq(
+            main_module.settings.jira_board_id
+        )
+
+        response = self.client.patch(
+            "/api/issues/PROJ-101",
+            json={
+                "summary": "Edited summary preserving rank",
+                "assignee_name": "Jacek Marchwicki",
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertEqual(data["rank"], "0|i00001:")
+        self.assertEqual(data["resolved_at"], "2026-10-04T20:00:00Z")
+        self.assertEqual(len(data["issue_links"]), len(enriched.issue_links))
+        self.assertEqual(data["assignee"]["avatar_url"], "https://avatar.example.com/jacek.png")
+
+        # Also verify the immediate broadcast event recorded in board_events preserves rank
+        events = main_module.storage.get_board_events_since(
+            board_id=main_module.settings.jira_board_id,
+            since_seq=latest_seq_before,
+        )
+        issue_updated_events = [ev for ev in events if ev.get("event_type") == "issue_updated"]
+        self.assertGreaterEqual(len(issue_updated_events), 1)
+        first_event_issue = issue_updated_events[0]["payload"]["issue"]
+        self.assertEqual(first_event_issue["rank"], "0|i00001:")
+        self.assertEqual(len(first_event_issue["issue_links"]), len(enriched.issue_links))
+
     def test_update_nonexistent_issue(self) -> None:
         """Verify 404 is returned when updating an invalid issue key."""
         response = self.client.patch(

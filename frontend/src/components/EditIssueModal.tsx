@@ -121,7 +121,7 @@ export function EditIssueModal({ issue, taskKey, isOpen, onClose }: EditIssueMod
       setAssigneeName(
         issue.assignee?.displayName || issue.assignee?.display_name || ''
       );
-      setAssigneeAccountId(issue.assignee?.accountId || '');
+      setAssigneeAccountId(issue.assignee?.accountId || issue.assignee?.account_id || '');
       setDueDate(issue.due_date ?? issue.dueDate ?? '');
       setStartDate(issue.start_date ?? issue.startDate ?? '');
       setRecreateAfter(issue.recreate_after ?? issue.recreateAfter ?? '');
@@ -342,7 +342,7 @@ export function EditIssueModal({ issue, taskKey, isOpen, onClose }: EditIssueMod
       priority !== (issue.priority || 'medium') ||
       statusName !== (issue.status?.name || '') ||
       assigneeName !== (issue.assignee?.displayName || issue.assignee?.display_name || '') ||
-      assigneeAccountId !== (issue.assignee?.accountId || '') ||
+      assigneeAccountId !== (issue.assignee?.accountId || issue.assignee?.account_id || '') ||
       dueDate !== (issue.due_date ?? issue.dueDate ?? '') ||
       startDate !== (issue.start_date ?? issue.startDate ?? '') ||
       recreateAfter !== (issue.recreate_after ?? issue.recreateAfter ?? '')

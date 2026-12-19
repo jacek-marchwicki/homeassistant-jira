@@ -320,6 +320,70 @@ describe('Zustand BoardStore', () => {
     expect(syncedIssue?._optimisticState).toBe('synced');
   });
 
+  it('updateIssueOptimistic preserves existing rank if PATCH response omits rank', async () => {
+    const topIssue: JiraIssue = {
+      ...mockIssue,
+      key: 'PROJ-101',
+      rank: '0|hzzzzz:',
+    };
+    const secondIssue: JiraIssue = {
+      ...mockIssue,
+      id: '102',
+      key: 'PROJ-102',
+      summary: 'Second Issue',
+      rank: '0|i00001:',
+    };
+    useBoardStore.setState({ issues: [topIssue, secondIssue] });
+
+    const { rank: _omittedRank, ...responseWithoutRank } = topIssue;
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        ...responseWithoutRank,
+        rank: null,
+        summary: 'Edited Top Issue',
+      }),
+    });
+
+    await useBoardStore.getState().updateIssueOptimistic('PROJ-101', {
+      summary: 'Edited Top Issue',
+    });
+
+    const issuesAfter = useBoardStore.getState().issues;
+    expect(issuesAfter.map((i) => i.key)).toEqual(['PROJ-101', 'PROJ-102']);
+    expect(issuesAfter[0].rank).toBe('0|hzzzzz:');
+    expect(issuesAfter[0].summary).toBe('Edited Top Issue');
+  });
+
+  it('handleWsMessage preserves existing rank when issue_updated omits rank so issue stays at top', () => {
+    const topIssue: JiraIssue = {
+      ...mockIssue,
+      key: 'PROJ-101',
+      rank: '0|hzzzzz:',
+    };
+    const secondIssue: JiraIssue = {
+      ...mockIssue,
+      id: '102',
+      key: 'PROJ-102',
+      summary: 'Second Issue',
+      rank: '0|i00001:',
+    };
+    useBoardStore.setState({ issues: [topIssue, secondIssue] });
+
+    useBoardStore.getState().handleWsMessage({
+      event: 'issue_updated',
+      issue: {
+        ...topIssue,
+        rank: null,
+        summary: 'Edited via WS without rank',
+      },
+    });
+
+    const issuesAfter = useBoardStore.getState().issues;
+    expect(issuesAfter.map((i) => i.key)).toEqual(['PROJ-101', 'PROJ-102']);
+    expect(issuesAfter[0].rank).toBe('0|hzzzzz:');
+  });
+
   it('updateIssueOptimistic rolls back on failure', async () => {
     global.fetch = vi.fn().mockResolvedValue({
       ok: false,

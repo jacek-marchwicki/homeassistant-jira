@@ -657,7 +657,9 @@ async function syncTransitionToBackend(
     const updated: JiraIssue = await res.json();
     let shouldReplaceRoute = false;
     set((state) => {
-      const nextIssues = reconcileIssueMutationResponse(state.issues, issueKey, updated);
+      const nextIssues = reconcileIssueMutationResponse(state.issues, issueKey, updated, {
+        fallbackRank: originalIssue.rank ?? undefined,
+      });
       const editingWasOld = updated.key !== issueKey && state.editingIssue?.key === issueKey;
       const routeWasOld = updated.key !== issueKey && state.routeTaskKey === issueKey;
       if (editingWasOld || routeWasOld) {
@@ -1966,7 +1968,9 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
 
       const updated: JiraIssue = await res.json();
       set((state) => ({
-        issues: reconcileIssueMutationResponse(state.issues, issueKey, updated),
+        issues: reconcileIssueMutationResponse(state.issues, issueKey, updated, {
+          fallbackRank: originalIssue.rank ?? undefined,
+        }),
       }));
       persistCurrentBoardState(get);
     } catch (err) {
@@ -2538,9 +2542,11 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
                 };
               } else {
                 const targetKey = effectiveKey || remoteIssue.key;
+                const existingIssue = state.issues.find((i) => i.key === targetKey);
                 return {
                   issues: reconcileIssueMutationResponse(state.issues, targetKey, remoteIssue, {
                     sort: true,
+                    fallbackRank: existingIssue?.rank ?? undefined,
                   }),
                 };
               }
@@ -2906,9 +2912,11 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
         }
         return {
           issues: sortIssuesByRank(
-            state.issues.map((item) =>
-              item.key === incomingIssue.key ? { ...incomingIssue, _optimisticState: 'synced' } : item
-            )
+            state.issues.map((item) => {
+              if (item.key !== incomingIssue.key) return item;
+              const preservedRank = !incomingIssue.rank && item.rank ? { rank: item.rank } : {};
+              return { ...incomingIssue, ...preservedRank, _optimisticState: 'synced' as const };
+            })
           ),
           availableUsers: nextUsers,
           currentUser: nextCurrentUser,

@@ -429,12 +429,15 @@ class SQLiteStorage:
                 avatar_url=row["assignee_avatar_url"],
             )
 
+        resolved_at: str | None = None
         issue_links: list[JiraIssueLink] = []
         if "raw_json" in row.keys() and row["raw_json"]:
             try:
                 raw_data = json.loads(row["raw_json"])
                 raw_links = raw_data.get("issue_links") or raw_data.get("issueLinks") or []
                 issue_links = [JiraIssueLink.model_validate(link) for link in raw_links]
+                raw_resolved = raw_data.get("resolved_at") or raw_data.get("resolvedAt")
+                resolved_at = str(raw_resolved) if raw_resolved is not None else None
             except Exception:
                 issue_links = []
 
@@ -459,6 +462,7 @@ class SQLiteStorage:
             rank=row["rank"] if "rank" in row.keys() else None,
             created_at=row["created_at"],
             updated_at=row["updated_at"],
+            resolved_at=resolved_at,
             issue_links=issue_links,
         )
 

@@ -10,7 +10,11 @@ import httpx
 import pytest
 
 from jira_dashboard.adapters.jira_client import JiraAPIError
-from jira_dashboard.adapters.jira_cloud_client import JiraCloudClient, map_issue_type
+from jira_dashboard.adapters.jira_cloud_client import (
+    JiraCloudClient,
+    map_category_key,
+    map_issue_type,
+)
 from jira_dashboard.config import JiraDashboardSettings
 from jira_dashboard.domain import IssueType, Priority, StatusCategory
 
@@ -2592,6 +2596,268 @@ def test_transition_issue_category_only_already_in_category_is_idempotent_noop()
         assert post_calls == 0
         assert result.status.name == "Closed"
         assert result.status.category == StatusCategory.DONE
+        await client.close()
+
+    asyncio.run(_test())
+
+
+def test_get_transitions_returns_jira_transitions_with_polish_status() -> None:
+    """Verify get_transitions queries Jira /transitions and parses JiraTransition objects."""
+
+    async def _test() -> None:
+        def handler(request: httpx.Request) -> httpx.Response:
+            if (
+                request.method == "GET"
+                and request.url.path == "/rest/api/3/issue/HOME-801/transitions"
+            ):
+                return httpx.Response(
+                    200,
+                    json={
+                        "transitions": [
+                            {
+                                "id": "11",
+                                "name": "W toku",
+                                "to": {
+                                    "id": "10010",
+                                    "name": "W toku",
+                                    "statusCategory": {
+                                        "key": "indeterminate",
+                                        "colorName": "yellow",
+                                    },
+                                },
+                            },
+                            {
+                                "id": "21",
+                                "name": "Gotowe",
+                                "to": {
+                                    "id": "10020",
+                                    "name": "Gotowe",
+                                    "statusCategory": {"key": "done", "colorName": "green"},
+                                },
+                            },
+                        ]
+                    },
+                )
+            return httpx.Response(404)
+
+        client = create_mock_client(handler)
+        transitions = await client.get_transitions("HOME-801")
+        assert len(transitions) == 2
+        assert transitions[0].id == "11"
+        assert transitions[0].to_status.id == "10010"
+        assert transitions[0].to_status.name == "W toku"
+        assert transitions[0].to_status.category == StatusCategory.IN_PROGRESS
+        assert transitions[1].id == "21"
+        assert transitions[1].to_status.id == "10020"
+        assert transitions[1].to_status.name == "Gotowe"
+        assert transitions[1].to_status.category == StatusCategory.DONE
+        await client.close()
+
+    asyncio.run(_test())
+
+
+def test_transition_issue_by_transition_id_and_status_id() -> None:
+    """Verify transition_issue prioritizes explicit transition_id and target_status_id."""
+
+    async def _test() -> None:
+        posted_ids: list[str] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            if request.method == "GET" and request.url.path.endswith("/transitions"):
+                return httpx.Response(
+                    200,
+                    json={
+                        "transitions": [
+                            {
+                                "id": "31",
+                                "name": "Complete",
+                                "to": {
+                                    "id": "10050",
+                                    "name": "Gotowe",
+                                    "statusCategory": {"key": "done"},
+                                },
+                            },
+                            {
+                                "id": "41",
+                                "name": "Start",
+                                "to": {
+                                    "id": "10051",
+                                    "name": "W toku",
+                                    "statusCategory": {"key": "indeterminate"},
+                                },
+                            },
+                        ]
+                    },
+                )
+            if request.method == "POST" and request.url.path.endswith("/transitions"):
+                body = json.loads(request.content)
+                posted_ids.append(str(body.get("transition", {}).get("id")))
+                return httpx.Response(204)
+            if request.method == "GET" and request.url.path == "/rest/api/3/issue/HOME-802":
+                return httpx.Response(
+                    200,
+                    json={
+                        "id": "802",
+                        "key": "HOME-802",
+                        "fields": {
+                            "summary": "Localized task",
+                            "priority": {"name": "Medium"},
+                            "issuetype": {"name": "Task"},
+                            "status": {
+                                "id": "10050",
+                                "name": "Gotowe",
+                                "statusCategory": {"key": "done"},
+                            },
+                        },
+                    },
+                )
+            return httpx.Response(404)
+
+        client = create_mock_client(handler)
+        # 1. Explicit transition_id
+        await client.transition_issue("HOME-802", transition_id="41")
+        # 2. Explicit target_status_id even when target_status is English fallback name
+        await client.transition_issue(
+            "HOME-802",
+            target_category=StatusCategory.DONE,
+            target_status="Done",
+            target_status_id="10050",
+        )
+        assert posted_ids == ["41", "31"]
+        await client.close()
+
+    asyncio.run(_test())
+
+
+def test_transition_issue_allow_category_fallback_for_polish_workflow() -> None:
+    """When allow_category_fallback=True, English target_status mismatch falls back to DONE."""
+
+    async def _test() -> None:
+        posted_ids: list[str] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            if request.method == "GET" and request.url.path.endswith("/transitions"):
+                return httpx.Response(
+                    200,
+                    json={
+                        "transitions": [
+                            {
+                                "id": "99",
+                                "name": "Zakończ",
+                                "to": {
+                                    "id": "10099",
+                                    "name": "Gotowe",
+                                    "statusCategory": {"key": "done"},
+                                },
+                            }
+                        ]
+                    },
+                )
+            if request.method == "POST" and request.url.path.endswith("/transitions"):
+                body = json.loads(request.content)
+                posted_ids.append(str(body.get("transition", {}).get("id")))
+                return httpx.Response(204)
+            if request.method == "GET" and request.url.path == "/rest/api/3/issue/HOME-803":
+                return httpx.Response(
+                    200,
+                    json={
+                        "id": "803",
+                        "key": "HOME-803",
+                        "fields": {
+                            "summary": "Polish Done task",
+                            "priority": {"name": "Medium"},
+                            "issuetype": {"name": "Task"},
+                            "status": {
+                                "id": "10099",
+                                "name": "Gotowe",
+                                "statusCategory": {"key": "done"},
+                            },
+                        },
+                    },
+                )
+            return httpx.Response(404)
+
+        client = create_mock_client(handler)
+        updated = await client.transition_issue(
+            "HOME-803",
+            target_category=StatusCategory.DONE,
+            target_status="Done",
+            allow_category_fallback=True,
+        )
+        assert posted_ids == ["99"]
+        assert updated.status.category == StatusCategory.DONE
+        assert updated.status.name == "Gotowe"
+        await client.close()
+
+    asyncio.run(_test())
+
+
+def test_map_category_key_supports_polish_review_and_blocked() -> None:
+    """Verify map_category_key handles Polish In Review and Blocked status names."""
+    assert map_category_key("indeterminate", "W przeglądzie") == StatusCategory.IN_REVIEW
+    assert map_category_key("indeterminate", "Przeglad") == StatusCategory.IN_REVIEW
+    assert map_category_key("new", "Zablokowane") == StatusCategory.BLOCKED
+    assert map_category_key("indeterminate", "Blokada") == StatusCategory.BLOCKED
+    assert map_category_key("done", "Gotowe") == StatusCategory.DONE
+
+
+def test_update_issue_forwards_status_id_to_transition() -> None:
+    """Verify update_issue forwards status_id as target_status_id to transition_issue."""
+
+    async def _test() -> None:
+        posted_ids: list[str] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            if request.method == "GET" and request.url.path.endswith("/transitions"):
+                return httpx.Response(
+                    200,
+                    json={
+                        "transitions": [
+                            {
+                                "id": "55",
+                                "name": "Zakończ",
+                                "to": {
+                                    "id": "10055",
+                                    "name": "Ukończone",
+                                    "statusCategory": {"key": "done"},
+                                },
+                            }
+                        ]
+                    },
+                )
+            if request.method == "POST" and request.url.path.endswith("/transitions"):
+                body = json.loads(request.content)
+                posted_ids.append(str(body.get("transition", {}).get("id")))
+                return httpx.Response(204)
+            if request.method == "GET" and request.url.path == "/rest/api/3/issue/HOME-804":
+                return httpx.Response(
+                    200,
+                    json={
+                        "id": "804",
+                        "key": "HOME-804",
+                        "fields": {
+                            "summary": "Updated via ID",
+                            "priority": {"name": "Medium"},
+                            "issuetype": {"name": "Task"},
+                            "status": {
+                                "id": "10055",
+                                "name": "Ukończone",
+                                "statusCategory": {"key": "done"},
+                            },
+                        },
+                    },
+                )
+            return httpx.Response(404)
+
+        client = create_mock_client(handler)
+        updated = await client.update_issue(
+            "HOME-804",
+            status_id="10055",
+            status_name="Done",
+            status_category=StatusCategory.DONE,
+        )
+        assert posted_ids == ["55"]
+        assert updated.status.id == "10055"
         await client.close()
 
     asyncio.run(_test())

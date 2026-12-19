@@ -104,16 +104,27 @@ export function translateIssueType(locale: SupportedLocale, issueType: string): 
 const STANDARD_STATUS_KEY_MAP: Record<string, TranslationKey> = {
   backlog: 'status.backlog',
   ready: 'status.ready',
+  'gotowe do realizacji': 'status.ready',
   'to do': 'status.todo',
   todo: 'status.todo',
+  'do zrobienia': 'status.todo',
   'in progress': 'status.inProgress',
   'in-progress': 'status.inProgress',
   inprogress: 'status.inProgress',
+  'w toku': 'status.inProgress',
+  'w trakcie': 'status.inProgress',
   'in review': 'status.inReview',
   'in-review': 'status.inReview',
   inreview: 'status.inReview',
+  'w przeglądzie': 'status.inReview',
+  'w przegladzie': 'status.inReview',
   done: 'status.done',
+  gotowe: 'status.done',
+  ukończone: 'status.done',
+  ukonczone: 'status.done',
+  zrobione: 'status.done',
   blocked: 'status.blocked',
+  zablokowane: 'status.blocked',
 };
 
 /**

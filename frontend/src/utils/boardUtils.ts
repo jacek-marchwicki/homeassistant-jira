@@ -1,6 +1,13 @@
 import type { DragEndEvent } from '@dnd-kit/core';
 import { arrayMove } from '@dnd-kit/sortable';
-import { BoardColumn, JiraIssue, JiraStatusCategory, JiraUser } from '../types/jira.ts';
+import {
+  BoardColumn,
+  JiraIssue,
+  JiraStatus,
+  JiraStatusCategory,
+  JiraTransition,
+  JiraUser,
+} from '../types/jira.ts';
 
 const CATEGORY_COLORS: Record<JiraStatusCategory, string> = {
   todo: 'var(--jira-status-todo)',
@@ -379,17 +386,20 @@ export function filterIssuesForColumn(
 
 export interface StatusOption {
   id: string;
+  statusId?: string;
   name: string;
   category: JiraStatusCategory;
+  transitionId?: string;
 }
 
 /**
  * Returns all available statuses for issue status selectors,
- * ensuring Backlog is always an available option.
+ * ensuring Backlog is always an available option and preserving real Jira status IDs.
  */
 export function getAvailableStatuses(columns: BoardColumn[]): StatusOption[] {
   const options: StatusOption[] = (columns || []).map((c) => ({
     id: c.id,
+    statusId: c.status_ids?.[0],
     name: c.name,
     category: c.category,
   }));
@@ -401,6 +411,52 @@ export function getAvailableStatuses(columns: BoardColumn[]): StatusOption[] {
       name: 'Backlog',
       category: 'todo',
     });
+  }
+
+  return options;
+}
+
+/**
+ * Converts per-issue Jira workflow transitions into StatusOption items,
+ * prepending the issue's current status if it is not already listed.
+ */
+export function transitionsToStatusOptions(
+  transitions: JiraTransition[],
+  currentStatus?: JiraStatus | null
+): StatusOption[] {
+  const options: StatusOption[] = [];
+  const seenNames = new Set<string>();
+
+  if (currentStatus?.name) {
+    const norm = currentStatus.name.trim().toLowerCase();
+    seenNames.add(norm);
+    options.push({
+      id: currentStatus.id || `status-${norm}`,
+      statusId: currentStatus.id,
+      name: currentStatus.name,
+      category: currentStatus.category,
+    });
+  }
+
+  for (const tr of transitions || []) {
+    const target = tr.to_status || tr.toStatus;
+    if (!target?.name) continue;
+    const norm = target.name.trim().toLowerCase();
+    const existingIdx = options.findIndex((o) => o.name.trim().toLowerCase() === norm);
+    const opt: StatusOption = {
+      id: `tr-${tr.id}`,
+      statusId: target.id,
+      name: target.name,
+      category: target.category,
+      transitionId: tr.id,
+    };
+    if (existingIdx !== -1) {
+      // Preserve transitionId if current status also has a self-transition
+      options[existingIdx] = { ...options[existingIdx], ...opt };
+    } else if (!seenNames.has(norm)) {
+      seenNames.add(norm);
+      options.push(opt);
+    }
   }
 
   return options;
@@ -923,6 +979,12 @@ export function calculateRankBetween(
   return res;
 }
 
+export interface TransitionOptions {
+  targetStatusId?: string;
+  transitionId?: string;
+  allowCategoryFallback?: boolean;
+}
+
 export interface KanbanDragEndParams {
   issues: JiraIssue[];
   columns: BoardColumn[];
@@ -933,7 +995,8 @@ export interface KanbanDragEndParams {
   transitionIssueOptimistic: (
     issueKey: string,
     category: JiraStatusCategory,
-    targetStatus?: string
+    targetStatus?: string,
+    options?: TransitionOptions
   ) => Promise<void> | void;
   rankIssueOptimistic: (
     issueKey: string,

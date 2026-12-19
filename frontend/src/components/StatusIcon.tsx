@@ -13,7 +13,16 @@ export function StatusIcon({ category, statusName, className }: StatusIconProps)
   const normCat = (category || '').toLowerCase();
   const normName = (statusName || '').toLowerCase();
 
-  if (normCat === 'done' || normName.includes('done') || normName.includes('complete') || normName.includes('closed')) {
+  if (
+    normCat === 'done' ||
+    ((!normCat || normCat === 'unknown') &&
+      (normName.includes('done') ||
+        normName.includes('complete') ||
+        normName.includes('closed') ||
+        normName === 'gotowe' ||
+        normName.includes('ukończ') ||
+        normName.includes('zrobione')))
+  ) {
     const label = t('status.iconLabel', { status: t('status.done') });
     return (
       <span title={label} className="inline-flex items-center shrink-0">
@@ -29,6 +38,8 @@ export function StatusIcon({ category, statusName, className }: StatusIconProps)
     normCat === 'in_review' ||
     normCat === 'inreview' ||
     normName.includes('review') ||
+    normName.includes('przegląd') ||
+    normName.includes('przeglad') ||
     normName.includes('qa')
   ) {
     const label = t('status.iconLabel', { status: t('status.inReview') });
@@ -46,7 +57,9 @@ export function StatusIcon({ category, statusName, className }: StatusIconProps)
     normCat === 'inprogress' ||
     normName.includes('progress') ||
     normName.includes('working') ||
-    normName.includes('doing')
+    normName.includes('doing') ||
+    normName.includes('w toku') ||
+    normName.includes('w trakcie')
   ) {
     const label = t('status.iconLabel', { status: t('status.inProgress') });
     return (
@@ -59,7 +72,13 @@ export function StatusIcon({ category, statusName, className }: StatusIconProps)
     );
   }
 
-  if (normCat === 'blocked' || normName.includes('blocked') || normName.includes('halted')) {
+  if (
+    normCat === 'blocked' ||
+    normName.includes('blocked') ||
+    normName.includes('halted') ||
+    normName.includes('zablok') ||
+    normName.includes('blokad')
+  ) {
     const label = t('status.iconLabel', { status: t('status.blocked') });
     return (
       <span title={label} className="inline-flex items-center shrink-0">

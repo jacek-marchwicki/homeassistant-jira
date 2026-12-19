@@ -121,7 +121,10 @@ export function IssueCard({
 
     const doneCol = columns.find((c) => c.category === 'done');
     runWithViewTransition(() => {
-      markIssueDoneWithUndo(issue.key, 'done', doneCol?.name);
+      markIssueDoneWithUndo(issue.key, 'done', doneCol?.name, undefined, {
+        targetStatusId: doneCol?.status_ids?.[0],
+        allowCategoryFallback: true,
+      });
     });
 
     if (isLastChildTask) {

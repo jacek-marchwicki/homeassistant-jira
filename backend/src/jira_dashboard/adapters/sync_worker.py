@@ -151,6 +151,12 @@ class JiraSyncWorker:
                     if exc.status_code in (401, 403) and "scope does not match" in str(exc).lower():
                         is_unrecoverable = True
                         error_msg = f"Missing Jira OAuth scope ('write:issue:jira-software'): {exc}"
+                    elif exc.status_code in (400, 404, 422) and action_type in (
+                        "transition_issue",
+                        "update_issue",
+                        "rank_issue",
+                    ):
+                        is_unrecoverable = True
                     elif (
                         action_type == "create_issue"
                         and not (current_item and current_item.get("created_issue_key"))
@@ -175,6 +181,29 @@ class JiraSyncWorker:
                         "failed",
                         error_message=error_msg,
                     )
+                    if (
+                        isinstance(exc, JiraAPIError)
+                        and exc.status_code in (400, 422)
+                        and action_type in ("transition_issue", "update_issue")
+                        and not is_temp_issue_key(issue_key)
+                    ):
+                        try:
+                            remote = await self.jira_client.get_issue(issue_key)
+                        except Exception:
+                            remote = None
+                        if remote is not None:
+                            self.storage.upsert_issue(remote)
+                            await self._broadcast(
+                                {
+                                    "event": "issue_updated",
+                                    "issue_key": remote.key,
+                                    "board_id": payload.get("board_id"),
+                                    "status_category": remote.status.category.value,
+                                    "status_name": remote.status.name,
+                                    "issue": remote.model_dump(),
+                                    "error_message": error_msg,
+                                }
+                            )
                 else:
                     self.storage.update_outbox_status(
                         outbox_id,
@@ -345,11 +374,17 @@ class JiraSyncWorker:
             StatusCategory(payload["target_category"]) if payload.get("target_category") else None
         )
         target_status = payload.get("target_status")
+        target_status_id = payload.get("target_status_id")
+        transition_id = payload.get("transition_id")
+        allow_category_fallback = bool(payload.get("allow_category_fallback", False))
 
         updated = await self.jira_client.transition_issue(
             issue_key,
             target_category=target_category,
             target_status=target_status,
+            target_status_id=target_status_id,
+            transition_id=transition_id,
+            allow_category_fallback=allow_category_fallback,
         )
 
         self.storage.upsert_issue(updated)
@@ -435,6 +470,8 @@ class JiraSyncWorker:
             priority=priority,
             status_category=status_category,
             status_name=payload.get("status_name"),
+            status_id=payload.get("status_id"),
+            transition_id=payload.get("transition_id"),
             assignee_name=payload.get("assignee_name"),
             assignee_account_id=payload.get("assignee_account_id"),
             story_points=payload.get("story_points"),

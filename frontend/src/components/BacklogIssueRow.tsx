@@ -13,7 +13,7 @@ import { JiraIssue, JiraStatusCategory } from '../types/jira.ts';
 import { AssigneeAvatar } from './AssigneeAvatar.tsx';
 import { IssueTypeIcon } from './IssueTypeIcon.tsx';
 import { PriorityIcon } from './PriorityIcon.tsx';
-import { StatusSelect } from './StatusSelect.tsx';
+import { StatusSelect, StatusOption } from './StatusSelect.tsx';
 import {
   getAvailableStatuses,
   getCategoryColorVar,
@@ -82,7 +82,20 @@ export function BacklogIssueRow({ issue, isDragOverlay = false, now }: BacklogIs
       (s) => s.name.toLowerCase() === statusName.toLowerCase()
     );
     const cat = category || chosenStatus?.category || 'todo';
-    transitionIssueOptimistic(issue.key, cat, statusName);
+    transitionIssueOptimistic(
+      issue.key,
+      cat,
+      statusName,
+      chosenStatus?.statusId ? { targetStatusId: chosenStatus.statusId } : undefined
+    );
+  };
+
+  const handleStatusOptionSelect = (opt: StatusOption) => {
+    const cat = opt.category || 'todo';
+    transitionIssueOptimistic(issue.key, cat, opt.name, {
+      targetStatusId: opt.statusId,
+      transitionId: opt.transitionId,
+    });
   };
 
   const isDone = issue.status.category === 'done';
@@ -259,6 +272,7 @@ export function BacklogIssueRow({ issue, isDragOverlay = false, now }: BacklogIs
           id={`backlog-status-select-${issue.key}${isDragOverlay ? '-overlay' : ''}`}
           value={issue.status.name}
           onChange={handleStatusSelect}
+          onSelectOption={handleStatusOptionSelect}
           options={statusOptions}
           size="sm"
           ariaLabel={t('issue.changeStatusFor', { key: issue.key })}

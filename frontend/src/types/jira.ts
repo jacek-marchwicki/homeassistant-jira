@@ -36,7 +36,8 @@ export interface JiraComment {
 export interface JiraTransition {
   id: string;
   name: string;
-  toStatus: JiraStatus;
+  toStatus?: JiraStatus;
+  to_status?: JiraStatus;
 }
 
 export interface JiraLinkedIssue {
@@ -123,6 +124,7 @@ export interface IssueUpdatePayload {
   status_id?: string;
   status_category?: JiraStatusCategory;
   status_name?: string;
+  transition_id?: string;
   assignee_name?: string | null;
   assignee_account_id?: string | null;
   story_points?: number;
@@ -141,6 +143,7 @@ export interface IssueCreatePayload {
   status_id?: string;
   status_category?: JiraStatusCategory;
   status_name?: string;
+  transition_id?: string;
   assignee_name?: string | null;
   assignee_account_id?: string | null;
   story_points?: number;

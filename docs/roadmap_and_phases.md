@@ -923,4 +923,24 @@ This document details the architectural phases, delivered features, and evolutio
   - Full-stack Playwright E2E test (`27. Issue Editing: preserves rank and keeps edited card in place without jumping off-screen`) in [`fullstack_e2e.spec.ts`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/tests/integration/fullstack_e2e.spec.ts).
   - Verified with full local CI (`./scripts/run_ci_locally.py --e2e`).
 
+---
+
+### Phase 31: ID-Based Workflow Transitions, Per-Issue Transition Discovery & Bidirectional Polish/English Status Support
+
+- **Overview**:
+  Hardened Jira workflow transitions across frontend, backend, and offline synchronization by introducing per-issue transition discovery, passing real Jira status and transition IDs, enabling safe category fallback for one-tap Quick Done across multilingual Jira workflows, removing English-only status heuristics, and failing fast on deterministic `400`/`404`/`422` Jira rejections.
+- **Key Enhancements**:
+  - **Per-Issue Transition Discovery & ID-First Matching (`main.py`, `jira_cloud_client.py`, `jira_client.py`, `EditIssueModal.tsx`)**:
+    - Added `GET /api/issues/{key}/transitions` backed by Jira Cloud `GET /rest/api/3/issue/{key}/transitions` (`JiraTransition`), populating `EditIssueModal` with reachable workflow transitions for the specific issue while gracefully falling back to project columns offline.
+    - Extended `TransitionRequest`, `IssueUpdateRequest`, `SyncWorker`, `StatusOption`, and `boardStore` to pass and prioritize `transition_id` and `target_status_id` (`statusId` from `BoardColumn.status_ids` / `JiraTransition.to_status.id`) so transitions remain resilient to Jira status renames or localization.
+  - **Language-Independent Quick Done & Bidirectional Polish/English Status Handling (`IssueCard.tsx`, `translate.ts`, `StatusIcon.tsx`, `models.py`)**:
+    - Updated `IssueCard` Quick Done (`markIssueDoneWithUndo`) to pass `targetStatusId` and `allowCategoryFallback: true`, ensuring one-tap completion succeeds even if a Jira project uses Polish status names (`"Gotowe"`) or distinct per-issue-type Done statuses.
+    - Added shared `infer_status_category` helper in [`models.py`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/backend/src/jira_dashboard/domain/models.py), expanded [`map_category_key`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/backend/src/jira_dashboard/adapters/jira_cloud_client.py) and [`StatusIcon.tsx`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/components/StatusIcon.tsx) with Polish status tokens (`"W przeglądzie"`, `"Zablokowane"`, `"W toku"`, `"Gotowe"`), and made [`translateStatus`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/i18n/translate.ts) bidirectional between English and Polish.
+  - **Deterministic Rejection Rollback in `SyncWorker` (`sync_worker.py`)**:
+    - Marked `400`, `404`, and `422` Jira API errors on transitions/updates/ranking as unrecoverable (`failed`), preventing infinite retry loops and immediately restoring remote state in SQLite with an `issue_updated` WebSocket broadcast.
+- **Testing & Verification**:
+  - Backend unit & integration tests in [`test_jira_cloud_client.py`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/backend/tests/test_jira_cloud_client.py), [`test_api.py`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/backend/tests/test_api.py), and [`test_sync_worker.py`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/backend/tests/test_sync_worker.py).
+  - Frontend unit, component, and offline reactivity tests in [`i18n.test.ts`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/i18n/i18n.test.ts), [`boardUtils.test.ts`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/utils/boardUtils.test.ts), [`StatusSelect.test.tsx`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/components/StatusSelect.test.tsx), [`IssueCard.test.tsx`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/components/IssueCard.test.tsx), [`EditIssueModal.test.tsx`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/components/EditIssueModal.test.tsx), [`boardStore.test.ts`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/store/boardStore.test.ts), and [`offlineReactivity.test.ts`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/store/offlineReactivity.test.ts).
+  - Full-stack Playwright E2E test (`28. Per-issue workflow transitions & ID-based status updates in Edit modal and Polish Quick Done`) and full local CI verification (`./scripts/run_ci_locally.py --visual --e2e`).
+
 

@@ -929,3 +929,134 @@ def test_sync_worker_fails_orphaned_temp_followup_and_defers_if_claimed_while_ac
         assert deferred_after["retry_count"] == 0
 
     asyncio.run(_test())
+
+
+def test_sync_worker_transition_400_marks_failed_and_rolls_back_storage() -> None:
+    """Deterministic 400 transition error marks outbox failed, restores storage, and broadcasts."""
+
+    async def _test() -> None:
+        storage = SQLiteStorage(":memory:")
+        storage.init_db()
+        fake_jira = FakeJiraClient()
+        fake_jira.reset()
+        fake_jira.simulate_transition_failure = True
+        fake_jira.failure_status_code = 400
+        fake_jira.failure_message = "No transition available to move PROJ-101 to 'Done'"
+
+        broadcast_events: list[dict[str, Any]] = []
+
+        async def mock_broadcast(msg: dict[str, Any]) -> None:
+            broadcast_events.append(msg)
+
+        worker = JiraSyncWorker(storage, fake_jira, ws_broadcast_func=mock_broadcast)
+
+        remote_issue = await fake_jira.get_issue("PROJ-101")
+        assert remote_issue is not None
+        assert remote_issue.status.category == StatusCategory.TODO
+
+        # Simulate optimistic local Done status saved before background sync
+        optimistic_issue = remote_issue.model_copy(
+            update={"status": JiraStatus(id="4", name="Done", category=StatusCategory.DONE)}
+        )
+        storage.upsert_issue(optimistic_issue)
+
+        outbox_id = storage.enqueue_outbox(
+            client_mutation_id="mut-reject-400",
+            action_type="transition_issue",
+            issue_key="PROJ-101",
+            payload={"target_category": "done", "target_status": "Done"},
+            base_updated_at=remote_issue.updated_at,
+        )
+
+        processed = await worker.process_next_pending()
+        assert processed is False
+
+        item = storage.get_outbox_item(outbox_id)
+        assert item is not None
+        assert item["status"] == "failed"
+        assert storage.get_pending_outbox() == []
+
+        # Local storage rolled back to remote state
+        restored = storage.get_issue("PROJ-101")
+        assert restored is not None
+        assert restored.status.category == StatusCategory.TODO
+
+        # Broadcast emitted so connected UIs reconcile back to remote state
+        assert any(
+            evt.get("event") == "issue_updated"
+            and evt.get("issue_key") == "PROJ-101"
+            and evt.get("status_category") == "todo"
+            for evt in broadcast_events
+        )
+
+    asyncio.run(_test())
+
+
+def test_sync_worker_forwards_status_id_and_transition_id() -> None:
+    """Verify SyncWorker forwards transition_id, target_status_id, fallback flag, and status_id."""
+
+    async def _test() -> None:
+        storage = SQLiteStorage(":memory:")
+        storage.init_db()
+        recorded_transitions: list[dict[str, Any]] = []
+        recorded_updates: list[dict[str, Any]] = []
+
+        class RecordingFakeJira(FakeJiraClient):
+            async def transition_issue(self, issue_key: str, **kwargs: Any) -> JiraIssue:
+                recorded_transitions.append({"issue_key": issue_key, **kwargs})
+                return await super().transition_issue(issue_key, **kwargs)
+
+            async def update_issue(self, issue_key: str, **kwargs: Any) -> JiraIssue:
+                recorded_updates.append({"issue_key": issue_key, **kwargs})
+                return await super().update_issue(issue_key, **kwargs)
+
+        fake_jira = RecordingFakeJira()
+        fake_jira.reset()
+        worker = JiraSyncWorker(storage, fake_jira)
+
+        remote_issue = await fake_jira.get_issue("PROJ-101")
+        assert remote_issue is not None
+        storage.upsert_issue(remote_issue)
+
+        storage.enqueue_outbox(
+            client_mutation_id="mut-trans-ids",
+            action_type="transition_issue",
+            issue_key="PROJ-101",
+            payload={
+                "target_category": "done",
+                "target_status": "Gotowe",
+                "target_status_id": "10050",
+                "transition_id": "31",
+                "allow_category_fallback": True,
+            },
+            base_updated_at=remote_issue.updated_at,
+        )
+        assert await worker.process_next_pending() is True
+        assert recorded_transitions == [
+            {
+                "issue_key": "PROJ-101",
+                "target_category": StatusCategory.DONE,
+                "target_status": "Gotowe",
+                "target_status_id": "10050",
+                "transition_id": "31",
+                "allow_category_fallback": True,
+            }
+        ]
+
+        refreshed = await fake_jira.get_issue("PROJ-101")
+        assert refreshed is not None
+        storage.enqueue_outbox(
+            client_mutation_id="mut-upd-id",
+            action_type="update_issue",
+            issue_key="PROJ-101",
+            payload={
+                "status_id": "10051",
+                "status_name": "W toku",
+                "status_category": "inprogress",
+            },
+            base_updated_at=refreshed.updated_at,
+        )
+        assert await worker.process_next_pending() is True
+        assert recorded_updates[0]["status_id"] == "10051"
+
+    asyncio.run(_test())

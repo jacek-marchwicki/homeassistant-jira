@@ -6,14 +6,17 @@ import { useTranslation } from '../i18n/index.ts';
 
 export interface StatusOption {
   id?: string;
+  statusId?: string;
   name: string;
   category?: JiraStatusCategory;
+  transitionId?: string;
 }
 
 export interface StatusSelectProps {
   id?: string;
   value: string;
   onChange: (statusName: string, category?: JiraStatusCategory) => void;
+  onSelectOption?: (option: StatusOption) => void;
   options: StatusOption[];
   size?: 'sm' | 'md';
   disabled?: boolean;
@@ -26,6 +29,7 @@ export function StatusSelect({
   id,
   value,
   onChange,
+  onSelectOption,
   options,
   size = 'md',
   disabled = false,
@@ -80,6 +84,7 @@ export function StatusSelect({
           : (currentIndex - 1 + options.length) % options.length;
       if (options[nextIndex]) {
         onChange(options[nextIndex].name, options[nextIndex].category);
+        onSelectOption?.(options[nextIndex]);
       }
     }
   };
@@ -100,6 +105,9 @@ export function StatusSelect({
         onChange={(e) => {
           const chosen = options.find((opt) => opt.name === e.target.value);
           onChange(e.target.value, chosen?.category);
+          if (chosen) {
+            onSelectOption?.(chosen);
+          }
         }}
         className="sr-only"
         tabIndex={-1}
@@ -165,6 +173,7 @@ export function StatusSelect({
                 onClick={(e) => {
                   e.stopPropagation();
                   onChange(opt.name, opt.category);
+                  onSelectOption?.(opt);
                   setIsOpen(false);
                 }}
                 className={`flex items-center justify-between gap-2.5 ${

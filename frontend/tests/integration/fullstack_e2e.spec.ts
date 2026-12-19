@@ -1480,6 +1480,60 @@ test.describe('Full-Stack Dashboard Integration (Frontend <-> FastAPI <-> Fake J
       expect(ev.rank, `WS issue_updated seq=${String(ev.seq)} dropped rank`).toBeTruthy();
     }
   });
+
+  test('28. Per-issue workflow transitions & ID-based status updates in Edit modal and Polish Quick Done', async ({
+    page,
+  }) => {
+    // 1. Open PROJ-101 Edit modal and verify GET /api/issues/PROJ-101/transitions is fetched
+    const transitionsPromise = page.waitForResponse(
+      (res) => res.url().includes('/api/issues/PROJ-101/transitions') && res.status() === 200
+    );
+    const proj101Card = page.locator('[data-testid="issue-card-PROJ-101"]').first();
+    await expect(proj101Card).toBeVisible();
+    await proj101Card.click();
+
+    const transitionsRes = await transitionsPromise;
+    const transitionsData = await transitionsRes.json();
+    expect(Array.isArray(transitionsData)).toBe(true);
+    expect(transitionsData.length).toBeGreaterThan(0);
+
+    // 2. Select "Done" status and save -> verify PATCH carries status_id and transition_id
+    const statusSelect = page.locator('#edit-status');
+    await expect(statusSelect).toBeAttached();
+    await statusSelect.selectOption('Done');
+
+    const patchPromise = page.waitForRequest(
+      (req) => req.url().includes('/api/issues/PROJ-101') && req.method() === 'PATCH'
+    );
+    await page.getByRole('button', { name: 'Save' }).click();
+
+    const patchReq = await patchPromise;
+    const patchBody = patchReq.postDataJSON();
+    expect(patchBody.status_name).toBe('Done');
+    expect(patchBody.status_category).toBe('done');
+    expect(patchBody.status_id).toBe('4');
+    expect(patchBody.transition_id).toBe('tr-4');
+
+    // 3. Switch UI to Polish and Quick Done PROJ-85 -> verify Polish button & backend sync
+    await page.locator('header [aria-label="Ustawienia"], header [aria-label="Settings"]').click();
+    await page.getByTestId('language-option-pl').click();
+    await page.locator('[aria-label="Wróć do tablicy"]').click();
+
+    const proj85Card = page.locator('[data-testid="issue-card-PROJ-85"]').first();
+    await expect(proj85Card).toBeVisible();
+    const polishDoneBtn = proj85Card.getByRole('button', { name: /Oznacz PROJ-85 jako gotowe/ });
+    await expect(polishDoneBtn).toContainText('Gotowe');
+
+    const quickDonePromise = page.waitForRequest(
+      (req) => req.url().includes('/api/issues/PROJ-85/transition') && req.method() === 'POST',
+      { timeout: 10000 }
+    );
+    await polishDoneBtn.click();
+    const quickDoneReq = await quickDonePromise;
+    const quickDoneBody = quickDoneReq.postDataJSON();
+    expect(quickDoneBody.target_category).toBe('done');
+    expect(quickDoneBody.allow_category_fallback).toBe(true);
+  });
 });
 
 

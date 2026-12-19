@@ -14,13 +14,19 @@ import {
 } from 'lucide-react';
 import clsx from 'clsx';
 import { useBoardStore } from '../store/boardStore.ts';
-import { JiraIssue, JiraIssueType, JiraPriority } from '../types/jira.ts';
-import { getAvailableStatuses, getJiraIssueUrl } from '../utils/boardUtils.ts';
+import { JiraIssue, JiraIssueType, JiraPriority, JiraTransition } from '../types/jira.ts';
+import {
+  getAvailableStatuses,
+  getJiraIssueUrl,
+  isTempIssueKey,
+  transitionsToStatusOptions,
+} from '../utils/boardUtils.ts';
+import { getApiUrl } from '../utils/paths.ts';
 import { IssueTypeIcon } from './IssueTypeIcon.tsx';
 import { AssigneeSelect } from './AssigneeSelect.tsx';
 import { IssueTypeSelect } from './IssueTypeSelect.tsx';
 import { PrioritySelect } from './PrioritySelect.tsx';
-import { StatusSelect } from './StatusSelect.tsx';
+import { StatusSelect, StatusOption } from './StatusSelect.tsx';
 import { CommentsSection } from './CommentsSection.tsx';
 import { RichTextEditor } from './RichTextEditor.tsx';
 import { DatePicker } from './DatePicker.tsx';
@@ -80,6 +86,8 @@ export function EditIssueModal({ issue, taskKey, isOpen, onClose }: EditIssueMod
   const [issueType, setIssueType] = useState<JiraIssueType>('task');
   const [priority, setPriority] = useState<JiraPriority>('medium');
   const [statusName, setStatusName] = useState('');
+  const [selectedStatusOption, setSelectedStatusOption] = useState<StatusOption | null>(null);
+  const [issueTransitions, setIssueTransitions] = useState<JiraTransition[] | null>(null);
   const [assigneeName, setAssigneeName] = useState('');
   const [assigneeAccountId, setAssigneeAccountId] = useState('');
   const [dueDate, setDueDate] = useState('');
@@ -103,7 +111,10 @@ export function EditIssueModal({ issue, taskKey, isOpen, onClose }: EditIssueMod
     }, 120);
   };
 
-  const statusOptions = getAvailableStatuses(columns);
+  const statusOptions =
+    issue && issueTransitions && issueTransitions.length > 0
+      ? transitionsToStatusOptions(issueTransitions, issue.status)
+      : getAvailableStatuses(columns);
   const issueUrl = issue ? getJiraIssueUrl(issue, jiraUrl) : '#';
 
   const createdDate = issue?.created_at ?? issue?.createdAt;
@@ -118,6 +129,8 @@ export function EditIssueModal({ issue, taskKey, isOpen, onClose }: EditIssueMod
       setIssueType(issue.issue_type || issue.issueType || 'task');
       setPriority(issue.priority || 'medium');
       setStatusName(issue.status?.name || '');
+      setSelectedStatusOption(null);
+      setIssueTransitions(null);
       setAssigneeName(
         issue.assignee?.displayName || issue.assignee?.display_name || ''
       );
@@ -129,6 +142,29 @@ export function EditIssueModal({ issue, taskKey, isOpen, onClose }: EditIssueMod
       setIsConfirmingDelete(false);
     }
   }, [issue]);
+
+  // Fetch per-issue available workflow transitions when modal opens for a real issue
+  useEffect(() => {
+    if (!isOpen || !issue?.key || isTempIssueKey(issue.key)) {
+      return;
+    }
+    let cancelled = false;
+    fetch(getApiUrl(`/api/issues/${encodeURIComponent(issue.key)}/transitions`), {
+      credentials: 'include',
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!cancelled && Array.isArray(data) && data.length > 0) {
+          setIssueTransitions(data as JiraTransition[]);
+        }
+      })
+      .catch(() => {
+        // Offline or unreachable: silently keep project-level fallback statuses
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, issue?.key]);
 
   // Handle ESC key to dismiss modal
   useEffect(() => {
@@ -278,18 +314,20 @@ export function EditIssueModal({ issue, taskKey, isOpen, onClose }: EditIssueMod
       return;
     }
 
-    const chosenStatus = statusOptions.find(
-      (s) => s.name.toLowerCase() === statusName.toLowerCase()
-    );
+    const chosenStatus =
+      selectedStatusOption && selectedStatusOption.name.toLowerCase() === statusName.toLowerCase()
+        ? selectedStatusOption
+        : statusOptions.find((s) => s.name.toLowerCase() === statusName.toLowerCase());
 
     updateIssueOptimistic(issue.key, {
       summary: summary.trim(),
       description: description.trim() || null,
       issue_type: issueType,
       priority,
-      status_id: chosenStatus?.id,
+      status_id: chosenStatus?.statusId || chosenStatus?.id,
       status_name: statusName || issue.status.name,
       status_category: chosenStatus?.category || issue.status.category,
+      ...(chosenStatus?.transitionId ? { transition_id: chosenStatus.transitionId } : {}),
       assignee_name: assigneeName,
       assignee_account_id: assigneeAccountId.trim() ? assigneeAccountId.trim() : undefined,
       story_points: issue.story_points ?? issue.storyPoints,
@@ -514,6 +552,7 @@ export function EditIssueModal({ issue, taskKey, isOpen, onClose }: EditIssueMod
                 id="edit-status"
                 value={statusName}
                 onChange={(name) => setStatusName(name)}
+                onSelectOption={(opt) => setSelectedStatusOption(opt)}
                 options={statusOptions}
                 size="md"
               />

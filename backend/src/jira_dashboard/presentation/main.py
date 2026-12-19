@@ -70,6 +70,7 @@ from jira_dashboard.domain import (
     JiraComment,
     JiraIssue,
     JiraStatus,
+    JiraTransition,
     JiraUser,
     Priority,
     StatsPeriod,
@@ -78,6 +79,7 @@ from jira_dashboard.domain import (
     aggregate_task_stats,
     compute_period_range,
     compute_top_rank_and_before_key,
+    infer_status_category,
     is_temp_issue_key,
     issue_sort_key,
     rank_before,
@@ -475,10 +477,13 @@ async def fallback_polling_loop(
 
 
 class TransitionRequest(BaseModel):
-    """Payload to transition an issue to a new status category or status name/ID."""
+    """Payload to transition an issue to a new status category, status name/ID, or transition ID."""
 
     target_category: StatusCategory | None = None
     target_status: str | None = None
+    target_status_id: str | None = None
+    transition_id: str | None = None
+    allow_category_fallback: bool = False
 
 
 class RankIssueRequest(BaseModel):
@@ -500,6 +505,7 @@ class IssueUpdateRequest(BaseModel):
     status_id: str | None = None
     status_category: StatusCategory | None = None
     status_name: str | None = None
+    transition_id: str | None = None
     assignee_name: str | None = None
     assignee_account_id: str | None = None
     story_points: float | None = None
@@ -2225,13 +2231,33 @@ async def get_issue(key: str) -> JiraIssue:
     raise HTTPException(status_code=404, detail=f"Issue {key} not found")
 
 
+@app.get("/api/issues/{key}/transitions", response_model=list[JiraTransition])
+async def get_issue_transitions(key: str) -> list[JiraTransition]:
+    """Return currently available workflow transitions for an issue."""
+    canonical_key = _resolve_canonical_key(key)
+    if is_temp_issue_key(canonical_key):
+        return []
+    try:
+        return await jira_client.get_transitions(canonical_key)
+    except JiraAPIError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+
+
 @app.post("/api/issues/{key}/transition", response_model=JiraIssue)
 async def transition_issue(key: str, request: TransitionRequest) -> JiraIssue:
     """Transition an issue locally immediately, enqueue outbox sync to Jira, and broadcast delta."""
-    if not request.target_category and not request.target_status:
+    if (
+        not request.target_category
+        and not request.target_status
+        and not request.target_status_id
+        and not request.transition_id
+    ):
         raise HTTPException(
             status_code=400,
-            detail="Either target_category or target_status must be provided.",
+            detail=(
+                "Either target_category, target_status, target_status_id, "
+                "or transition_id must be provided."
+            ),
         )
 
     canonical_key = _resolve_canonical_key(key)
@@ -2255,24 +2281,43 @@ async def transition_issue(key: str, request: TransitionRequest) -> JiraIssue:
     orig_updated_at = current_issue.updated_at
     target_cat = request.target_category
     requested_status = (request.target_status or "").strip() or None
+    requested_status_id = (request.target_status_id or "").strip() or None
+    requested_transition_id = (request.transition_id or "").strip() or None
     target_name = requested_status
-    target_status_id: str | None = None
+    target_status_id: str | None = requested_status_id
 
-    if target_name and not target_cat:
-        lowered = target_name.lower()
-        if "done" in lowered:
-            target_cat = StatusCategory.DONE
-        elif "review" in lowered:
-            target_cat = StatusCategory.IN_REVIEW
-        elif "progress" in lowered:
-            target_cat = StatusCategory.IN_PROGRESS
+    board_columns: list[BoardColumn] = []
+    if _cached_board_response is not None and _cached_board_response.columns:
+        board_columns = _cached_board_response.columns
+    else:
+        meta = storage.get_board_meta(settings.jira_board_id)
+        if meta and meta.get("columns"):
+            board_columns = meta["columns"]
+
+    if (target_name or target_status_id) and not target_cat:
+        matched_col: BoardColumn | None = None
+        if target_status_id:
+            matched_col = next(
+                (c for c in board_columns if target_status_id in (c.status_ids or [])),
+                None,
+            )
+        if matched_col is None and target_name:
+            lowered_name = target_name.lower()
+            matched_col = next(
+                (c for c in board_columns if c.name.strip().lower() == lowered_name),
+                None,
+            )
+        if matched_col is not None:
+            target_cat = matched_col.category
+            if not target_name:
+                target_name = matched_col.name
         else:
-            target_cat = StatusCategory.TODO
+            target_cat = infer_status_category(target_name)
     elif target_cat and not target_name:
-        if _cached_board_response is not None and _cached_board_response.columns:
+        if board_columns:
             fallback_col: BoardColumn | None = None
-            matched_col: BoardColumn | None = None
-            for col in _cached_board_response.columns:
+            matched_col = None
+            for col in board_columns:
                 if col.category == target_cat:
                     if target_cat == StatusCategory.TODO and col.name.strip().lower() == "backlog":
                         if fallback_col is None:
@@ -2283,14 +2328,16 @@ async def transition_issue(key: str, request: TransitionRequest) -> JiraIssue:
             chosen_col = matched_col or fallback_col
             if chosen_col is not None:
                 target_name = chosen_col.name
-                target_status_id = (
-                    chosen_col.status_ids[0] if chosen_col.status_ids else chosen_col.id
-                )
+                if not target_status_id:
+                    target_status_id = (
+                        chosen_col.status_ids[0] if chosen_col.status_ids else chosen_col.id
+                    )
         if not target_name:
             default_status = STATUS_MAP.get(target_cat)
             if default_status is not None:
                 target_name = default_status.name
-                target_status_id = default_status.id
+                if not target_status_id:
+                    target_status_id = default_status.id
             else:
                 target_name = target_cat.value.replace("_", " ").title()
 
@@ -2312,17 +2359,25 @@ async def transition_issue(key: str, request: TransitionRequest) -> JiraIssue:
             for x in _cached_board_response.issues
         ]
 
-    # 2. Enqueue outbox action (preserve caller's explicit target_status, never synthetic labels)
+    # 2. Enqueue outbox action (preserve caller's explicit target_status, IDs, and fallback flag)
+    outbox_payload: dict[str, Any] = {
+        "board_id": settings.jira_board_id,
+        "target_category": target_cat.value if target_cat else None,
+        "target_status": requested_status,
+    }
+    if requested_status_id:
+        outbox_payload["target_status_id"] = requested_status_id
+    if requested_transition_id:
+        outbox_payload["transition_id"] = requested_transition_id
+    if request.allow_category_fallback:
+        outbox_payload["allow_category_fallback"] = True
+
     mutation_id = str(uuid.uuid4())
     storage.enqueue_outbox(
         client_mutation_id=mutation_id,
         action_type="transition_issue",
         issue_key=updated_issue.key,
-        payload={
-            "board_id": settings.jira_board_id,
-            "target_category": target_cat.value if target_cat else None,
-            "target_status": requested_status,
-        },
+        payload=outbox_payload,
         base_updated_at=orig_updated_at,
     )
 

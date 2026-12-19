@@ -238,3 +238,36 @@ def compute_top_rank_and_before_key(
         new_rank = "0|i00001:"
 
     return new_rank, rank_before_key
+
+
+def infer_status_category(
+    status_name: str | None, default: StatusCategory = StatusCategory.TODO
+) -> StatusCategory:
+    """Infer a domain StatusCategory from an English or Polish status name."""
+    lowered = (status_name or "").strip().lower()
+    if not lowered:
+        return default
+    if lowered in ("ready", "to do", "todo", "backlog", "do zrobienia", "gotowe do realizacji"):
+        return StatusCategory.TODO
+    if any(tok in lowered for tok in ("block", "zablok", "blokad")):
+        return StatusCategory.BLOCKED
+    if any(tok in lowered for tok in ("review", "przegląd", "przeglad")):
+        return StatusCategory.IN_REVIEW
+    if any(
+        tok in lowered
+        for tok in (
+            "done",
+            "complete",
+            "closed",
+            "gotowe",
+            "ukończone",
+            "ukonczone",
+            "zrobione",
+            "zamknięte",
+            "zamkniete",
+        )
+    ):
+        return StatusCategory.DONE
+    if any(tok in lowered for tok in ("progress", "w toku", "w trakcie")):
+        return StatusCategory.IN_PROGRESS
+    return default

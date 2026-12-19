@@ -65,6 +65,52 @@ class TestPresentationApi(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 404)
 
+    def test_get_issue_transitions_endpoint(self) -> None:
+        """Verify GET /api/issues/{key}/transitions returns available workflow transitions."""
+        response = self.client.get("/api/issues/PROJ-101/transitions")
+        self.assertEqual(response.status_code, 200)
+        transitions = response.json()
+        self.assertIsInstance(transitions, list)
+        self.assertGreater(len(transitions), 0)
+        first = transitions[0]
+        self.assertIn("id", first)
+        self.assertIn("name", first)
+        self.assertIn("to_status", first)
+        self.assertIn("id", first["to_status"])
+        self.assertIn("category", first["to_status"])
+
+    def test_transition_issue_polish_status_and_id_fields(self) -> None:
+        """Verify transition endpoint infers Polish category and stores IDs in outbox."""
+        import json
+
+        import jira_dashboard.presentation.main as main_module
+
+        response = self.client.post(
+            "/api/issues/PROJ-101/transition",
+            json={
+                "target_status": "Gotowe",
+                "target_status_id": "10050",
+                "transition_id": "31",
+                "allow_category_fallback": True,
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertEqual(data["status"]["category"], "done")
+        self.assertEqual(data["status"]["id"], "10050")
+        self.assertEqual(data["status"]["name"], "Gotowe")
+
+        conn = main_module.storage._get_connection()
+        row = conn.execute(
+            "SELECT payload_json FROM sync_outbox WHERE action_type = 'transition_issue' "
+            "AND issue_key = 'PROJ-101' ORDER BY id DESC LIMIT 1;"
+        ).fetchone()
+        self.assertIsNotNone(row)
+        payload = json.loads(row["payload_json"])
+        self.assertEqual(payload.get("target_status_id"), "10050")
+        self.assertEqual(payload.get("transition_id"), "31")
+        self.assertTrue(payload.get("allow_category_fallback"))
+
     def test_update_issue_endpoint(self) -> None:
         """Verify PATCH and PUT /api/issues/{key} updates issue fields."""
         response = self.client.patch(

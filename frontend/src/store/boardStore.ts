@@ -114,12 +114,19 @@ export interface OfflineOutboxItem {
   createdAt: number;
 }
 
+export interface TransitionMutationOptions {
+  targetStatusId?: string;
+  transitionId?: string;
+  allowCategoryFallback?: boolean;
+}
+
 export interface PendingQuickDone {
   issueKey: string;
   originalIssue: JiraIssue;
   timeoutId: ReturnType<typeof setTimeout>;
   targetCategory: JiraStatusCategory;
   targetStatus?: string;
+  options?: TransitionMutationOptions;
   startTime: number;
   durationMs: number;
 }
@@ -543,13 +550,15 @@ export interface BoardStoreState {
   transitionIssueOptimistic: (
     issueKey: string,
     targetCategory: JiraStatusCategory,
-    targetStatus?: string
+    targetStatus?: string,
+    options?: TransitionMutationOptions
   ) => Promise<void>;
   markIssueDoneWithUndo: (
     issueKey: string,
     targetCategory?: JiraStatusCategory,
     targetStatus?: string,
-    delayMs?: number
+    delayMs?: number,
+    options?: TransitionMutationOptions
   ) => void;
   undoQuickDone: () => void;
   flushPendingQuickDone: () => Promise<void>;
@@ -633,14 +642,30 @@ async function syncTransitionToBackend(
   targetCategory: JiraStatusCategory,
   targetStatus: string | undefined,
   get: () => BoardStoreState,
-  set: (fn: ((state: BoardStoreState) => Partial<BoardStoreState>) | Partial<BoardStoreState>) => void
+  set: (fn: ((state: BoardStoreState) => Partial<BoardStoreState>) | Partial<BoardStoreState>) => void,
+  options?: TransitionMutationOptions
 ) {
   try {
-    const payload: { target_category: string; target_status?: string } = {
+    const payload: {
+      target_category: string;
+      target_status?: string;
+      target_status_id?: string;
+      transition_id?: string;
+      allow_category_fallback?: boolean;
+    } = {
       target_category: targetCategory,
     };
     if (targetStatus) {
       payload.target_status = targetStatus;
+    }
+    if (options?.targetStatusId) {
+      payload.target_status_id = options.targetStatusId;
+    }
+    if (options?.transitionId) {
+      payload.transition_id = options.transitionId;
+    }
+    if (options?.allowCategoryFallback) {
+      payload.allow_category_fallback = true;
     }
 
     const res = await fetch(getApiUrl(`/api/issues/${issueKey}/transition`), {
@@ -696,13 +721,24 @@ async function syncTransitionToBackend(
       }, 5000);
     } else {
       // Network failure / offline: keep optimistic state and queue mutation
+      const offlinePayload: Record<string, unknown> = { target_category: targetCategory };
+      if (targetStatus) {
+        offlinePayload.target_status = targetStatus;
+      }
+      if (options?.targetStatusId) {
+        offlinePayload.target_status_id = options.targetStatusId;
+      }
+      if (options?.transitionId) {
+        offlinePayload.transition_id = options.transitionId;
+      }
+      if (options?.allowCategoryFallback) {
+        offlinePayload.allow_category_fallback = true;
+      }
       const outboxItem: OfflineOutboxItem = {
         id: `outbox-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
         action: 'transition_issue',
         issueKey,
-        payload: targetStatus
-          ? { target_category: targetCategory, target_status: targetStatus }
-          : { target_category: targetCategory },
+        payload: offlinePayload,
         createdAt: Date.now(),
       };
       const updatedOutbox = [...get().offlineOutbox, outboxItem];
@@ -1673,7 +1709,8 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
   transitionIssueOptimistic: async (
     issueKey: string,
     targetCategory: JiraStatusCategory,
-    targetStatus?: string
+    targetStatus?: string,
+    options?: TransitionMutationOptions
   ) => {
     // If this issue has a pending quick done, clear it since we are transitioning now
     const pending = get().pendingQuickDone;
@@ -1693,13 +1730,15 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
     }
 
     // 1. Instant Optimistic State Mutation (< 50ms)
-    const targetCol = columns.find(
-      (c) =>
-        (targetStatus && c.name.trim().toLowerCase() === targetStatus.trim().toLowerCase()) ||
-        c.category === targetCategory
-    );
-    const targetStatusId = targetCol?.status_ids?.[0] || targetCol?.id || `col-${targetCategory}`;
-    const targetTitle = targetStatus || targetCol?.name || CATEGORY_TITLES[targetCategory] || targetCategory;
+    const exactNameCol = targetStatus
+      ? columns.find((c) => c.name.trim().toLowerCase() === targetStatus.trim().toLowerCase())
+      : undefined;
+    const targetCol = exactNameCol || columns.find((c) => c.category === targetCategory);
+    const resolvedStatusId = options?.targetStatusId || exactNameCol?.status_ids?.[0];
+    const targetStatusId =
+      resolvedStatusId || targetCol?.status_ids?.[0] || targetCol?.id || `col-${targetCategory}`;
+    const targetTitle =
+      targetStatus || targetCol?.name || CATEGORY_TITLES[targetCategory] || targetCategory;
     const updatedIssues = issues.map((item) => {
       if (item.key !== issueKey) return item;
       return {
@@ -1728,7 +1767,8 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
       targetCategory,
       targetStatus,
       get,
-      set
+      set,
+      options
     );
   },
 
@@ -1736,7 +1776,8 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
     issueKey: string,
     targetCategory: JiraStatusCategory = 'done',
     targetStatus?: string,
-    delayMs = 5000
+    delayMs = 5000,
+    options?: TransitionMutationOptions
   ) => {
     // 0. If previous pending exists, flush it immediately to backend
     const existing = get().pendingQuickDone;
@@ -1748,7 +1789,8 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
         existing.targetCategory,
         existing.targetStatus,
         get,
-        set
+        set,
+        existing.options
       );
     }
 
@@ -1763,13 +1805,15 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
     }
 
     // 1. Instant Optimistic State Mutation (< 50ms)
-    const targetCol = columns.find(
-      (c) =>
-        (targetStatus && c.name.trim().toLowerCase() === targetStatus.trim().toLowerCase()) ||
-        c.category === targetCategory
-    );
-    const targetStatusId = targetCol?.status_ids?.[0] || targetCol?.id || `col-${targetCategory}`;
-    const targetTitle = targetStatus || targetCol?.name || CATEGORY_TITLES[targetCategory] || targetCategory;
+    const exactNameCol = targetStatus
+      ? columns.find((c) => c.name.trim().toLowerCase() === targetStatus.trim().toLowerCase())
+      : undefined;
+    const targetCol = exactNameCol || columns.find((c) => c.category === targetCategory);
+    const resolvedStatusId = options?.targetStatusId || exactNameCol?.status_ids?.[0];
+    const targetStatusId =
+      resolvedStatusId || targetCol?.status_ids?.[0] || targetCol?.id || `col-${targetCategory}`;
+    const targetTitle =
+      targetStatus || targetCol?.name || CATEGORY_TITLES[targetCategory] || targetCategory;
     const updatedIssues = issues.map((item) => {
       if (item.key !== issueKey) return item;
       return {
@@ -1796,7 +1840,8 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
           targetCategory,
           targetStatus,
           get,
-          set
+          set,
+          options
         );
       }
     }, delayMs);
@@ -1810,6 +1855,7 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
         timeoutId,
         targetCategory,
         targetStatus,
+        options,
         startTime: Date.now(),
         durationMs: delayMs,
       },

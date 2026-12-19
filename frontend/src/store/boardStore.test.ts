@@ -3003,5 +3003,36 @@ describe('URL navigation', () => {
       expect(remaining[0].payload.rank_before_key).toBe('HOME-911');
       expect(remaining[0].payload.rank_after_key).toBe('HOME-911');
     });
+
+    it('transitionIssueOptimistic forwards targetStatusId, transitionId, and allowCategoryFallback when provided', async () => {
+      useBoardStore.setState({ issues: [mockIssue] });
+      global.fetch = vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          ...mockIssue,
+          status: { id: '10050', name: 'Gotowe', category: 'done' },
+        }),
+      });
+
+      await useBoardStore.getState().transitionIssueOptimistic('PROJ-101', 'done', 'Gotowe', {
+        targetStatusId: '10050',
+        transitionId: '31',
+        allowCategoryFallback: true,
+      });
+
+      expect(global.fetch).toHaveBeenCalledWith(
+        expect.stringContaining('/api/issues/PROJ-101/transition'),
+        expect.objectContaining({
+          method: 'POST',
+          body: JSON.stringify({
+            target_category: 'done',
+            target_status: 'Gotowe',
+            target_status_id: '10050',
+            transition_id: '31',
+            allow_category_fallback: true,
+          }),
+        })
+      );
+    });
   });
 });

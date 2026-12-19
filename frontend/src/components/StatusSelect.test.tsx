@@ -141,4 +141,48 @@ describe('StatusSelect component', () => {
     expect(id2).toBeTruthy();
     expect(id1).not.toBe(id2);
   });
+
+  it('invokes optional onSelectOption with statusId and transitionId metadata', async () => {
+    const handleChange = vi.fn();
+    const handleSelectOption = vi.fn();
+    const richOptions: StatusOption[] = [
+      { id: 'col-1', statusId: '10001', name: 'Do zrobienia', category: 'todo' },
+      { id: 'tr-31', statusId: '10003', transitionId: '31', name: 'Gotowe', category: 'done' },
+    ];
+
+    await act(async () => {
+      root.render(
+        <StatusSelect
+          value="Do zrobienia"
+          onChange={handleChange}
+          onSelectOption={handleSelectOption}
+          options={richOptions}
+        />
+      );
+    });
+
+    const combobox = container.querySelector('[role="combobox"]') as HTMLDivElement;
+    await act(async () => {
+      combobox.click();
+    });
+
+    // In English UI, Polish Jira status 'Gotowe' renders as 'Done' while preserving raw value 'Gotowe'
+    const doneOption = Array.from(container.querySelectorAll('[role="option"]')).find(
+      (el) => el.textContent?.includes('Done')
+    ) as HTMLDivElement;
+    expect(doneOption).not.toBeUndefined();
+    await act(async () => {
+      doneOption.click();
+    });
+
+    expect(handleChange).toHaveBeenCalledWith('Gotowe', 'done');
+    expect(handleSelectOption).toHaveBeenCalledWith(
+      expect.objectContaining({
+        statusId: '10003',
+        transitionId: '31',
+        name: 'Gotowe',
+        category: 'done',
+      })
+    );
+  });
 });

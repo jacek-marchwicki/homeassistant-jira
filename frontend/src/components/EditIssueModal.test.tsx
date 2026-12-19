@@ -1023,6 +1023,66 @@ function setInputValue(element: HTMLInputElement | HTMLSelectElement | HTMLTextA
       expect(container.textContent).toContain('HOME-15483');
     });
   });
+
+  it('fetches per-issue available transitions and submits real Jira status_id and transition_id', async () => {
+    const updateSpy = vi.fn();
+    useBoardStore.setState({
+      updateIssueOptimistic: updateSpy,
+    });
+
+    const originalFetch = global.fetch;
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => [
+        {
+          id: '31',
+          name: 'Zakończ',
+          to_status: { id: '10050', name: 'Gotowe', category: 'done' },
+        },
+      ],
+    });
+
+    try {
+      await act(async () => {
+        root.render(<EditIssueModal issue={testIssue} isOpen={true} onClose={() => {}} />);
+      });
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      expect(global.fetch).toHaveBeenCalledWith(
+        expect.stringContaining('/api/issues/PROJ-101/transitions'),
+        expect.anything()
+      );
+
+      const statusSelect = container.querySelector('#edit-status') as HTMLSelectElement;
+      expect(statusSelect).not.toBeNull();
+      const optionValues = Array.from(statusSelect.options).map((o) => o.value);
+      expect(optionValues).toContain('Gotowe');
+
+      await act(async () => {
+        statusSelect.value = 'Gotowe';
+        statusSelect.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+
+      const form = container.querySelector('form') as HTMLFormElement;
+      await act(async () => {
+        form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      });
+
+      expect(updateSpy).toHaveBeenCalledWith(
+        'PROJ-101',
+        expect.objectContaining({
+          status_id: '10050',
+          status_name: 'Gotowe',
+          status_category: 'done',
+          transition_id: '31',
+        })
+      );
+    } finally {
+      global.fetch = originalFetch;
+    }
+  });
 });
 
 

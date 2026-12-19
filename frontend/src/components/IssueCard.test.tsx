@@ -167,7 +167,10 @@ describe('IssueCard component', () => {
       doneBtn?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     });
 
-    expect(markDoneSpy).toHaveBeenCalledWith('PROJ-101', 'done', 'Done');
+    expect(markDoneSpy).toHaveBeenCalledWith('PROJ-101', 'done', 'Done', undefined, {
+      targetStatusId: 'col-done',
+      allowCategoryFallback: true,
+    });
   });
 
   it('applies stable viewTransitionName style based on issue key regardless of status, but omits it for drag overlays', async () => {
@@ -314,7 +317,10 @@ describe('IssueCard component', () => {
     });
 
     expect(startViewTransitionSpy).toHaveBeenCalledTimes(1);
-    expect(markDoneSpy).toHaveBeenCalledWith('PROJ-101', 'done', 'Done');
+    expect(markDoneSpy).toHaveBeenCalledWith('PROJ-101', 'done', 'Done', undefined, {
+      targetStatusId: 'col-done',
+      allowCategoryFallback: true,
+    });
 
     delete (document as unknown as { startViewTransition?: unknown }).startViewTransition;
   });
@@ -369,7 +375,10 @@ describe('IssueCard component', () => {
     await act(async () => {
       doneBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     });
-    expect(markDoneSpy).toHaveBeenCalledWith('PROJ-101', 'done', 'Done');
+    expect(markDoneSpy).toHaveBeenCalledWith('PROJ-101', 'done', 'Done', undefined, {
+      targetStatusId: 'col-done',
+      allowCategoryFallback: true,
+    });
     expect(setEditingIssueSpy).not.toHaveBeenCalled();
   });
 
@@ -685,5 +694,46 @@ describe('IssueCard component', () => {
     pills?.forEach((pill) => {
       expect(pill.className).toContain('whitespace-nowrap');
     });
+  });
+
+  it('passes targetStatusId and allowCategoryFallback when Quick Done is clicked on Polish Done column', async () => {
+    const markDoneSpy = vi.fn();
+    act(() => {
+      useBoardStore.setState({
+        columns: [
+          { id: 'col-10001', name: 'Do zrobienia', category: 'todo', status_ids: ['10001'] },
+          { id: 'col-10050', name: 'Gotowe', category: 'done', status_ids: ['10050'] },
+        ],
+        markIssueDoneWithUndo: markDoneSpy,
+      });
+    });
+
+    await act(async () => {
+      root.render(
+        <DndContext>
+          <SortableContext items={[mockIssueTodo.key]}>
+            <IssueCard issue={mockIssueTodo} />
+          </SortableContext>
+        </DndContext>
+      );
+    });
+
+    const doneBtn = container.querySelector('button[aria-label="Mark PROJ-101 as Done"]');
+    expect(doneBtn).not.toBeNull();
+
+    await act(async () => {
+      doneBtn?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+
+    expect(markDoneSpy).toHaveBeenCalledWith(
+      'PROJ-101',
+      'done',
+      'Gotowe',
+      undefined,
+      expect.objectContaining({
+        targetStatusId: '10050',
+        allowCategoryFallback: true,
+      })
+    );
   });
 });

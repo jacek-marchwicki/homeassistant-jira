@@ -30,6 +30,7 @@ from jira_dashboard.domain import (
     JiraIssueLink,
     JiraLinkedIssue,
     JiraStatus,
+    JiraTransition,
     JiraUser,
     Priority,
     StatusCategory,
@@ -54,9 +55,9 @@ def map_category_key(cat_key: str, status_name: str = "") -> StatusCategory:
     lowered_cat = (cat_key or "").strip().lower()
     lowered_name = (status_name or "").strip().lower()
 
-    if "block" in lowered_name:
+    if any(tok in lowered_name for tok in ("block", "zablok", "blokad")):
         return StatusCategory.BLOCKED
-    if "review" in lowered_name:
+    if any(tok in lowered_name for tok in ("review", "przegląd", "przeglad")):
         return StatusCategory.IN_REVIEW
 
     category_mapping: dict[str, StatusCategory] = {
@@ -915,13 +916,52 @@ class JiraCloudClient(JiraClientProtocol):
                 f"Failed to connect to Jira: {self._format_request_error(exc)}", status_code=503
             ) from exc
 
+    async def get_transitions(self, issue_key: str) -> list[JiraTransition]:
+        """Fetch available workflow transitions for an issue via Jira Cloud REST API."""
+        try:
+            res = await self._send_request("GET", f"/rest/api/3/issue/{issue_key}/transitions")
+            self._handle_response_errors(res)
+            data = res.json()
+            raw_transitions = data.get("transitions", [])
+            result: list[JiraTransition] = []
+            for t in raw_transitions:
+                to_data = t.get("to", {}) if isinstance(t.get("to"), dict) else {}
+                to_id = str(to_data.get("id", ""))
+                to_name = str(to_data.get("name", t.get("name", "")))
+                cat_info = (
+                    to_data.get("statusCategory", {})
+                    if isinstance(to_data.get("statusCategory"), dict)
+                    else {}
+                )
+                cat = map_category_key(cat_info.get("key", "new"), to_name)
+                result.append(
+                    JiraTransition(
+                        id=str(t.get("id", "")),
+                        name=str(t.get("name", to_name)),
+                        to_status=JiraStatus(
+                            id=to_id,
+                            name=to_name,
+                            category=cat,
+                            color=cat_info.get("colorName"),
+                        ),
+                    )
+                )
+            return result
+        except httpx.RequestError as exc:
+            raise JiraAPIError(
+                f"Failed to connect to Jira: {self._format_request_error(exc)}", status_code=503
+            ) from exc
+
     async def transition_issue(
         self,
         issue_key: str,
         target_category: StatusCategory | None = None,
         target_status: str | None = None,
+        target_status_id: str | None = None,
+        transition_id: str | None = None,
+        allow_category_fallback: bool = False,
     ) -> JiraIssue:
-        """Transition an issue to a new status category or status name/ID."""
+        """Transition an issue to a new status category, status name/ID, or transition ID."""
         try:
             trans_res = await self._send_request(
                 "GET", f"/rest/api/3/issue/{issue_key}/transitions"
@@ -932,32 +972,65 @@ class JiraCloudClient(JiraClientProtocol):
 
             target_trans_id: str | None = None
 
-            # 1. Match by specific target status name or ID
-            if target_status:
-                cleaned_target = target_status.strip().lower()
-                raw_target = target_status.strip()
+            # 0. Match explicit Jira transition ID if still available for this issue
+            if transition_id:
+                raw_trans_id = str(transition_id).strip()
                 for t in available:
-                    to_status = t.get("to", {})
-                    to_id = str(to_status.get("id", ""))
-                    to_name = to_status.get("name", "").strip().lower()
-                    t_name = t.get("name", "").strip().lower()
-                    if to_id == raw_target or to_name == cleaned_target or t_name == cleaned_target:
-                        target_trans_id = str(t.get("id"))
+                    if str(t.get("id", "")).strip() == raw_trans_id:
+                        target_trans_id = raw_trans_id
                         break
 
-                # If explicit target_status was not in available transitions, check if the issue
-                # is ALREADY in target_status (idempotent no-op). NEVER silently fall back to
-                # target_category (which could move Ready -> Backlog when both are TODO).
+            # 1. Match by explicit Jira status ID or target status/transition name
+            if not target_trans_id and (target_status_id or target_status):
+                raw_status_id = (target_status_id or "").strip()
+                cleaned_target = (target_status or "").strip().lower()
+                raw_target = (target_status or "").strip()
+
+                if raw_status_id:
+                    for t in available:
+                        to_status = t.get("to", {})
+                        to_id = str(to_status.get("id", "")).strip()
+                        if to_id == raw_status_id:
+                            target_trans_id = str(t.get("id"))
+                            break
+
+                if not target_trans_id and raw_target:
+                    for t in available:
+                        to_status = t.get("to", {})
+                        to_id = str(to_status.get("id", "")).strip()
+                        to_name = to_status.get("name", "").strip().lower()
+                        t_name = t.get("name", "").strip().lower()
+                        if (
+                            to_id == raw_target
+                            or to_name == cleaned_target
+                            or t_name == cleaned_target
+                        ):
+                            target_trans_id = str(t.get("id"))
+                            break
+
+                # If explicit target was not in available transitions, check if the issue
+                # is ALREADY in that status (idempotent no-op). Do not silently fall back to
+                # target_category unless allow_category_fallback=True.
                 if not target_trans_id:
                     current = await self.get_issue(issue_key)
                     if current is not None and (
-                        current.status.name.strip().lower() == cleaned_target
-                        or str(current.status.id) == raw_target
+                        (raw_status_id and str(current.status.id) == raw_status_id)
+                        or (
+                            cleaned_target
+                            and (
+                                current.status.name.strip().lower() == cleaned_target
+                                or str(current.status.id) == raw_target
+                            )
+                        )
                     ):
                         return current
 
-            # 2. Match by category ONLY when no explicit target_status was requested
-            if not target_trans_id and not target_status and target_category:
+            # 2. Match by category when no explicit status/ID was requested or fallback is allowed
+            if (
+                not target_trans_id
+                and target_category
+                and ((not target_status and not target_status_id) or allow_category_fallback)
+            ):
                 fallback_todo_id: str | None = None
                 for t in available:
                     to_status = t.get("to", {})
@@ -989,7 +1062,12 @@ class JiraCloudClient(JiraClientProtocol):
                 available_names = [
                     f"{t.get('name')} -> {t.get('to', {}).get('name')}" for t in available
                 ]
-                dest_desc = target_status or (target_category.value if target_category else "")
+                dest_desc = (
+                    target_status
+                    or target_status_id
+                    or transition_id
+                    or (target_category.value if target_category else "")
+                )
                 raise JiraAPIError(
                     f"No transition available to move {issue_key} to '{dest_desc}'. "
                     f"Available transitions: {available_names}",
@@ -1268,6 +1346,8 @@ class JiraCloudClient(JiraClientProtocol):
         priority: Priority | None = None,
         status_category: StatusCategory | None = None,
         status_name: str | None = None,
+        status_id: str | None = None,
+        transition_id: str | None = None,
         assignee_name: str | None = None,
         assignee_account_id: str | None = None,
         story_points: float | None = None,
@@ -1337,9 +1417,13 @@ class JiraCloudClient(JiraClientProtocol):
                     f"Failed to connect to Jira: {self._format_request_error(exc)}", status_code=503
                 ) from exc
 
-        if status_name or status_category:
+        if transition_id or status_id or status_name or status_category:
             await self.transition_issue(
-                issue_key, target_category=status_category, target_status=status_name
+                issue_key,
+                target_category=status_category,
+                target_status=status_name,
+                target_status_id=status_id,
+                transition_id=transition_id,
             )
 
         updated = await self.get_issue(issue_key)

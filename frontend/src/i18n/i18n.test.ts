@@ -121,6 +121,14 @@ describe('i18n translation, interpolation & pluralization', () => {
     expect(translateStatus('pl', 'Done')).toBe('Gotowe');
     expect(translateStatus('pl', 'Backlog')).toBe('Backlog');
     expect(translateStatus('pl', 'Custom Family Column')).toBe('Custom Family Column');
+    // Bidirectional: Polish Jira statuses translate to English when UI is in English
+    expect(translateStatus('en', 'Do zrobienia')).toBe('To Do');
+    expect(translateStatus('en', 'W toku')).toBe('In Progress');
+    expect(translateStatus('en', 'W przeglądzie')).toBe('In Review');
+    expect(translateStatus('en', 'Gotowe')).toBe('Done');
+    expect(translateStatus('en', 'Ukończone')).toBe('Done');
+    expect(translateStatus('en', 'Zablokowane')).toBe('Blocked');
+    expect(translateStatus('pl', 'Gotowe')).toBe('Gotowe');
   });
 
   it('guarantees 100% key parity, non-empty values, and matching placeholders between en and pl', () => {

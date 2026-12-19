@@ -1003,4 +1003,73 @@ describe('Cross-View & Filter Offline Reactivity', () => {
     expect(synced).toBeDefined();
     expect(synced?.description).toBe('Description added offline');
   });
+
+  it('queues transition_issue with target_status_id, transition_id, and allow_category_fallback offline and replays on reconnect', async () => {
+    useBoardStore.setState({
+      issues: [
+        {
+          id: '501',
+          key: 'HOME-501',
+          summary: 'Offline Polish transition task',
+          priority: 'medium',
+          issue_type: 'task',
+          status: { id: '11', name: 'Do zrobienia', category: 'todo' },
+        },
+      ],
+      columns: [
+        { id: 'col-11', name: 'Do zrobienia', category: 'todo', status_ids: ['11'] },
+        { id: 'col-50', name: 'Gotowe', category: 'done', status_ids: ['10050'] },
+      ],
+    });
+
+    global.fetch = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'));
+
+    await useBoardStore.getState().transitionIssueOptimistic('HOME-501', 'done', 'Gotowe', {
+      targetStatusId: '10050',
+      transitionId: '31',
+      allowCategoryFallback: true,
+    });
+
+    const outbox = useBoardStore.getState().offlineOutbox;
+    expect(outbox).toHaveLength(1);
+    expect(outbox[0].action).toBe('transition_issue');
+    expect(outbox[0].payload).toEqual({
+      target_category: 'done',
+      target_status: 'Gotowe',
+      target_status_id: '10050',
+      transition_id: '31',
+      allow_category_fallback: true,
+    });
+
+    const flushFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        id: '501',
+        key: 'HOME-501',
+        summary: 'Offline Polish transition task',
+        priority: 'medium',
+        issue_type: 'task',
+        status: { id: '10050', name: 'Gotowe', category: 'done' },
+      }),
+    } as Response);
+    global.fetch = flushFetch;
+
+    await useBoardStore.getState().flushOfflineQueue();
+
+    expect(flushFetch).toHaveBeenCalledWith(
+      expect.stringContaining('/api/issues/HOME-501/transition'),
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({
+          target_category: 'done',
+          target_status: 'Gotowe',
+          target_status_id: '10050',
+          transition_id: '31',
+          allow_category_fallback: true,
+        }),
+      })
+    );
+    expect(useBoardStore.getState().offlineOutbox).toHaveLength(0);
+    expect(useBoardStore.getState().issues[0].status.id).toBe('10050');
+  });
 });

@@ -7,6 +7,7 @@ import {
   getActiveBoardColumns,
   splitIssuesByBacklog,
   getAvailableStatuses,
+  transitionsToStatusOptions,
   parseDate,
   formatLocalIsoDate,
   getLocalIsoDateWithOffset,
@@ -244,15 +245,48 @@ describe('boardUtils', () => {
       expect(boardIssues.map((i) => i.key)).toEqual(['ISSUE-2', 'ISSUE-3']);
     });
 
-    it('provides available statuses including Backlog', () => {
+    it('provides available statuses including Backlog with real Jira statusId', () => {
       const colsWithoutBacklog: BoardColumn[] = [
-        { id: 'c1', name: 'To Do', category: 'todo' },
-        { id: 'c2', name: 'Done', category: 'done' },
+        { id: 'col-10001', name: 'To Do', category: 'todo', status_ids: ['10001'] },
+        { id: 'col-10002', name: 'Done', category: 'done', status_ids: ['10002'] },
       ];
       const options = getAvailableStatuses(colsWithoutBacklog);
       expect(options.some((o) => o.name === 'Backlog')).toBe(true);
-      expect(options.some((o) => o.name === 'To Do')).toBe(true);
-      expect(options.some((o) => o.name === 'Done')).toBe(true);
+      expect(options.find((o) => o.name === 'To Do')?.statusId).toBe('10001');
+      expect(options.find((o) => o.name === 'Done')?.statusId).toBe('10002');
+    });
+
+    it('maps per-issue JiraTransition list to StatusOption list preserving transitionId, statusId, and current status', () => {
+      const currentStatus = { id: '10001', name: 'Do zrobienia', category: 'todo' as const };
+      const options = transitionsToStatusOptions(
+        [
+          {
+            id: '21',
+            name: 'Start',
+            to_status: { id: '10002', name: 'W toku', category: 'inprogress' },
+          },
+          {
+            id: '31',
+            name: 'Finish',
+            to_status: { id: '10003', name: 'Gotowe', category: 'done' },
+          },
+        ],
+        currentStatus
+      );
+      expect(options).toHaveLength(3);
+      expect(options[0]).toMatchObject({ name: 'Do zrobienia', statusId: '10001', category: 'todo' });
+      expect(options[1]).toMatchObject({
+        name: 'W toku',
+        statusId: '10002',
+        transitionId: '21',
+        category: 'inprogress',
+      });
+      expect(options[2]).toMatchObject({
+        name: 'Gotowe',
+        statusId: '10003',
+        transitionId: '31',
+        category: 'done',
+      });
     });
   });
 

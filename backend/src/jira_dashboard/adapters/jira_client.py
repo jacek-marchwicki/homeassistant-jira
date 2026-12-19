@@ -19,11 +19,13 @@ from jira_dashboard.domain import (
     JiraIssueLink,
     JiraLinkedIssue,
     JiraStatus,
+    JiraTransition,
     JiraUser,
     Priority,
     StatusCategory,
     compute_top_rank_and_before_key,
     get_issue_completion_date,
+    infer_status_category,
     issue_sort_key,
 )
 
@@ -255,13 +257,20 @@ class JiraClientProtocol(Protocol):
         """Fetch a single issue by key."""
         ...
 
+    async def get_transitions(self, issue_key: str) -> list[JiraTransition]:
+        """Fetch available workflow transitions for an issue."""
+        ...
+
     async def transition_issue(
         self,
         issue_key: str,
         target_category: StatusCategory | None = None,
         target_status: str | None = None,
+        target_status_id: str | None = None,
+        transition_id: str | None = None,
+        allow_category_fallback: bool = False,
     ) -> JiraIssue:
-        """Transition an issue to a new status category or status name/ID."""
+        """Transition an issue to a new status category, status name/ID, or transition ID."""
         ...
 
     async def update_issue(
@@ -273,6 +282,8 @@ class JiraClientProtocol(Protocol):
         priority: Priority | None = None,
         status_category: StatusCategory | None = None,
         status_name: str | None = None,
+        status_id: str | None = None,
+        transition_id: str | None = None,
         assignee_name: str | None = None,
         assignee_account_id: str | None = None,
         story_points: float | None = None,
@@ -595,13 +606,26 @@ class FakeJiraClient:
             raise JiraAPIError(self.failure_message, status_code=self.failure_status_code)
         return self._issues.get(issue_key)
 
+    async def get_transitions(self, issue_key: str) -> list[JiraTransition]:
+        """Return available in-memory workflow transitions for an issue."""
+        if self.simulate_failure:
+            raise JiraAPIError(self.failure_message, status_code=self.failure_status_code)
+        issue = self._issues.get(issue_key)
+        if not issue:
+            raise JiraAPIError(f"Issue {issue_key} not found", status_code=404)
+        all_statuses = [STATUS_BACKLOG, *STATUS_MAP.values()]
+        return [JiraTransition(id=f"tr-{s.id}", name=s.name, to_status=s) for s in all_statuses]
+
     async def transition_issue(
         self,
         issue_key: str,
         target_category: StatusCategory | None = None,
         target_status: str | None = None,
+        target_status_id: str | None = None,
+        transition_id: str | None = None,
+        allow_category_fallback: bool = False,
     ) -> JiraIssue:
-        """Transition issue to target category or status name."""
+        """Transition issue to target category, status name/ID, or transition ID."""
         if self.simulate_transition_failure:
             raise JiraAPIError(self.failure_message, status_code=self.failure_status_code)
 
@@ -609,31 +633,43 @@ class FakeJiraClient:
         if not issue:
             raise JiraAPIError(f"Issue {issue_key} not found", status_code=404)
 
-        if target_status:
-            matched_cat = target_category
-            if not matched_cat:
-                lowered = target_status.lower()
-                if "done" in lowered:
-                    matched_cat = StatusCategory.DONE
-                elif "review" in lowered:
-                    matched_cat = StatusCategory.IN_REVIEW
-                elif "progress" in lowered:
-                    matched_cat = StatusCategory.IN_PROGRESS
-                else:
-                    matched_cat = StatusCategory.TODO
+        new_status: JiraStatus | None = None
+        if transition_id:
+            for s in [STATUS_BACKLOG, *STATUS_MAP.values()]:
+                if f"tr-{s.id}" == transition_id or s.id == transition_id:
+                    new_status = s
+                    break
 
+        if new_status is None and (target_status or target_status_id):
+            matched_cat = target_category
+            if not matched_cat and target_status:
+                matched_cat = infer_status_category(target_status)
+            elif not matched_cat and target_status_id:
+                for s in [STATUS_BACKLOG, *STATUS_MAP.values()]:
+                    if s.id == target_status_id:
+                        matched_cat = s.category
+                        break
+
+            resolved_name = target_status
+            if not resolved_name and target_status_id:
+                for s in [STATUS_BACKLOG, *STATUS_MAP.values()]:
+                    if s.id == target_status_id:
+                        resolved_name = s.name
+                        break
             new_status = JiraStatus(
-                id=target_status,
-                name=target_status,
-                category=matched_cat,
+                id=target_status_id or target_status or "status-1",
+                name=resolved_name or target_status_id or "Unknown",
+                category=matched_cat or StatusCategory.TODO,
             )
-        elif target_category:
+        elif new_status is None and target_category:
             new_status = STATUS_MAP.get(target_category)
             if not new_status:
                 raise JiraAPIError(f"Invalid target category: {target_category}", status_code=400)
-        else:
+        elif new_status is None:
             raise JiraAPIError(
-                "Either target_category or target_status must be provided", status_code=400
+                "Either target_category, target_status, target_status_id, "
+                "or transition_id must be provided",
+                status_code=400,
             )
 
         # Update in-memory issue
@@ -706,6 +742,8 @@ class FakeJiraClient:
         priority: Priority | None = None,
         status_category: StatusCategory | None = None,
         status_name: str | None = None,
+        status_id: str | None = None,
+        transition_id: str | None = None,
         assignee_name: str | None = None,
         assignee_account_id: str | None = None,
         story_points: float | None = None,
@@ -727,16 +765,18 @@ class FakeJiraClient:
         new_priority = priority if priority is not None else issue.priority
 
         new_status = issue.status
-        if status_name or status_category:
+        if transition_id:
+            for s in [STATUS_BACKLOG, *STATUS_MAP.values()]:
+                if f"tr-{s.id}" == transition_id or s.id == transition_id:
+                    new_status = s
+                    break
+        if new_status == issue.status and (status_name or status_category or status_id):
             matched_cat = status_category or issue.status.category
             matched_name = status_name or issue.status.name
+            matched_id = status_id or issue.status.id
             if status_name and not status_category:
-                clean = status_name.strip().lower()
-                for c, s in STATUS_MAP.items():
-                    if s.name.lower() == clean:
-                        matched_cat = c
-                        break
-            new_status = JiraStatus(id=issue.status.id, name=matched_name, category=matched_cat)
+                matched_cat = infer_status_category(status_name, default=matched_cat)
+            new_status = JiraStatus(id=matched_id, name=matched_name, category=matched_cat)
 
         new_assignee = issue.assignee
         if assignee_name is not None:

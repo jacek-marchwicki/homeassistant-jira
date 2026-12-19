@@ -2051,6 +2051,20 @@ async def get_board(refresh: bool = Query(default=False)) -> BoardResponse:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
 
 
+@app.post("/api/cache/clear")
+async def clear_backend_cache() -> dict[str, str]:
+    """Clear backend cached board metadata, issues, sync outbox, and user caches."""
+    global _cached_board_response, _board_cache_timestamp
+    async with _board_cache_lock:
+        _cached_board_response = None
+        _board_cache_timestamp = 0.0
+        _cached_issue_state.clear()
+        await asyncio.to_thread(storage.clear_board_cache)
+        if hasattr(jira_client, "clear_user_cache"):
+            jira_client.clear_user_cache()
+    return {"status": "cleared"}
+
+
 @app.get("/api/gemini/stats", response_model=GeminiUsageStats)
 async def get_gemini_usage_stats() -> GeminiUsageStats:
     """Get Gemini image generation daily usage and limits."""

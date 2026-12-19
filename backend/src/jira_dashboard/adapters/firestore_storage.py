@@ -69,6 +69,19 @@ class FirestoreStorage:
         for doc in alias_col.stream():
             alias_col.document(doc.id).delete()
 
+    def clear_board_cache(self) -> None:
+        """Clear cached board metadata, issues, sync outbox, aliases, and event streams."""
+        self.clear_outbox()
+        for col_name in ("board_meta", "issues", "issue_aliases", "board_streams"):
+            col = self.client.collection(col_name)
+            for doc in col.stream():
+                doc_ref = col.document(doc.id)
+                if col_name == "board_streams" and hasattr(doc_ref, "collection"):
+                    events_col = doc_ref.collection("events")
+                    for ev in events_col.stream():
+                        events_col.document(ev.id).delete()
+                doc_ref.delete()
+
     # -------------------------------------------------------------------------
     # Board Metadata
     # -------------------------------------------------------------------------

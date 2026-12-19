@@ -358,3 +358,17 @@ def test_fake_jira_client_link_issues_bidirectional_and_deduplicated(
         assert any(lnk.issue.key == "PROJ-85" for lnk in refreshed_orig.issue_links)
 
     asyncio.run(_test())
+
+
+def test_fake_jira_client_assignable_users_empty_when_env_not_fake(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify FakeJiraClient does not fabricate example users when JIRA_USE_FAKE is not '1'."""
+    monkeypatch.delenv("JIRA_USE_FAKE", raising=False)
+
+    async def _test() -> None:
+        client = FakeJiraClient()
+        users = await client.get_assignable_users()
+        assert users == []
+
+    asyncio.run(_test())

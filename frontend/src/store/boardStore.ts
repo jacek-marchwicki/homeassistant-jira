@@ -1478,9 +1478,11 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
     } else {
       set({ isSyncing: true });
     }
-    // Fetch users in parallel
-    get().fetchUsers().catch(() => {});
-    get().fetchAccountTypes().catch(() => {});
+    if (!forceRefresh) {
+      // Fetch users and account types in parallel during normal startup/background sync
+      get().fetchUsers().catch(() => {});
+      get().fetchAccountTypes().catch(() => {});
+    }
     try {
       const boardEndpoint = forceRefresh ? '/api/board?refresh=true' : '/api/board';
       const res = await fetch(getApiUrl(boardEndpoint), { credentials: 'include' });
@@ -1512,6 +1514,13 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
           pendingRolloverRefresh: false,
           ...(get().offlineOutbox.length === 0 ? { syncStatus: 'synced' as const } : {}),
         });
+        if (forceRefresh) {
+          // Wait for board refresh to update backend storage before querying /api/users
+          await Promise.all([
+            get().fetchUsers().catch(() => {}),
+            get().fetchAccountTypes().catch(() => {}),
+          ]);
+        }
         void get().resolveRouteTask();
       } else {
         const err = await res.json().catch(() => ({}));
@@ -2733,18 +2742,46 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
   },
 
   clearLocalDataAndRefetch: async () => {
+    const pending = get().pendingQuickDone;
+    if (pending) {
+      clearTimeout(pending.timeoutId);
+    }
     if (typeof window !== 'undefined' && window.localStorage) {
       window.localStorage.removeItem(LOCAL_STORAGE_OUTBOX_KEY);
       window.localStorage.removeItem(LOCAL_STORAGE_BOARD_CACHE_KEY);
+      window.localStorage.removeItem(LOCAL_STORAGE_CURRENT_USER_KEY);
+      window.localStorage.removeItem(LOCAL_STORAGE_CURRENT_USER_ACCOUNT_ID_KEY);
+      window.localStorage.removeItem(LOCAL_STORAGE_ACCOUNT_TYPES_KEY);
     }
     set({
+      issues: [],
+      columns: DEFAULT_COLUMNS,
+      boardName: '',
+      sprintName: '',
+      availableUsers: [],
+      currentUser: '',
+      currentUserAccountId: null,
+      accountTypes: {},
+      activeFilters: [],
+      activeFilter: 'all',
+      searchQuery: '',
+      pendingQuickDone: null,
       offlineOutbox: [],
       pendingSyncCount: 0,
       rollbackQueue: {},
       syncError: null,
       syncStatus: get().wsConnected ? 'synced' : 'offline',
       lastSeenSeq: null,
+      geminiStats: null,
     });
+    try {
+      await fetch(getApiUrl('/api/cache/clear'), {
+        method: 'POST',
+        credentials: 'include',
+      });
+    } catch {
+      // Best-effort: proceed with forced refresh even if endpoint is unreachable
+    }
     await get().loadBoard({ refresh: true });
   },
 

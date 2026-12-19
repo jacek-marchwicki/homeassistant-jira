@@ -12,7 +12,7 @@ const baseURL = process.env.PLAYWRIGHT_TEST_BASE_URL || `http://127.0.0.1:${test
 
 const venvPython = path.resolve(projectRoot, '.venv/bin/python3');
 const pythonCmd = fs.existsSync(venvPython) ? venvPython : 'python3';
-const testDbPath = process.env.SQLITE_DB_PATH || path.resolve(projectRoot, 'data/test_playwright_e2e.sqlite3');
+const testDbPath = process.env.SQLITE_DB_PATH || ':memory:';
 
 /**
  * Playwright configuration for Jira Dashboard visual screenshot and integration tests.

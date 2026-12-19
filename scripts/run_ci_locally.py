@@ -201,13 +201,21 @@ def run_native_pipeline(
             "Step 3: Running Backend tests (pytest & unittest)...",
             [py_exec, "-m", "pytest", "backend/tests"],
             project_root,
-            {"PYTHONPATH": str(project_root / "backend" / "src"), "JIRA_USE_FAKE": "1"},
+            {
+                "PYTHONPATH": str(project_root / "backend" / "src"),
+                "JIRA_USE_FAKE": "1",
+                "SQLITE_DB_PATH": ":memory:",
+            },
         ),
         (
             "Step 3b: Running Backend tests (standard unittest runner)...",
             [py_exec, "-m", "unittest", "discover", "-s", "backend/tests"],
             project_root,
-            {"PYTHONPATH": str(project_root / "backend" / "src"), "JIRA_USE_FAKE": "1"},
+            {
+                "PYTHONPATH": str(project_root / "backend" / "src"),
+                "JIRA_USE_FAKE": "1",
+                "SQLITE_DB_PATH": ":memory:",
+            },
         ),
         (
             "Step 4: Running Frontend unit tests (Vitest)...",

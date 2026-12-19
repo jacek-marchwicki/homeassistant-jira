@@ -1009,11 +1009,13 @@ class FakeJiraClient:
         self, board_id: str | None = None, project_key: str | None = None
     ) -> list[JiraUser]:
         """Fetch assignable users from known issues and defaults."""
+        import os
+
         users_map: dict[str, JiraUser] = {}
         for issue in self._issues.values():
             if issue.assignee:
                 users_map[issue.assignee.account_id] = issue.assignee
-        if not users_map:
+        if not users_map and os.environ.get("JIRA_USE_FAKE") == "1":
             users_map["usr-1"] = JiraUser(account_id="usr-1", display_name="Jacek Marchwicki")
             users_map["usr-2"] = JiraUser(account_id="usr-2", display_name="Alex Lead")
         return list(users_map.values())

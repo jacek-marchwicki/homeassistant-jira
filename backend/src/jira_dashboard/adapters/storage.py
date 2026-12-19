@@ -314,6 +314,21 @@ class SQLiteStorage:
                     conn.execute(f"DROP TABLE IF EXISTS {table};")
             self.init_db()
 
+    def clear_board_cache(self) -> None:
+        """Clear cached board metadata, issues, sync outbox, aliases, and event streams."""
+        with self._lock:
+            conn = self._get_connection()
+            with conn:
+                for table in [
+                    "cached_board_meta",
+                    "cached_issues",
+                    "sync_outbox",
+                    "issue_aliases",
+                    "board_streams",
+                    "outbox_events",
+                ]:
+                    conn.execute(f"DELETE FROM {table};")
+
     def rebuild_schema_preserving_outbox(self) -> None:
         """Recreate issue cache tables while preserving pending outbox records."""
         with self._lock:

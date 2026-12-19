@@ -2,6 +2,8 @@ import os
 import unittest
 
 os.environ.setdefault("JIRA_USE_FAKE", "1")
+os.environ.setdefault("SQLITE_DB_PATH", ":memory:")
+os.environ.setdefault("HA_OPTIONS_PATH", "/nonexistent/test-options.json")
 
 from fastapi.testclient import TestClient
 
@@ -592,6 +594,58 @@ class TestPresentationApi(unittest.TestCase):
         """Verify DELETE /api/issues/{key} returns 404 for nonexistent issue."""
         response = self.client.delete("/api/issues/NONEXISTENT-999")
         self.assertEqual(response.status_code, 404)
+
+    def test_tests_use_in_memory_database_isolated_from_local_preview(self) -> None:
+        """Verify test execution uses :memory: SQLite rather than local preview data/*.sqlite3."""
+        from jira_dashboard.presentation import main as main_module
+
+        self.assertEqual(main_module.settings.effective_sqlite_db_path, ":memory:")
+        self.assertEqual(main_module.storage.db_path, ":memory:")
+
+    def test_clear_cache_endpoint_purges_backend_caches_and_preserves_account_types(self) -> None:
+        """POST /api/cache/clear wipes cached issues (even TMP-), meta, outbox, and user cache."""
+        from unittest.mock import patch
+
+        from jira_dashboard.domain.models import (
+            IssueType,
+            JiraIssue,
+            JiraStatus,
+            JiraUser,
+            Priority,
+            StatusCategory,
+        )
+        from jira_dashboard.presentation import main as main_module
+
+        stale_tmp = JiraIssue(
+            id="tmp-1",
+            key="TMP-stale-1",
+            summary="Stale Alex Lead temp issue",
+            issue_type=IssueType.TASK,
+            priority=Priority.MEDIUM,
+            status=JiraStatus(id="1", name="To Do", category=StatusCategory.TODO),
+            assignee=JiraUser(account_id="usr-2", display_name="Alex Lead"),
+            updated_at="2026-10-05T10:00:00Z",
+        )
+        main_module.storage.upsert_issue(stale_tmp)
+        main_module.storage.enqueue_outbox(
+            "mut-stale-1", "update_issue", "TMP-stale-1", {"summary": "stale"}
+        )
+        main_module.storage.set_account_type("Luna", "child")
+        self.client.get("/api/board")
+        self.assertIsNotNone(main_module._cached_board_response)
+
+        with patch.object(main_module.jira_client, "clear_user_cache", create=True) as mock_clear:
+            res = self.client.post("/api/cache/clear")
+
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.json(), {"status": "cleared"})
+        mock_clear.assert_called_once()
+        self.assertIsNone(main_module._cached_board_response)
+        self.assertEqual(main_module._board_cache_timestamp, 0.0)
+        self.assertEqual(main_module._cached_issue_state, {})
+        self.assertEqual(main_module.storage.get_issues(), [])
+        self.assertEqual(main_module.storage.get_pending_outbox(), [])
+        self.assertEqual(main_module.storage.get_account_types(), {"luna": "child"})
 
 
 if __name__ == "__main__":

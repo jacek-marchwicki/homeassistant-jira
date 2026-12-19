@@ -9,6 +9,8 @@ import {
   LOCAL_STORAGE_BOARD_CACHE_KEY,
   LOCAL_STORAGE_CURRENT_VIEW_KEY,
   LOCAL_STORAGE_CURRENT_USER_KEY,
+  LOCAL_STORAGE_CURRENT_USER_ACCOUNT_ID_KEY,
+  LOCAL_STORAGE_ACCOUNT_TYPES_KEY,
   LOCAL_STORAGE_OUTBOX_KEY,
   saveCachedOutbox,
   loadCachedOutbox,
@@ -1888,13 +1890,23 @@ describe('URL navigation', () => {
       expect(state.rollbackQueue['PROJ-101']).toBeUndefined();
     });
 
-    it('clearLocalDataAndRefetch clears outbox, rollback queue, localStorage cache and refetches board from backend', async () => {
+    it('clearLocalDataAndRefetch clears all cached users/issues/outbox/accountTypes, clears backend cache, and refetches board before users', async () => {
       const outboxItem: OfflineOutboxItem = {
         id: 'tx-1',
         action: 'update_issue',
         issueKey: 'PROJ-101',
         payload: { summary: 'Unsaved change' },
         createdAt: 1000,
+      };
+      const staleAlexUser = {
+        accountId: 'usr-2',
+        displayName: 'Alex Lead',
+      };
+      const staleAlexIssue: JiraIssue = {
+        ...mockIssue,
+        key: 'PROJ-98',
+        summary: 'Old Fake Issue',
+        assignee: staleAlexUser,
       };
 
       saveCachedOutbox([outboxItem]);
@@ -1903,10 +1915,22 @@ describe('URL navigation', () => {
         sprintName: 'Old Sprint',
         jiraUrl: 'https://jira.example.com',
         columns: DEFAULT_COLUMNS,
-        issues: [mockIssue],
+        issues: [staleAlexIssue],
+        availableUsers: [staleAlexUser],
       });
+      window.localStorage.setItem(LOCAL_STORAGE_CURRENT_USER_KEY, 'Alex Lead');
+      window.localStorage.setItem(LOCAL_STORAGE_CURRENT_USER_ACCOUNT_ID_KEY, 'usr-2');
+      window.localStorage.setItem(LOCAL_STORAGE_ACCOUNT_TYPES_KEY, JSON.stringify({ 'alex lead': 'child' }));
 
       useBoardStore.setState({
+        issues: [staleAlexIssue],
+        availableUsers: [staleAlexUser],
+        currentUser: 'Alex Lead',
+        currentUserAccountId: 'usr-2',
+        accountTypes: { 'alex lead': 'child' },
+        activeFilters: ['Alex Lead'],
+        activeFilter: 'Alex Lead',
+        searchQuery: 'Alex',
         offlineOutbox: [outboxItem],
         pendingSyncCount: 1,
         rollbackQueue: { 'PROJ-101': mockIssue },
@@ -1915,14 +1939,31 @@ describe('URL navigation', () => {
 
       const freshRemoteIssue: JiraIssue = {
         ...mockIssue,
+        key: 'HOME-1',
         summary: 'Fresh Backend Issue Summary',
+        assignee: { accountId: 'acc-jacek', displayName: 'Jacek' },
       };
+      const freshUsers = [{ account_id: 'acc-jacek', display_name: 'Jacek' }];
 
-      const fetchMock = vi.fn().mockImplementation((url: string) => {
+      const callOrder: string[] = [];
+      let boardRefetched = false;
+
+      const fetchMock = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+        if (url.includes('/api/cache/clear')) {
+          callOrder.push('cache_clear');
+          expect(init?.method).toBe('POST');
+          return Promise.resolve({
+            ok: true,
+            json: async () => ({ status: 'cleared' }),
+          });
+        }
         if (url.includes('/api/board')) {
+          callOrder.push('board');
+          boardRefetched = true;
           return Promise.resolve({
             ok: true,
             json: async () => ({
+              board_id: 'HOME',
               board_name: 'Fresh Sprint Board',
               sprint_name: 'Sprint 2',
               jira_url: 'https://jira.fresh.com',
@@ -1931,10 +1972,20 @@ describe('URL navigation', () => {
             }),
           });
         }
-        if (url.includes('/api/users') || url.includes('/api/account-types')) {
+        if (url.includes('/api/users')) {
+          callOrder.push('users');
+          // Must wait until /api/board?refresh=true completes so backend cache is fresh
+          expect(boardRefetched).toBe(true);
           return Promise.resolve({
             ok: true,
-            json: async () => [],
+            json: async () => freshUsers,
+          });
+        }
+        if (url.includes('/api/account-types')) {
+          callOrder.push('account_types');
+          return Promise.resolve({
+            ok: true,
+            json: async () => ({ account_types: { luna: 'child' } }),
           });
         }
         return Promise.reject(new Error('Unknown url'));
@@ -1942,6 +1993,11 @@ describe('URL navigation', () => {
       global.fetch = fetchMock;
 
       await useBoardStore.getState().clearLocalDataAndRefetch();
+
+      expect(callOrder[0]).toBe('cache_clear');
+      expect(callOrder[1]).toBe('board');
+      expect(callOrder).toContain('users');
+      expect(callOrder).toContain('account_types');
 
       const boardCalls = fetchMock.mock.calls
         .map((call) => String(call[0]))
@@ -1954,10 +2010,72 @@ describe('URL navigation', () => {
       expect(state.pendingSyncCount).toBe(0);
       expect(state.rollbackQueue).toEqual({});
       expect(state.syncError).toBeNull();
+      expect(state.activeFilters).toEqual([]);
+      expect(state.activeFilter).toBe('all');
+      expect(state.searchQuery).toBe('');
       expect(window.localStorage.getItem(LOCAL_STORAGE_OUTBOX_KEY)).toBeNull();
 
       expect(state.boardName).toBe('Fresh Sprint Board');
-      expect(state.issues[0].summary).toBe('Fresh Backend Issue Summary');
+      expect(state.issues.map((i) => i.key)).toEqual(['HOME-1']);
+      expect(state.availableUsers).toEqual(freshUsers);
+      expect(state.currentUser).toBe('Jacek');
+      expect(state.currentUserAccountId).toBe('acc-jacek');
+      expect(state.accountTypes).toEqual({ luna: 'child' });
+      expect(window.localStorage.getItem(LOCAL_STORAGE_CURRENT_USER_KEY)).toBe('Jacek');
+      expect(window.localStorage.getItem(LOCAL_STORAGE_CURRENT_USER_ACCOUNT_ID_KEY)).toBe('acc-jacek');
+
+      const persistedBoard = loadCachedBoard();
+      expect(persistedBoard?.availableUsers).toEqual(freshUsers);
+      expect(JSON.stringify(persistedBoard)).not.toContain('Alex Lead');
+    });
+
+    it('clearLocalDataAndRefetch purges stale Alex Lead even when backend users fetch returns empty', async () => {
+      window.localStorage.setItem(LOCAL_STORAGE_CURRENT_USER_KEY, 'Alex Lead');
+      window.localStorage.setItem(LOCAL_STORAGE_CURRENT_USER_ACCOUNT_ID_KEY, 'usr-2');
+      window.localStorage.setItem(LOCAL_STORAGE_ACCOUNT_TYPES_KEY, JSON.stringify({ 'alex lead': 'child' }));
+
+      useBoardStore.setState({
+        availableUsers: [{ accountId: 'usr-2', displayName: 'Alex Lead' }],
+        currentUser: 'Alex Lead',
+        currentUserAccountId: 'usr-2',
+        accountTypes: { 'alex lead': 'child' },
+      });
+
+      global.fetch = vi.fn().mockImplementation((url: string) => {
+        if (url.includes('/api/cache/clear')) {
+          return Promise.reject(new Error('Endpoint unavailable'));
+        }
+        if (url.includes('/api/board')) {
+          return Promise.resolve({
+            ok: true,
+            json: async () => ({
+              board_name: 'Clean Board',
+              sprint_name: '',
+              jira_url: 'https://jira.fresh.com',
+              columns: DEFAULT_COLUMNS,
+              issues: [],
+            }),
+          });
+        }
+        if (url.includes('/api/users')) {
+          return Promise.resolve({ ok: true, json: async () => [] });
+        }
+        if (url.includes('/api/account-types')) {
+          return Promise.resolve({ ok: true, json: async () => ({ account_types: {} }) });
+        }
+        return Promise.reject(new Error('Unknown url'));
+      });
+
+      await useBoardStore.getState().clearLocalDataAndRefetch();
+
+      const state = useBoardStore.getState();
+      expect(state.availableUsers).toEqual([]);
+      expect(state.currentUser).toBe('');
+      expect(state.currentUserAccountId).toBeNull();
+      expect(state.accountTypes).toEqual({});
+      expect(window.localStorage.getItem(LOCAL_STORAGE_CURRENT_USER_KEY)).toBeNull();
+      expect(window.localStorage.getItem(LOCAL_STORAGE_CURRENT_USER_ACCOUNT_ID_KEY)).toBeNull();
+      expect(window.localStorage.getItem(LOCAL_STORAGE_ACCOUNT_TYPES_KEY)).toBe('{}');
     });
   });
 

@@ -505,6 +505,50 @@ class BaseStorageComplianceTest:
         assert claimed_second["id"] == followup_id
         assert claimed_second["issue_key"] == "HOME-888"
 
+    def test_clear_board_cache_clears_cached_data_and_preserves_settings(self) -> None:
+        """clear_board_cache clears cached board/issues/outbox while keeping account types."""
+        storage = self.create_storage()
+        storage.save_board_meta(
+            board_id="HOME",
+            board_name="HOME Board",
+            sprint_name="Sprint",
+            jira_url="https://example.atlassian.net",
+            columns=[BoardColumn(id="col-1", name="To Do", category="todo", status_ids=["1"])],
+        )
+        storage.save_issues(
+            [
+                JiraIssue(
+                    id="1",
+                    key="HOME-1",
+                    summary="Cached issue",
+                    issue_type=IssueType.TASK,
+                    priority=Priority.MEDIUM,
+                    status=JiraStatus(id="1", name="To Do", category="todo"),
+                    updated_at="2026-10-25T12:00:00Z",
+                ),
+                JiraIssue(
+                    id="tmp",
+                    key="TMP-999",
+                    summary="Pending temp issue",
+                    issue_type=IssueType.TASK,
+                    priority=Priority.MEDIUM,
+                    status=JiraStatus(id="1", name="To Do", category="todo"),
+                    updated_at="2026-10-25T12:00:00Z",
+                ),
+            ]
+        )
+        storage.enqueue_outbox("mut-cache-1", "update_issue", "HOME-1", {"summary": "Stale"})
+        storage.save_issue_alias("TMP-999", "HOME-1")
+        storage.set_account_type("Luna", "child")
+
+        storage.clear_board_cache()
+
+        assert storage.get_board_meta("HOME") is None
+        assert storage.get_issues() == []
+        assert storage.get_pending_outbox() == []
+        assert storage.resolve_issue_key("TMP-999") == "TMP-999"
+        assert storage.get_account_types() == {"luna": "child"}
+
 
 class TestSQLiteStorage(BaseStorageComplianceTest, unittest.TestCase):
     def setUp(self) -> None:

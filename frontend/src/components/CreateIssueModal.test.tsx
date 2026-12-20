@@ -700,4 +700,16 @@ describe('CreateIssueModal component', () => {
     expect(createSpy).toHaveBeenCalledTimes(2);
     createSpy.mockRestore();
   });
+
+  it('sets deterministic sm:min-h-[min(780px,90vh)] on the desktop dialog container', async () => {
+    const handleClose = vi.fn();
+
+    await act(async () => {
+      root.render(<CreateIssueModal isOpen={true} onClose={handleClose} />);
+    });
+
+    const modalDialog = container.querySelector('div[role="dialog"]') as HTMLDivElement;
+    const dialogBox = modalDialog.querySelector(':scope > div') as HTMLDivElement;
+    expect(dialogBox.className).toContain('sm:min-h-[min(780px,90vh)]');
+  });
 });

@@ -1,0 +1,141 @@
+name: Update Visual Snapshots
+
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: "Branch to update visual snapshots on (defaults to workflow ref)"
+        required: false
+        type: string
+      commit_mode:
+        description: "How to publish updated Linux snapshots"
+        required: true
+        default: "pr"
+        type: choice
+        options:
+          - pr
+          - commit
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  update-visual-snapshots:
+    name: Update Playwright Visual Baselines (Ubuntu Linux)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Resolve target branch
+        id: target
+        shell: bash
+        run: |
+          BRANCH="${{ inputs.branch }}"
+          if [ -z "$BRANCH" ]; then
+            BRANCH="${GITHUB_REF_NAME}"
+          fi
+          echo "branch=$BRANCH" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout target branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.target.outputs.branch }}
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+          cache-dependency-path: "backend/pyproject.toml"
+
+      - name: Install backend dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e "./backend[dev]"
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+          run_install: false
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: "pnpm"
+          cache-dependency-path: "frontend/pnpm-lock.yaml"
+
+      - name: Install frontend dependencies
+        run: |
+          pnpm --dir frontend install --frozen-lockfile
+
+      - name: Build frontend SPA
+        run: |
+          pnpm --dir frontend build
+
+      - name: Cache Playwright Chromium
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('frontend/pnpm-lock.yaml') }}
+
+      - name: Install Playwright browsers and system dependencies
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: npx playwright install --with-deps chromium
+        working-directory: frontend
+
+      - name: Install Playwright system dependencies
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: npx playwright install-deps chromium
+        working-directory: frontend
+
+      - name: Update Visual Screenshot baselines
+        run: |
+          pnpm --dir frontend test:visual:update
+
+      - name: Verify Visual Screenshot tests pass cleanly
+        run: |
+          pnpm --dir frontend test:visual
+
+      - name: Upload updated screenshot artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: updated-linux-screenshots
+          path: |
+            frontend/tests/screenshots/
+          retention-days: 14
+
+      - name: Publish updated screenshots
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGET_BRANCH: ${{ steps.target.outputs.branch }}
+          COMMIT_MODE: ${{ inputs.commit_mode }}
+        run: |
+          if [ -z "$(git status --porcelain frontend/tests/screenshots/)" ]; then
+            echo "Visual snapshots are already up to date with Ubuntu Linux."
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          if [ "$COMMIT_MODE" = "commit" ]; then
+            git add frontend/tests/screenshots/
+            git commit -m "test(visual): align baseline screenshots with Ubuntu Linux CI"
+            git push origin "HEAD:${TARGET_BRANCH}"
+          else
+            PR_BRANCH="chore/update-visual-snapshots-${GITHUB_RUN_ID}"
+            git checkout -b "$PR_BRANCH"
+            git add frontend/tests/screenshots/
+            git commit -m "test(visual): align baseline screenshots with Ubuntu Linux CI"
+            git push -u origin "$PR_BRANCH"
+            gh pr create \
+              --base "$TARGET_BRANCH" \
+              --head "$PR_BRANCH" \
+              --title "test(visual): align baseline screenshots with Ubuntu Linux CI" \
+              --body "Automated baseline update generated on \`ubuntu-latest\` via \`update-visual-snapshots.yml\`."
+          fi

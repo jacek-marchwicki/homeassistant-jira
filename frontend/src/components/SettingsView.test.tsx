@@ -459,4 +459,23 @@ describe('SettingsView', () => {
 
     act(() => root.unmount());
   });
+
+  it('applies uniform min-h-[116px] across all mascot option cards', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(<SettingsView />);
+    });
+
+    const mascotButtons = Array.from(
+      container.querySelectorAll('[data-testid^="mascot-option-"]')
+    ) as HTMLButtonElement[];
+    expect(mascotButtons.length).toBe(13);
+    for (const btn of mascotButtons) {
+      expect(btn.className).toContain('min-h-[116px]');
+    }
+
+    act(() => root.unmount());
+  });
 });

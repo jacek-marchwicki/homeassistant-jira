@@ -353,7 +353,7 @@ export function SettingsView() {
               aria-checked={celebrationMascot === 'random'}
               data-testid="mascot-option-random"
               onClick={() => setCelebrationMascot('random')}
-              className={`min-h-[44px] p-2.5 rounded-xl border flex flex-col items-center justify-center text-center gap-1 cursor-pointer transition-all ${
+              className={`min-h-[116px] p-2.5 rounded-xl border flex flex-col items-center justify-center text-center gap-1 cursor-pointer transition-all ${
                 celebrationMascot === 'random'
                   ? 'border-[var(--jira-primary)] bg-[var(--jira-primary)]/15 ring-2 ring-[var(--jira-primary)]/40'
                   : 'border-[var(--jira-border)] bg-[var(--jira-surface)] hover:bg-[var(--jira-surface-hover)]'
@@ -382,7 +382,7 @@ export function SettingsView() {
                   aria-checked={isSelected}
                   data-testid={`mascot-option-${mascot.id}`}
                   onClick={() => setCelebrationMascot(mascot.id)}
-                  className={`min-h-[44px] p-2.5 rounded-xl border flex flex-col items-center justify-center text-center gap-1 cursor-pointer transition-all ${
+                  className={`min-h-[116px] p-2.5 rounded-xl border flex flex-col items-center justify-center text-center gap-1 cursor-pointer transition-all ${
                     isSelected
                       ? 'border-[var(--jira-primary)] bg-[var(--jira-primary)]/15 ring-2 ring-[var(--jira-primary)]/40'
                       : 'border-[var(--jira-border)] bg-[var(--jira-surface)] hover:bg-[var(--jira-surface-hover)]'

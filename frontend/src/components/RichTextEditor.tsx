@@ -481,7 +481,7 @@ export function RichTextEditor({
           placeholder={resolvedPlaceholder}
           rows={rows}
           disabled={disabled}
-          className="w-full px-3 py-2 text-sm bg-transparent text-[var(--jira-text-primary)] placeholder-[var(--jira-text-muted)] focus:outline-none resize-y min-h-[80px]"
+          className="w-full px-3 py-2 text-sm leading-5 bg-transparent text-[var(--jira-text-primary)] placeholder-[var(--jira-text-muted)] focus:outline-none resize-y min-h-[80px]"
         />
       ) : (
         <div

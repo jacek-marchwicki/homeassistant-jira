@@ -110,6 +110,7 @@ def run_native_pipeline(
     project_root: Path,
     run_e2e: bool = False,
     run_visual: bool = False,
+    run_visual_docker: bool = False,
     skip_android: bool = False,
     run_android_only: bool = False,
 ) -> int:
@@ -260,6 +261,16 @@ def run_native_pipeline(
                 ["npx", "--yes", "pnpm", "--dir", "frontend", "test:visual"],
                 project_root,
                 {"JIRA_USE_FAKE": "1", "PLAYWRIGHT_PORT": "8002"},
+            )
+        )
+
+    if run_visual_docker:
+        steps.append(
+            (
+                "Step 8b: Running Visual Screenshot tests in Ubuntu Linux Docker container...",
+                [py_exec, str(project_root / "scripts" / "run_playwright_docker.py")],
+                project_root,
+                None,
             )
         )
 
@@ -425,6 +436,12 @@ Examples:
         help="Run visual screenshot tests across viewports and themes using Playwright.",
     )
     test_group.add_argument(
+        "--visual-docker",
+        dest="run_visual_docker",
+        action="store_true",
+        help="Run visual screenshot tests inside the pinned Ubuntu Linux Playwright Docker container.",
+    )
+    test_group.add_argument(
         "--all",
         dest="run_all",
         action="store_true",
@@ -497,6 +514,7 @@ def main() -> int:
         project_root,
         run_e2e=run_e2e,
         run_visual=run_visual,
+        run_visual_docker=args.run_visual_docker,
         skip_android=args.skip_android,
         run_android_only=args.run_android_only,
     )

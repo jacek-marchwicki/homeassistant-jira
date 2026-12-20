@@ -1004,4 +1004,24 @@ This document details the architectural phases, delivered features, and evolutio
   - Verified live end-to-end sleep, display timeout (`mWakefulness=Asleep`), scheduled wake (`mWakefulness=Awake`), and manual power-off retention on physical Android 16 tablet (`HA2BXNQC`).
   - Verified via `./gradlew test`, `./gradlew assembleDebug`, and `./scripts/run_ci_locally.py`.
 
+---
+
+### Phase 35: Deterministic Self-Hosted Fonts, Layout Stability & Linux Visual CI Tooling
+
+- **Overview**:
+  Eliminated cross-OS typography and layout-height drift between macOS development machines and Ubuntu Linux GitHub Actions runners by bundling self-hosted webfonts, stabilizing dynamic-height components with `minHeight`, and adding canonical Linux Docker and GitHub Actions tooling for Playwright visual snapshots.
+- **Key Enhancements**:
+  - **Self-Hosted Deterministic Webfonts (`fonts.css`, `theme.css`, `main.tsx`)**:
+    - Bundled `@fontsource/inter` (weights `400`–`900`) and `@fontsource/jetbrains-mono` (weights `400`–`700`) `latin` and `latin-ext` `.woff2` subsets (covering English and Polish) in [`fonts.css`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/tokens/fonts.css) and mapped `--font-sans` / `--font-mono` via Tailwind CSS v4 `@theme` in [`theme.css`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/tokens/theme.css).
+    - Because Vite emits `.woff2` files into `dist/assets/`, the PWA Service Worker build plugin automatically precaches them for zero-network offline rendering.
+  - **Component `minHeight` Layout Stabilizers (`CreateIssueModal.tsx`, `RichTextEditor.tsx`, `SettingsView.tsx`)**:
+    - Added `sm:min-h-[min(780px,90vh)]` to the desktop dialog container in [`CreateIssueModal.tsx`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/components/CreateIssueModal.tsx) and `leading-5` to [`RichTextEditor.tsx`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/components/RichTextEditor.tsx) so modal heights remain identical across OSes without overflowing shorter viewports.
+    - Added uniform `min-h-[116px]` across all celebration mascot cards in [`SettingsView.tsx`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/components/SettingsView.tsx).
+  - **Canonical Linux Playwright Container & GitHub Action (`run_playwright_docker.py`, `update-visual-snapshots.yml`)**:
+    - Added [`run_playwright_docker.py`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/scripts/run_playwright_docker.py), `test:visual:docker` / `test:visual:update:docker` npm scripts in [`package.json`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/package.json), `--visual-docker` in [`run_ci_locally.py`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/scripts/run_ci_locally.py), and `PLAYWRIGHT_PYTHON` override in [`playwright.config.ts`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/playwright.config.ts) to run Playwright in `mcr.microsoft.com/playwright:v<version>-noble` (`linux/amd64`) with isolated Linux volumes.
+    - Added [`update-visual-snapshots.yml`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/.github/workflows/update-visual-snapshots.yml) (`workflow_dispatch`) to regenerate and verify Linux visual baselines directly on `ubuntu-latest` (`pr` or `commit` publish modes).
+- **Testing & Verification**:
+  - Added typography token tests in [`fonts.test.ts`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/tokens/fonts.test.ts), component layout tests in [`CreateIssueModal.test.tsx`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/components/CreateIssueModal.test.tsx) and [`SettingsView.test.tsx`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/components/SettingsView.test.tsx), and Docker/workflow tests in [`test_playwright_docker.py`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/backend/tests/test_playwright_docker.py).
+
+
 

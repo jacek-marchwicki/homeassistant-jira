@@ -1,6 +1,7 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App.tsx';
+import './tokens/fonts.css';
 import './tokens/theme.css';
 import { getInitialTheme, applyTheme } from './tokens/themeBridge.ts';
 import { registerServiceWorker } from './utils/pwa.ts';

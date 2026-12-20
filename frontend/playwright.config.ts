@@ -11,7 +11,8 @@ const testPort = process.env.PLAYWRIGHT_PORT || '8001';
 const baseURL = process.env.PLAYWRIGHT_TEST_BASE_URL || `http://127.0.0.1:${testPort}`;
 
 const venvPython = path.resolve(projectRoot, '.venv/bin/python3');
-const pythonCmd = fs.existsSync(venvPython) ? venvPython : 'python3';
+const pythonCmd =
+  process.env.PLAYWRIGHT_PYTHON || (fs.existsSync(venvPython) ? venvPython : 'python3');
 const testDbPath = process.env.SQLITE_DB_PATH || ':memory:';
 
 /**

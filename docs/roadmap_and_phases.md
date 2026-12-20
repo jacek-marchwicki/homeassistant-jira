@@ -984,4 +984,24 @@ This document details the architectural phases, delivered features, and evolutio
   - Backend unit, storage compliance, and API tests in [`test_storage_compliance.py`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/backend/tests/test_storage_compliance.py), [`test_jira_client.py`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/backend/tests/test_jira_client.py), and [`test_api.py`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/backend/tests/test_api.py).
   - Frontend store unit tests in [`boardStore.test.ts`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/store/boardStore.test.ts) and Playwright E2E test 30 in [`fullstack_e2e.spec.ts`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/tests/integration/fullstack_e2e.spec.ts).
 
+---
+
+### Phase 34: Android Kiosk Scheduled Sleep & Wake Time (HOME-15928)
+
+- **Overview**:
+  Added a configurable Sleep Schedule system to the Android Kiosk Companion (`android/`) so wallboard tablets automatically release `FLAG_KEEP_SCREEN_ON` at a configured sleep time (default **22:30**) to let the screen sleep, and automatically wake the display and resume keeping it awake at a configured wake time (default **06:00**).
+- **Key Enhancements**:
+  - **Pure Sleep-Window & Transition Engine (`SleepSchedulePolicy.kt`, `KeepScreenOnPolicy.kt`)**:
+    - Added [`SleepSchedulePolicy`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/android/app/src/main/java/com/jacek/test/app/power/SleepSchedulePolicy.kt) supporting overnight (`22:30 -> 06:00`) and same-day sleep windows, equal-time no-op safety, `0..1439` minute clamping, and DST-aware next-transition computation (`computeNextTransition`).
+    - Integrated sleep-window suppression into [`KeepScreenOnPolicy.kt`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/android/app/src/main/java/com/jacek/test/app/power/KeepScreenOnPolicy.kt) and [`KioskPreferences.kt`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/android/app/src/main/java/com/jacek/test/app/data/KioskPreferences.kt) (`sleep_schedule_enabled` default `false`, `sleep_time_minutes` default `1350`, `wake_time_minutes` default `360`).
+  - **Play-Compliant Exact Alarm Scheduling & Android 16 Display Wake (`SleepScheduleManager.kt`, `SleepScheduleReceiver.kt`, `KioskActivity.kt`)**:
+    - Added [`SleepScheduleManager`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/android/app/src/main/java/com/jacek/test/app/power/SleepScheduleManager.kt) using `AlarmManager.setExactAndAllowWhileIdle` (`SCHEDULE_EXACT_ALARM`) with automatic `setAndAllowWhileIdle` fallback, and [`SleepScheduleRescheduleReceiver`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/android/app/src/main/java/com/jacek/test/app/receiver/SleepScheduleRescheduleReceiver.kt) + [`BootReceiver`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/android/app/src/main/java/com/jacek/test/app/receiver/BootReceiver.kt) for reboot, clock, timezone, and permission-change rescheduling.
+    - Added [`SleepScheduleReceiver`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/android/app/src/main/java/com/jacek/test/app/receiver/SleepScheduleReceiver.kt) and transient `EXTRA_WAKE_SCREEN` handling in [`KioskActivity.kt`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/android/app/src/main/java/com/jacek/test/app/ui/KioskActivity.kt) (with `ACTION_TIME_TICK` and `ACTION_SLEEP_SCHEDULE_EVALUATE` sync) to wake the display on schedule without breaking manual power-off sleep behavior.
+  - **Material 3 Time Picker UI & EN/PL Localization (`MainConfigScreen.kt`, `MainActivity.kt`)**:
+    - Added the **Sleep Schedule** toggle, **Sleep Time** / **Wake Time** Material 3 `TimePicker` dialogs, and an **Alarms & Reminders** permission row (`ACTION_REQUEST_SCHEDULE_EXACT_ALARM`) in [`MainConfigScreen.kt`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/android/app/src/main/java/com/jacek/test/app/ui/MainConfigScreen.kt), localized in English and Polish (`values/strings.xml`, `values-pl/strings.xml`).
+- **Testing & Verification**:
+  - Added unit tests in `SleepSchedulePolicyTest.kt`, `KeepScreenOnPolicyTest.kt`, and `KioskPreferencesTest.kt`, plus EN/PL resource parity verification via `StringResourcesParityTest.kt`.
+  - Verified live end-to-end sleep, display timeout (`mWakefulness=Asleep`), scheduled wake (`mWakefulness=Awake`), and manual power-off retention on physical Android 16 tablet (`HA2BXNQC`).
+  - Verified via `./gradlew test`, `./gradlew assembleDebug`, and `./scripts/run_ci_locally.py`.
+
 

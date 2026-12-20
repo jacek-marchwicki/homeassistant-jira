@@ -101,7 +101,7 @@ export function PeopleColumn({
           {isOver && (
             <span
               data-testid={`drop-badge-${columnId}`}
-              className="text-2xs font-bold text-[var(--jira-primary)] bg-[var(--jira-primary)]/15 border border-[var(--jira-primary)]/30 px-2 py-0.5 rounded-full animate-pulse whitespace-nowrap"
+              className="inline-flex items-center justify-center min-w-[116px] min-h-[30px] text-2xs font-bold text-[var(--jira-primary)] bg-[var(--jira-primary)]/15 border border-[var(--jira-primary)]/30 px-2 py-0.5 rounded-full animate-pulse whitespace-nowrap"
             >
               {t('people.assignHere')}
             </span>

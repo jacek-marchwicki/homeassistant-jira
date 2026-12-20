@@ -400,5 +400,25 @@ describe('PeopleColumn Component', () => {
     });
     expect(container.querySelector('[data-testid="all-tasks-done-card"]')).toBeNull();
   });
+
+  it('applies deterministic min-w-[116px] and min-h-[30px] to the Assign here drop badge', async () => {
+    await act(async () => {
+      root.render(
+        <DndContext>
+          <PeopleColumn
+            person={{ displayName: 'Alice Engineer', accountId: 'usr-alice' }}
+            issues={[]}
+            now={mockNow}
+            isHighlighted={true}
+          />
+        </DndContext>
+      );
+    });
+
+    const badge = container.querySelector('[data-testid="drop-badge-usr-alice"]') as HTMLElement;
+    expect(badge).not.toBeNull();
+    expect(badge.className).toContain('min-w-[116px]');
+    expect(badge.className).toContain('min-h-[30px]');
+  });
 });
 

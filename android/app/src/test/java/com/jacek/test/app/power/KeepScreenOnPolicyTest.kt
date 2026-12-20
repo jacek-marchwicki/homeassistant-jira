@@ -133,4 +133,80 @@ class KeepScreenOnPolicyTest {
         assertTrue(KeepScreenOnPolicy.shouldKeepScreenOn(keepScreenOn = true, keepScreenOnWhenUnplugged = true, isChargerConnected = false))
         assertTrue(KeepScreenOnPolicy.shouldKeepScreenOn(keepScreenOn = true, keepScreenOnWhenUnplugged = true, isChargerConnected = true))
     }
+
+    @Test
+    fun shouldKeepScreenOn_whenSleepScheduleEnabledAndInSleepWindow_returnsFalse() {
+        for (keepWhenUnplugged in listOf(false, true)) {
+            for (charger in listOf(false, true)) {
+                assertFalse(
+                    KeepScreenOnPolicy.shouldKeepScreenOn(
+                        keepScreenOn = true,
+                        keepScreenOnWhenUnplugged = keepWhenUnplugged,
+                        isChargerConnected = charger,
+                        sleepScheduleEnabled = true,
+                        isInSleepWindow = true
+                    )
+                )
+            }
+            for (plugged in listOf(
+                KeepScreenOnPolicy.PLUGGED_NONE,
+                KeepScreenOnPolicy.PLUGGED_AC,
+                KeepScreenOnPolicy.PLUGGED_USB
+            )) {
+                assertFalse(
+                    KeepScreenOnPolicy.shouldKeepScreenOn(
+                        keepScreenOn = true,
+                        keepScreenOnWhenUnplugged = keepWhenUnplugged,
+                        pluggedFlags = plugged,
+                        sleepScheduleEnabled = true,
+                        isInSleepWindow = true
+                    )
+                )
+            }
+        }
+    }
+
+    @Test
+    fun shouldKeepScreenOn_whenSleepScheduleEnabledAndOutsideWindow_followsPowerPolicy() {
+        assertFalse(
+            KeepScreenOnPolicy.shouldKeepScreenOn(
+                keepScreenOn = true,
+                keepScreenOnWhenUnplugged = false,
+                isChargerConnected = false,
+                sleepScheduleEnabled = true,
+                isInSleepWindow = false
+            )
+        )
+        assertTrue(
+            KeepScreenOnPolicy.shouldKeepScreenOn(
+                keepScreenOn = true,
+                keepScreenOnWhenUnplugged = false,
+                isChargerConnected = true,
+                sleepScheduleEnabled = true,
+                isInSleepWindow = false
+            )
+        )
+        assertTrue(
+            KeepScreenOnPolicy.shouldKeepScreenOn(
+                keepScreenOn = true,
+                keepScreenOnWhenUnplugged = true,
+                isChargerConnected = false,
+                sleepScheduleEnabled = true,
+                isInSleepWindow = false
+            )
+        )
+    }
+
+    @Test
+    fun shouldKeepScreenOn_whenSleepScheduleDisabledAndInSleepWindow_ignoresSleepWindow() {
+        assertTrue(
+            KeepScreenOnPolicy.shouldKeepScreenOn(
+                keepScreenOn = true,
+                keepScreenOnWhenUnplugged = false,
+                isChargerConnected = true,
+                sleepScheduleEnabled = false,
+                isInSleepWindow = true
+            )
+        )
+    }
 }

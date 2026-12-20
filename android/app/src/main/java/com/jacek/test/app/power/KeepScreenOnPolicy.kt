@@ -24,16 +24,20 @@ object KeepScreenOnPolicy {
      * Evaluates whether the kiosk screen should remain awake (FLAG_KEEP_SCREEN_ON).
      *
      * - If master [keepScreenOn] is disabled: always returns false.
-     * - If [keepScreenOn] is enabled and [keepScreenOnWhenUnplugged] is enabled: always returns true.
+     * - If [sleepScheduleEnabled] and [isInSleepWindow] are both true: returns false so the screen can sleep.
+     * - If [keepScreenOn] is enabled and [keepScreenOnWhenUnplugged] is enabled: returns true.
      * - If [keepScreenOn] is enabled and [keepScreenOnWhenUnplugged] is disabled: returns true only
      *   while [isChargerConnected] is true.
      */
     fun shouldKeepScreenOn(
         keepScreenOn: Boolean,
         keepScreenOnWhenUnplugged: Boolean,
-        isChargerConnected: Boolean
+        isChargerConnected: Boolean,
+        sleepScheduleEnabled: Boolean = false,
+        isInSleepWindow: Boolean = false
     ): Boolean {
         if (!keepScreenOn) return false
+        if (sleepScheduleEnabled && isInSleepWindow) return false
         return keepScreenOnWhenUnplugged || isChargerConnected
     }
 
@@ -43,10 +47,14 @@ object KeepScreenOnPolicy {
     fun shouldKeepScreenOn(
         keepScreenOn: Boolean,
         keepScreenOnWhenUnplugged: Boolean,
-        pluggedFlags: Int
+        pluggedFlags: Int,
+        sleepScheduleEnabled: Boolean = false,
+        isInSleepWindow: Boolean = false
     ): Boolean = shouldKeepScreenOn(
         keepScreenOn = keepScreenOn,
         keepScreenOnWhenUnplugged = keepScreenOnWhenUnplugged,
-        isChargerConnected = isChargerConnected(pluggedFlags)
+        isChargerConnected = isChargerConnected(pluggedFlags),
+        sleepScheduleEnabled = sleepScheduleEnabled,
+        isInSleepWindow = isInSleepWindow
     )
 }

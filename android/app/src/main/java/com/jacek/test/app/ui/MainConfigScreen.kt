@@ -1,5 +1,6 @@
 package com.jacek.test.app.ui
 
+import android.text.format.DateFormat
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -18,7 +19,9 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccessTime
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Cached
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
@@ -29,8 +32,10 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -55,7 +60,9 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -65,6 +72,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -73,6 +81,10 @@ import com.jacek.test.app.R
 import com.jacek.test.app.data.AppLocaleManager
 import com.jacek.test.app.data.KioskPreferences
 import com.jacek.test.app.data.ThemeMode
+import com.jacek.test.app.power.SleepSchedulePolicy
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -89,10 +101,15 @@ fun MainConfigScreen(
     usesSystemLanguageSettings: Boolean = false,
     hasOverlayPermission: Boolean,
     hasNotificationPermission: Boolean,
+    hasExactAlarmPermission: Boolean = true,
+    showExactAlarmPermissionRow: Boolean = false,
     isServiceRunning: Boolean,
     autoStartOnBoot: Boolean = KioskPreferences.DEFAULT_AUTO_START_ON_BOOT,
     keepScreenOn: Boolean,
     keepScreenOnWhenUnplugged: Boolean = KioskPreferences.DEFAULT_KEEP_SCREEN_ON_WHEN_UNPLUGGED,
+    sleepScheduleEnabled: Boolean = SleepSchedulePolicy.DEFAULT_SLEEP_SCHEDULE_ENABLED,
+    sleepTimeMinutes: Int = SleepSchedulePolicy.DEFAULT_SLEEP_TIME_MINUTES,
+    wakeTimeMinutes: Int = SleepSchedulePolicy.DEFAULT_WAKE_TIME_MINUTES,
     showFloatingExit: Boolean,
     onSaveUrl: (String) -> Unit,
     onChangeZoom: (Int) -> Unit,
@@ -105,10 +122,14 @@ fun MainConfigScreen(
     onRemoveAllowedDomain: (String) -> Unit,
     onRequestOverlayPermission: () -> Unit,
     onRequestNotificationPermission: () -> Unit,
+    onRequestExactAlarmPermission: () -> Unit = {},
     onToggleService: (Boolean) -> Unit,
     onToggleAutoStartOnBoot: (Boolean) -> Unit = {},
     onToggleKeepScreenOn: (Boolean) -> Unit,
     onToggleKeepScreenOnWhenUnplugged: (Boolean) -> Unit = {},
+    onToggleSleepSchedule: (Boolean) -> Unit = {},
+    onChangeSleepTimeMinutes: (Int) -> Unit = {},
+    onChangeWakeTimeMinutes: (Int) -> Unit = {},
     onToggleShowFloatingExit: (Boolean) -> Unit,
     onOpenWebpage: () -> Unit,
     onLaunchKioskDirectly: () -> Unit,
@@ -120,6 +141,16 @@ fun MainConfigScreen(
     var newDomainInput by remember { mutableStateOf("") }
     var showClearDataDialog by remember { mutableStateOf(false) }
     var showLanguageDialog by remember { mutableStateOf(false) }
+    var activeTimePickerTarget by remember { mutableStateOf<SleepTimePickerTarget?>(null) }
+
+    val context = LocalContext.current
+    val is24Hour = DateFormat.is24HourFormat(context)
+    val formattedSleepTime = remember(sleepTimeMinutes, is24Hour) {
+        formatMinutesOfDay(sleepTimeMinutes, is24Hour)
+    }
+    val formattedWakeTime = remember(wakeTimeMinutes, is24Hour) {
+        formatMinutesOfDay(wakeTimeMinutes, is24Hour)
+    }
 
     val presets = listOf(
         stringResource(R.string.url_preset_ha_local) to "http://homeassistant.local:8123",
@@ -262,6 +293,46 @@ fun MainConfigScreen(
                                 contentDescription = stringResource(R.string.permission_granted_cd),
                                 tint = MaterialTheme.colorScheme.primary
                             )
+                        }
+                    }
+
+                    if (showExactAlarmPermissionRow) {
+                        // Alarms & Reminders Permission Row
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.permission_exact_alarm_title),
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Text(
+                                    text = stringResource(
+                                        if (hasExactAlarmPermission) {
+                                            R.string.permission_exact_alarm_granted
+                                        } else {
+                                            R.string.permission_exact_alarm_missing
+                                        }
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (hasExactAlarmPermission) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+                                )
+                            }
+                            if (!hasExactAlarmPermission) {
+                                Button(onClick = onRequestExactAlarmPermission) {
+                                    Icon(Icons.Default.Schedule, contentDescription = null)
+                                    Spacer(modifier = Modifier.padding(horizontal = 2.dp))
+                                    Text(stringResource(R.string.permission_grant_button))
+                                }
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Default.CheckCircle,
+                                    contentDescription = stringResource(R.string.permission_granted_cd),
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
                         }
                     }
                 }
@@ -805,6 +876,134 @@ fun MainConfigScreen(
                     }
 
                     Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .alpha(if (keepScreenOn) 1f else 0.5f)
+                            .toggleable(
+                                value = sleepScheduleEnabled,
+                                enabled = keepScreenOn,
+                                role = Role.Switch,
+                                onValueChange = onToggleSleepSchedule
+                            )
+                            .padding(start = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 12.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.setting_sleep_schedule_title),
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = if (sleepScheduleEnabled) {
+                                    stringResource(
+                                        R.string.setting_sleep_schedule_desc_on,
+                                        formattedSleepTime,
+                                        formattedWakeTime
+                                    )
+                                } else {
+                                    stringResource(R.string.setting_sleep_schedule_desc_off)
+                                },
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                        Switch(
+                            checked = sleepScheduleEnabled,
+                            onCheckedChange = null,
+                            enabled = keepScreenOn
+                        )
+                    }
+
+                    if (sleepScheduleEnabled) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .alpha(if (keepScreenOn) 1f else 0.5f)
+                                .padding(start = 24.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .clickable(enabled = keepScreenOn) {
+                                        activeTimePickerTarget = SleepTimePickerTarget.SLEEP
+                                    }
+                                    .padding(vertical = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(Icons.Default.Bedtime, contentDescription = null)
+                                    Text(
+                                        text = stringResource(R.string.setting_sleep_time_title),
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                }
+                                OutlinedButton(
+                                    onClick = { activeTimePickerTarget = SleepTimePickerTarget.SLEEP },
+                                    enabled = keepScreenOn,
+                                    shape = RoundedCornerShape(8.dp)
+                                ) {
+                                    Icon(Icons.Default.AccessTime, contentDescription = null)
+                                    Spacer(modifier = Modifier.padding(horizontal = 4.dp))
+                                    Text(formattedSleepTime)
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .clickable(enabled = keepScreenOn) {
+                                        activeTimePickerTarget = SleepTimePickerTarget.WAKE
+                                    }
+                                    .padding(vertical = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(Icons.Default.WbSunny, contentDescription = null)
+                                    Text(
+                                        text = stringResource(R.string.setting_wake_time_title),
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                }
+                                OutlinedButton(
+                                    onClick = { activeTimePickerTarget = SleepTimePickerTarget.WAKE },
+                                    enabled = keepScreenOn,
+                                    shape = RoundedCornerShape(8.dp)
+                                ) {
+                                    Icon(Icons.Default.AccessTime, contentDescription = null)
+                                    Spacer(modifier = Modifier.padding(horizontal = 4.dp))
+                                    Text(formattedWakeTime)
+                                }
+                            }
+
+                            if (SleepSchedulePolicy.clampMinutesOfDay(sleepTimeMinutes) ==
+                                SleepSchedulePolicy.clampMinutesOfDay(wakeTimeMinutes)
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.setting_sleep_schedule_same_time_warning),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            }
+                        }
+                    }
+
+                    Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
@@ -999,4 +1198,63 @@ fun MainConfigScreen(
             }
         )
     }
+
+    activeTimePickerTarget?.let { target ->
+        val initialMinutes = when (target) {
+            SleepTimePickerTarget.SLEEP -> sleepTimeMinutes
+            SleepTimePickerTarget.WAKE -> wakeTimeMinutes
+        }
+        val timePickerState = rememberTimePickerState(
+            initialHour = SleepSchedulePolicy.hourOf(initialMinutes),
+            initialMinute = SleepSchedulePolicy.minuteOf(initialMinutes),
+            is24Hour = is24Hour
+        )
+        val dialogTitle = stringResource(
+            when (target) {
+                SleepTimePickerTarget.SLEEP -> R.string.setting_sleep_time_dialog_title
+                SleepTimePickerTarget.WAKE -> R.string.setting_wake_time_dialog_title
+            }
+        )
+        AlertDialog(
+            onDismissRequest = { activeTimePickerTarget = null },
+            title = { Text(dialogTitle) },
+            text = { TimePicker(state = timePickerState) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val updatedMinutes = SleepSchedulePolicy.toMinutesOfDay(
+                            timePickerState.hour,
+                            timePickerState.minute
+                        )
+                        when (target) {
+                            SleepTimePickerTarget.SLEEP -> onChangeSleepTimeMinutes(updatedMinutes)
+                            SleepTimePickerTarget.WAKE -> onChangeWakeTimeMinutes(updatedMinutes)
+                        }
+                        activeTimePickerTarget = null
+                    }
+                ) {
+                    Text(stringResource(R.string.action_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { activeTimePickerTarget = null }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            }
+        )
+    }
+}
+
+private enum class SleepTimePickerTarget {
+    SLEEP,
+    WAKE
+}
+
+private fun formatMinutesOfDay(minutesOfDay: Int, is24Hour: Boolean): String {
+    val time = LocalTime.of(
+        SleepSchedulePolicy.hourOf(minutesOfDay),
+        SleepSchedulePolicy.minuteOf(minutesOfDay)
+    )
+    val pattern = if (is24Hour) "HH:mm" else "h:mm a"
+    return time.format(DateTimeFormatter.ofPattern(pattern, Locale.getDefault()))
 }

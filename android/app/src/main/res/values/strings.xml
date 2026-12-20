@@ -17,6 +17,9 @@
     <string name="permission_notifications_granted">Granted</string>
     <string name="permission_notifications_missing">Missing (Required for Foreground Service)</string>
     <string name="permission_allow_button">Allow</string>
+    <string name="permission_exact_alarm_title">Alarms &amp; Reminders</string>
+    <string name="permission_exact_alarm_granted">Granted (Sleep and wake run on exact schedule)</string>
+    <string name="permission_exact_alarm_missing">Missing (Required for exact sleep and wake times)</string>
 
     <!-- Lockscreen Kiosk Service -->
     <string name="service_card_title">Lockscreen Kiosk Service</string>
@@ -87,6 +90,14 @@
     <string name="setting_keep_screen_on_unplugged_title">Keep Awake When Unplugged</string>
     <string name="setting_keep_screen_on_unplugged_desc_on">Wake screen lock stays active even when the charger is disconnected</string>
     <string name="setting_keep_screen_on_unplugged_desc_off">Wake screen lock stays active only while connected to a charger</string>
+    <string name="setting_sleep_schedule_title">Sleep Schedule</string>
+    <string name="setting_sleep_schedule_desc_on">Allows screen to sleep at %1$s and wakes it at %2$s</string>
+    <string name="setting_sleep_schedule_desc_off">Automatically stop keeping screen awake during selected hours</string>
+    <string name="setting_sleep_time_title">Sleep Time</string>
+    <string name="setting_wake_time_title">Wake Time</string>
+    <string name="setting_sleep_time_dialog_title">Choose Sleep Time</string>
+    <string name="setting_wake_time_dialog_title">Choose Wake Time</string>
+    <string name="setting_sleep_schedule_same_time_warning">Sleep and wake times are the same — schedule is inactive</string>
     <string name="setting_floating_exit_title">Show Floating Unlock Button</string>
     <string name="setting_floating_exit_desc">Displays an on-screen Unlock / Reload bar</string>
 
@@ -101,6 +112,7 @@
     <string name="dialog_clear_data_title">Clear All Web Data?</string>
     <string name="dialog_clear_data_message">This will delete all cookies, local storage, databases, and saved session data for all web pages in the app. You will be logged out of active sessions (e.g. Home Assistant).</string>
     <string name="action_cancel">Cancel</string>
+    <string name="action_confirm">OK</string>
 
     <!-- Main Action Buttons -->
     <string name="action_open_webpage_preview">Open Webpage (Preview in App)</string>

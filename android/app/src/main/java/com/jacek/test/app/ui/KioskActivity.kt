@@ -60,6 +60,7 @@ import com.jacek.test.app.data.AppLocaleManager
 import com.jacek.test.app.data.KioskPreferences
 import com.jacek.test.app.data.ThemeMode
 import com.jacek.test.app.power.KeepScreenOnPolicy
+import com.jacek.test.app.power.SleepScheduleManager
 import com.jacek.test.app.ui.components.ModernKioskWebView
 import com.jacek.test.app.ui.theme.TestAppTheme
 
@@ -73,6 +74,8 @@ class KioskActivity : AppCompatActivity() {
     private var currentAppLocaleTag by mutableStateOf(AppLocaleManager.LANG_EN)
     private var isChargerConnected: Boolean = false
     private var powerReceiver: BroadcastReceiver? = null
+    private var sleepScheduleReceiver: BroadcastReceiver? = null
+    private var pendingWakeScreenReset: Boolean = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         preferences = KioskPreferences(this)
@@ -87,11 +90,11 @@ class KioskActivity : AppCompatActivity() {
         // Show when locked (Android 8.1+ / Android 16+)
         setShowWhenLocked(true)
 
-        // Do NOT call setTurnScreenOn(true) so that turning the screen off keeps the screen off.
-        setTurnScreenOn(false)
-
         currentAppLocaleTag = AppLocaleManager.getEffectiveLanguageTag(this)
         isChargerConnected = readInitialChargerState()
+
+        // Only allow turning screen on when explicitly launched by a wake-up schedule transition.
+        applyWakeIntentIfRequested(intent)
         updateKeepScreenOnFlag("onCreate")
 
         enableEdgeToEdge()
@@ -157,12 +160,21 @@ class KioskActivity : AppCompatActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        isChargerConnected = readInitialChargerState()
+        applyWakeIntentIfRequested(intent)
+        updateKeepScreenOnFlag("onNewIntent")
+    }
+
     override fun onStart() {
         super.onStart()
         currentAppLocaleTag = AppLocaleManager.getEffectiveLanguageTag(this)
         isChargerConnected = readInitialChargerState()
         updateKeepScreenOnFlag("onStart")
         registerPowerReceiver()
+        registerSleepScheduleReceiver()
     }
 
     override fun onResume() {
@@ -177,11 +189,34 @@ class KioskActivity : AppCompatActivity() {
         currentAppLocaleTag = AppLocaleManager.getEffectiveLanguageTag(this)
         isChargerConnected = readInitialChargerState()
         updateKeepScreenOnFlag("onResume")
+        if (pendingWakeScreenReset) {
+            pendingWakeScreenReset = false
+            window.decorView.post {
+                setTurnScreenOn(false)
+            }
+        }
     }
 
     override fun onStop() {
         unregisterPowerReceiver()
+        unregisterSleepScheduleReceiver()
         super.onStop()
+    }
+
+    private fun applyWakeIntentIfRequested(launchIntent: Intent?) {
+        val wakeRequested = launchIntent?.getBooleanExtra(SleepScheduleManager.EXTRA_WAKE_SCREEN, false) == true
+        if (wakeRequested) {
+            launchIntent?.removeExtra(SleepScheduleManager.EXTRA_WAKE_SCREEN)
+        }
+        val shouldKeepOn = preferences.shouldKeepScreenOn(isChargerConnected = isChargerConnected)
+        if (wakeRequested && shouldKeepOn) {
+            setTurnScreenOn(true)
+            pendingWakeScreenReset = true
+            Log.i(TAG, "Temporarily enabling setTurnScreenOn(true) for scheduled wake-up")
+        } else {
+            setTurnScreenOn(false)
+            pendingWakeScreenReset = false
+        }
     }
 
     private fun readInitialChargerState(): Boolean {
@@ -244,14 +279,45 @@ class KioskActivity : AppCompatActivity() {
         }
     }
 
+    private fun registerSleepScheduleReceiver() {
+        if (sleepScheduleReceiver != null) return
+
+        val filter = IntentFilter().apply {
+            addAction(SleepScheduleManager.ACTION_SLEEP_SCHEDULE_EVALUATE)
+            addAction(Intent.ACTION_TIME_TICK)
+        }
+
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent?) {
+                updateKeepScreenOnFlag(intent?.action ?: "sleep_schedule_evaluate")
+            }
+        }
+
+        ContextCompat.registerReceiver(
+            this,
+            receiver,
+            filter,
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+        sleepScheduleReceiver = receiver
+    }
+
+    private fun unregisterSleepScheduleReceiver() {
+        val receiver = sleepScheduleReceiver ?: return
+        sleepScheduleReceiver = null
+        try {
+            unregisterReceiver(receiver)
+        } catch (e: IllegalArgumentException) {
+            Log.w(TAG, "Sleep schedule receiver already unregistered: ${e.message}")
+        }
+    }
+
     private fun updateKeepScreenOnFlag(reason: String) {
         val keepScreenOn = preferences.keepScreenOn
         val keepWhenUnplugged = preferences.keepScreenOnWhenUnplugged
-        val shouldKeepOn = KeepScreenOnPolicy.shouldKeepScreenOn(
-            keepScreenOn = keepScreenOn,
-            keepScreenOnWhenUnplugged = keepWhenUnplugged,
-            isChargerConnected = isChargerConnected
-        )
+        val sleepEnabled = preferences.sleepScheduleEnabled
+        val inSleepWindow = if (sleepEnabled) preferences.isInSleepWindow() else false
+        val shouldKeepOn = preferences.shouldKeepScreenOn(isChargerConnected = isChargerConnected)
         val currentlySet =
             (window.attributes.flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) != 0
 
@@ -259,13 +325,13 @@ class KioskActivity : AppCompatActivity() {
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             Log.i(
                 TAG,
-                "FLAG_KEEP_SCREEN_ON enabled [$reason] (keepScreenOn=$keepScreenOn, keepWhenUnplugged=$keepWhenUnplugged, chargerConnected=$isChargerConnected)"
+                "FLAG_KEEP_SCREEN_ON enabled [$reason] (keepScreenOn=$keepScreenOn, keepWhenUnplugged=$keepWhenUnplugged, chargerConnected=$isChargerConnected, sleepEnabled=$sleepEnabled, inSleepWindow=$inSleepWindow)"
             )
         } else if (!shouldKeepOn && currentlySet) {
             window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             Log.i(
                 TAG,
-                "FLAG_KEEP_SCREEN_ON cleared [$reason] (keepScreenOn=$keepScreenOn, keepWhenUnplugged=$keepWhenUnplugged, chargerConnected=$isChargerConnected)"
+                "FLAG_KEEP_SCREEN_ON cleared [$reason] (keepScreenOn=$keepScreenOn, keepWhenUnplugged=$keepWhenUnplugged, chargerConnected=$isChargerConnected, sleepEnabled=$sleepEnabled, inSleepWindow=$inSleepWindow)"
             )
         }
     }

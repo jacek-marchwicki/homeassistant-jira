@@ -16,6 +16,9 @@
     <string name="permission_notifications_granted">Przyznano</string>
     <string name="permission_notifications_missing">Brak (wymagane dla usługi działającej w tle)</string>
     <string name="permission_allow_button">Zezwól</string>
+    <string name="permission_exact_alarm_title">Alarmy i przypomnienia</string>
+    <string name="permission_exact_alarm_granted">Przyznano (uśpienie i wybudzenie działają punktualnie)</string>
+    <string name="permission_exact_alarm_missing">Brak (wymagane dla dokładnych godzin uśpienia i wybudzenia)</string>
 
     <!-- Lockscreen Kiosk Service (Polish) -->
     <string name="service_card_title">Usługa kiosku na ekranie blokady</string>
@@ -84,6 +87,14 @@
     <string name="setting_keep_screen_on_unplugged_title">Wake screen lock przy odłączonej ładowarce</string>
     <string name="setting_keep_screen_on_unplugged_desc_on">Ekran pozostaje włączony również po odłączeniu ładowarki</string>
     <string name="setting_keep_screen_on_unplugged_desc_off">Ekran pozostaje włączony tylko przy podłączonej ładowarce</string>
+    <string name="setting_sleep_schedule_title">Harmonogram snu</string>
+    <string name="setting_sleep_schedule_desc_on">Usypia ekran o %1$s i wybudza o %2$s</string>
+    <string name="setting_sleep_schedule_desc_off">Automatycznie przestaje podtrzymywać ekran w wybranych godzinach</string>
+    <string name="setting_sleep_time_title">Godzina uśpienia</string>
+    <string name="setting_wake_time_title">Godzina wybudzenia</string>
+    <string name="setting_sleep_time_dialog_title">Wybierz godzinę uśpienia</string>
+    <string name="setting_wake_time_dialog_title">Wybierz godzinę wybudzenia</string>
+    <string name="setting_sleep_schedule_same_time_warning">Godziny uśpienia i wybudzenia są takie same — harmonogram jest nieaktywny</string>
     <string name="setting_floating_exit_title">Pokaż pływający przycisk odblokowania</string>
     <string name="setting_floating_exit_desc">Wyświetla ekranowy pasek Odblokuj / Odśwież</string>
 
@@ -98,6 +109,7 @@
     <string name="dialog_clear_data_title">Wyczyścić wszystkie dane stron?</string>
     <string name="dialog_clear_data_message">Spowoduje to usunięcie wszystkich plików cookie, pamięci lokalnej, baz danych i zapisanych sesji dla wszystkich stron w aplikacji. Zostaniesz wylogowany z aktywnych sesji (np. Home Assistant).</string>
     <string name="action_cancel">Anuluj</string>
+    <string name="action_confirm">OK</string>
 
     <!-- Main Action Buttons (Polish) -->
     <string name="action_open_webpage_preview">Otwórz stronę (podgląd w aplikacji)</string>

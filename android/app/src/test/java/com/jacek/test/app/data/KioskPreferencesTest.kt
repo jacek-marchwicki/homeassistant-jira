@@ -332,6 +332,67 @@ class KioskPreferencesTest {
         assertFalse(preferences.shouldKeepScreenOn(isChargerConnected = true))
     }
 
+    @Test
+    fun sleepSchedule_defaultsToDisabled_2230Sleep_0600Wake() {
+        val fakePrefs = FakeSharedPreferences()
+        val preferences = KioskPreferences(fakePrefs)
+
+        assertFalse(preferences.sleepScheduleEnabled)
+        assertEquals(22 * 60 + 30, preferences.sleepTimeMinutes)
+        assertEquals(6 * 60, preferences.wakeTimeMinutes)
+    }
+
+    @Test
+    fun sleepSchedule_persistsAndClampsOutOfRangeMinutes() {
+        val fakePrefs = FakeSharedPreferences()
+        val writer = KioskPreferences(fakePrefs)
+
+        writer.sleepScheduleEnabled = true
+        writer.sleepTimeMinutes = 23 * 60 + 15
+        writer.wakeTimeMinutes = 7 * 60 + 5
+
+        val reader = KioskPreferences(fakePrefs)
+        assertTrue(reader.sleepScheduleEnabled)
+        assertEquals(23 * 60 + 15, reader.sleepTimeMinutes)
+        assertEquals(7 * 60 + 5, reader.wakeTimeMinutes)
+
+        writer.sleepTimeMinutes = -5
+        writer.wakeTimeMinutes = 2000
+        assertEquals(0, reader.sleepTimeMinutes)
+        assertEquals(1439, reader.wakeTimeMinutes)
+
+        fakePrefs.edit()
+            .putInt(KioskPreferences.KEY_SLEEP_TIME_MINUTES, -100)
+            .putInt(KioskPreferences.KEY_WAKE_TIME_MINUTES, 9999)
+            .apply()
+        assertEquals(0, reader.sleepTimeMinutes)
+        assertEquals(1439, reader.wakeTimeMinutes)
+    }
+
+    @Test
+    fun shouldKeepScreenOn_respectsSleepScheduleWindow() {
+        val fakePrefs = FakeSharedPreferences()
+        val preferences = KioskPreferences(fakePrefs)
+        val warsaw = java.time.ZoneId.of("Europe/Warsaw")
+        val insideSleepMillis = java.time.ZonedDateTime.of(2026, 12, 20, 23, 0, 0, 0, warsaw).toInstant().toEpochMilli()
+        val outsideSleepMillis = java.time.ZonedDateTime.of(2026, 12, 20, 12, 0, 0, 0, warsaw).toInstant().toEpochMilli()
+
+        preferences.keepScreenOn = true
+        preferences.sleepScheduleEnabled = true
+        preferences.sleepTimeMinutes = 22 * 60 + 30
+        preferences.wakeTimeMinutes = 6 * 60
+
+        assertTrue(preferences.isInSleepWindow(insideSleepMillis, warsaw))
+        assertFalse(preferences.isInSleepWindow(outsideSleepMillis, warsaw))
+
+        assertFalse(preferences.shouldKeepScreenOn(isChargerConnected = true, nowMillis = insideSleepMillis, zoneId = warsaw))
+        assertFalse(preferences.shouldKeepScreenOn(KeepScreenOnPolicy.PLUGGED_AC, nowMillis = insideSleepMillis, zoneId = warsaw))
+
+        assertTrue(preferences.shouldKeepScreenOn(isChargerConnected = true, nowMillis = outsideSleepMillis, zoneId = warsaw))
+        assertTrue(preferences.shouldKeepScreenOn(KeepScreenOnPolicy.PLUGGED_AC, nowMillis = outsideSleepMillis, zoneId = warsaw))
+        assertFalse(preferences.shouldKeepScreenOn(KeepScreenOnPolicy.PLUGGED_NONE, nowMillis = outsideSleepMillis, zoneId = warsaw))
+    }
+
     private class FakeSharedPreferences : SharedPreferences {
         private val values = mutableMapOf<String, Any?>()
 

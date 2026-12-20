@@ -3,7 +3,9 @@ package com.jacek.test.app.data
 import android.content.Context
 import android.content.SharedPreferences
 import com.jacek.test.app.power.KeepScreenOnPolicy
+import com.jacek.test.app.power.SleepSchedulePolicy
 import java.net.URI
+import java.time.ZoneId
 
 data class BootPreferencesSnapshot(
     val autoStartOnBoot: Boolean,
@@ -82,6 +84,35 @@ class KioskPreferences internal constructor(
             prefs.edit().putBoolean(KEY_KEEP_SCREEN_ON_WHEN_UNPLUGGED, value).apply()
         }
 
+    var sleepScheduleEnabled: Boolean
+        get() = prefs.getBoolean(
+            KEY_SLEEP_SCHEDULE_ENABLED,
+            SleepSchedulePolicy.DEFAULT_SLEEP_SCHEDULE_ENABLED
+        )
+        set(value) {
+            prefs.edit().putBoolean(KEY_SLEEP_SCHEDULE_ENABLED, value).apply()
+        }
+
+    var sleepTimeMinutes: Int
+        get() = SleepSchedulePolicy.clampMinutesOfDay(
+            prefs.getInt(KEY_SLEEP_TIME_MINUTES, SleepSchedulePolicy.DEFAULT_SLEEP_TIME_MINUTES)
+        )
+        set(value) {
+            prefs.edit()
+                .putInt(KEY_SLEEP_TIME_MINUTES, SleepSchedulePolicy.clampMinutesOfDay(value))
+                .apply()
+        }
+
+    var wakeTimeMinutes: Int
+        get() = SleepSchedulePolicy.clampMinutesOfDay(
+            prefs.getInt(KEY_WAKE_TIME_MINUTES, SleepSchedulePolicy.DEFAULT_WAKE_TIME_MINUTES)
+        )
+        set(value) {
+            prefs.edit()
+                .putInt(KEY_WAKE_TIME_MINUTES, SleepSchedulePolicy.clampMinutesOfDay(value))
+                .apply()
+        }
+
     var showFloatingExit: Boolean
         get() = prefs.getBoolean(KEY_SHOW_FLOATING_EXIT, true)
         set(value) {
@@ -128,21 +159,43 @@ class KioskPreferences internal constructor(
         )
     }
 
-    fun shouldKeepScreenOn(isChargerConnected: Boolean): Boolean {
-        return KeepScreenOnPolicy.shouldKeepScreenOn(
-            keepScreenOn = keepScreenOn,
-            keepScreenOnWhenUnplugged = keepScreenOnWhenUnplugged,
-            isChargerConnected = isChargerConnected
+    fun isInSleepWindow(
+        nowMillis: Long = System.currentTimeMillis(),
+        zoneId: ZoneId = ZoneId.systemDefault()
+    ): Boolean {
+        return SleepSchedulePolicy.isInSleepWindow(
+            nowMillis = nowMillis,
+            zoneId = zoneId,
+            sleepTimeMinutes = sleepTimeMinutes,
+            wakeTimeMinutes = wakeTimeMinutes
         )
     }
 
-    fun shouldKeepScreenOn(pluggedFlags: Int): Boolean {
+    fun shouldKeepScreenOn(
+        isChargerConnected: Boolean,
+        nowMillis: Long = System.currentTimeMillis(),
+        zoneId: ZoneId = ZoneId.systemDefault()
+    ): Boolean {
+        val scheduleActive = sleepScheduleEnabled
+        val inSleep = if (scheduleActive) isInSleepWindow(nowMillis, zoneId) else false
         return KeepScreenOnPolicy.shouldKeepScreenOn(
             keepScreenOn = keepScreenOn,
             keepScreenOnWhenUnplugged = keepScreenOnWhenUnplugged,
-            pluggedFlags = pluggedFlags
+            isChargerConnected = isChargerConnected,
+            sleepScheduleEnabled = scheduleActive,
+            isInSleepWindow = inSleep
         )
     }
+
+    fun shouldKeepScreenOn(
+        pluggedFlags: Int,
+        nowMillis: Long = System.currentTimeMillis(),
+        zoneId: ZoneId = ZoneId.systemDefault()
+    ): Boolean = shouldKeepScreenOn(
+        isChargerConnected = KeepScreenOnPolicy.isChargerConnected(pluggedFlags),
+        nowMillis = nowMillis,
+        zoneId = zoneId
+    )
 
     companion object {
         const val PREFS_NAME = "kiosk_preferences"
@@ -152,6 +205,9 @@ class KioskPreferences internal constructor(
         const val KEY_AUTO_START_ON_BOOT = "auto_start_on_boot"
         const val KEY_KEEP_SCREEN_ON = "keep_screen_on"
         const val KEY_KEEP_SCREEN_ON_WHEN_UNPLUGGED = "keep_screen_on_when_unplugged"
+        const val KEY_SLEEP_SCHEDULE_ENABLED = "sleep_schedule_enabled"
+        const val KEY_SLEEP_TIME_MINUTES = "sleep_time_minutes"
+        const val KEY_WAKE_TIME_MINUTES = "wake_time_minutes"
         const val KEY_SHOW_FLOATING_EXIT = "show_floating_exit"
         const val KEY_PAGE_ZOOM = "page_zoom"
         const val KEY_INJECT_STATUS_BAR_PADDING = "inject_status_bar_padding"

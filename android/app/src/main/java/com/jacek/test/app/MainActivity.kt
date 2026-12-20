@@ -29,6 +29,8 @@ import com.jacek.test.app.data.AppLocaleManager
 import com.jacek.test.app.data.KioskPreferences
 import com.jacek.test.app.data.ThemeMode
 import com.jacek.test.app.data.WebDataManager
+import com.jacek.test.app.power.SleepScheduleManager
+import com.jacek.test.app.power.SleepSchedulePolicy
 import com.jacek.test.app.service.ScreenStateService
 import com.jacek.test.app.ui.KioskActivity
 import com.jacek.test.app.ui.MainConfigScreen
@@ -41,6 +43,7 @@ class MainActivity : AppCompatActivity() {
 
     private var hasOverlayPermission by mutableStateOf(false)
     private var hasNotificationPermission by mutableStateOf(false)
+    private var hasExactAlarmPermission by mutableStateOf(true)
     private var isServiceRunning by mutableStateOf(false)
     private var autoStartOnBoot by mutableStateOf(KioskPreferences.DEFAULT_AUTO_START_ON_BOOT)
     private var currentUrl by mutableStateOf("")
@@ -50,6 +53,9 @@ class MainActivity : AppCompatActivity() {
     private var allowedDomains by mutableStateOf<Set<String>>(emptySet())
     private var keepScreenOn by mutableStateOf(KioskPreferences.DEFAULT_KEEP_SCREEN_ON)
     private var keepScreenOnWhenUnplugged by mutableStateOf(KioskPreferences.DEFAULT_KEEP_SCREEN_ON_WHEN_UNPLUGGED)
+    private var sleepScheduleEnabled by mutableStateOf(SleepSchedulePolicy.DEFAULT_SLEEP_SCHEDULE_ENABLED)
+    private var sleepTimeMinutes by mutableIntStateOf(SleepSchedulePolicy.DEFAULT_SLEEP_TIME_MINUTES)
+    private var wakeTimeMinutes by mutableIntStateOf(SleepSchedulePolicy.DEFAULT_WAKE_TIME_MINUTES)
     private var showFloatingExit by mutableStateOf(true)
     private var currentThemeMode by mutableStateOf(ThemeMode.SYSTEM)
     private var selectedAppLanguageTag by mutableStateOf<String?>(null)
@@ -104,10 +110,15 @@ class MainActivity : AppCompatActivity() {
                                 usesSystemLanguageSettings = systemLocaleIntent != null,
                                 hasOverlayPermission = hasOverlayPermission,
                                 hasNotificationPermission = hasNotificationPermission,
+                                hasExactAlarmPermission = hasExactAlarmPermission,
+                                showExactAlarmPermissionRow = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && keepScreenOn && sleepScheduleEnabled,
                                 isServiceRunning = isServiceRunning,
                                 autoStartOnBoot = autoStartOnBoot,
                                 keepScreenOn = keepScreenOn,
                                 keepScreenOnWhenUnplugged = keepScreenOnWhenUnplugged,
+                                sleepScheduleEnabled = sleepScheduleEnabled,
+                                sleepTimeMinutes = sleepTimeMinutes,
+                                wakeTimeMinutes = wakeTimeMinutes,
                                 showFloatingExit = showFloatingExit,
                                 onSaveUrl = { newUrl ->
                                     preferences.kioskUrl = newUrl
@@ -153,6 +164,7 @@ class MainActivity : AppCompatActivity() {
                                 },
                                 onRequestOverlayPermission = { requestOverlayPermission() },
                                 onRequestNotificationPermission = { requestNotificationPermission() },
+                                onRequestExactAlarmPermission = { requestExactAlarmPermission() },
                                 onToggleService = { enabled ->
                                     preferences.isServiceEnabled = enabled
                                     if (enabled) {
@@ -172,10 +184,31 @@ class MainActivity : AppCompatActivity() {
                                 onToggleKeepScreenOn = { enabled ->
                                     preferences.keepScreenOn = enabled
                                     keepScreenOn = enabled
+                                    SleepScheduleManager.syncSchedule(this)
+                                    SleepScheduleManager.broadcastEvaluate(this)
                                 },
                                 onToggleKeepScreenOnWhenUnplugged = { enabled ->
                                     preferences.keepScreenOnWhenUnplugged = enabled
                                     keepScreenOnWhenUnplugged = enabled
+                                    SleepScheduleManager.broadcastEvaluate(this)
+                                },
+                                onToggleSleepSchedule = { enabled ->
+                                    preferences.sleepScheduleEnabled = enabled
+                                    sleepScheduleEnabled = enabled
+                                    SleepScheduleManager.syncSchedule(this)
+                                    SleepScheduleManager.broadcastEvaluate(this)
+                                },
+                                onChangeSleepTimeMinutes = { minutes ->
+                                    preferences.sleepTimeMinutes = minutes
+                                    sleepTimeMinutes = preferences.sleepTimeMinutes
+                                    SleepScheduleManager.syncSchedule(this)
+                                    SleepScheduleManager.broadcastEvaluate(this)
+                                },
+                                onChangeWakeTimeMinutes = { minutes ->
+                                    preferences.wakeTimeMinutes = minutes
+                                    wakeTimeMinutes = preferences.wakeTimeMinutes
+                                    SleepScheduleManager.syncSchedule(this)
+                                    SleepScheduleManager.broadcastEvaluate(this)
                                 },
                                 onToggleShowFloatingExit = { enabled ->
                                     preferences.showFloatingExit = enabled
@@ -225,6 +258,7 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         checkPermissions()
         loadPreferencesState()
+        SleepScheduleManager.syncSchedule(this)
         if (preferences.isServiceEnabled && hasOverlayPermission && hasNotificationPermission) {
             startKioskService()
         }
@@ -238,6 +272,9 @@ class MainActivity : AppCompatActivity() {
         allowedDomains = preferences.allowedDomains
         keepScreenOn = preferences.keepScreenOn
         keepScreenOnWhenUnplugged = preferences.keepScreenOnWhenUnplugged
+        sleepScheduleEnabled = preferences.sleepScheduleEnabled
+        sleepTimeMinutes = preferences.sleepTimeMinutes
+        wakeTimeMinutes = preferences.wakeTimeMinutes
         showFloatingExit = preferences.showFloatingExit
         currentThemeMode = preferences.themeMode
         isServiceRunning = preferences.isServiceEnabled
@@ -256,6 +293,7 @@ class MainActivity : AppCompatActivity() {
         } else {
             true
         }
+        hasExactAlarmPermission = SleepScheduleManager.canScheduleExactAlarms(this)
     }
 
     private fun requestOverlayPermission() {
@@ -269,6 +307,16 @@ class MainActivity : AppCompatActivity() {
     private fun requestNotificationPermission() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    private fun requestExactAlarmPermission() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val intent = Intent(
+                Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                Uri.parse("package:$packageName")
+            )
+            startActivity(intent)
         }
     }
 

@@ -16,6 +16,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.jacek.test.app.R
 import com.jacek.test.app.data.KioskPreferences
+import com.jacek.test.app.power.SleepScheduleManager
 import com.jacek.test.app.service.ScreenStateService
 import com.jacek.test.app.ui.KioskActivity
 
@@ -50,6 +51,9 @@ class BootReceiver : BroadcastReceiver() {
         }
 
         val userUnlocked = isUserUnlocked(context)
+        if (userUnlocked) {
+            SleepScheduleManager.syncSchedule(context.applicationContext)
+        }
         val snapshot = if (userUnlocked) {
             KioskPreferences(context).toBootSnapshot()
         } else {

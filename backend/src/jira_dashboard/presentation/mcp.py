@@ -104,6 +104,7 @@ def is_public_mcp_request(method: str | None, params: Any = None) -> bool:
         "tools/list",
         "notifications/initialized",
         "resources/list",
+        "resources/templates/list",
     ):
         return True
     if method == "resources/read" and isinstance(params, dict):
@@ -1496,6 +1497,13 @@ class MCPServerHandler:
                         }
                     ]
                 },
+            }
+
+        if method == "resources/templates/list":
+            return {
+                "jsonrpc": "2.0",
+                "id": msg_id,
+                "result": {"resourceTemplates": []},
             }
 
         if method == "resources/read":

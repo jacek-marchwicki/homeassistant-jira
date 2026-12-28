@@ -110,6 +110,13 @@ def test_mcp_resources_list_and_read_task_card_ui() -> None:
         },
     )
     assert read_resp.status_code == 200
+
+    templates_resp = client.post(
+        "/mcp",
+        json={"jsonrpc": "2.0", "id": 3, "method": "resources/templates/list", "params": {}},
+    )
+    assert templates_resp.status_code == 200
+    assert templates_resp.json()["result"] == {"resourceTemplates": []}
     contents = read_resp.json()["result"]["contents"]
     assert len(contents) == 1
     item = contents[0]
@@ -278,12 +285,19 @@ def test_mcp_oauth_allows_static_ui_resources_and_protects_non_ui_resources() ->
     ):
         client = TestClient(app)
 
-        # resources/list allowed without token
+        # resources/list and resources/templates/list allowed without token
         list_resp = client.post(
             "/mcp",
             json={"jsonrpc": "2.0", "id": 1, "method": "resources/list", "params": {}},
         )
         assert list_resp.status_code == 200
+
+        templates_resp = client.post(
+            "/mcp",
+            json={"jsonrpc": "2.0", "id": 10, "method": "resources/templates/list", "params": {}},
+        )
+        assert templates_resp.status_code == 200
+        assert templates_resp.json()["result"] == {"resourceTemplates": []}
 
         # resources/read for static ui://home-tasks/task-card allowed without token
         ui_resp = client.post(

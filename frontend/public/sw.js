@@ -93,11 +93,16 @@ self.addEventListener('fetch', (event) => {
   const request = event.request;
   const url = new URL(request.url);
 
-  // 1. Bypass all non-GET requests, WebSockets, and Jira API calls
+  // 1. Bypass all non-GET requests, cross-origin requests, WebSockets, API calls,
+  // OAuth endpoints, OAuth/OIDC discovery metadata, and MCP/health backend routes.
   if (
     request.method !== 'GET' ||
+    (self.location && self.location.origin && url.origin !== self.location.origin) ||
     url.pathname.includes('/api/') ||
     url.pathname.includes('/ws') ||
+    url.pathname.includes('/oauth/') ||
+    url.pathname.includes('/.well-known/') ||
+    /(?:^|\/)(?:mcp|sse|messages|health)(?:\/|$)/.test(url.pathname) ||
     url.protocol.startsWith('ws')
   ) {
     return;

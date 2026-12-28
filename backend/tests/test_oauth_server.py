@@ -471,3 +471,107 @@ def test_oauth_token_redirect_uri_mismatch(client: TestClient) -> None:
         assert res.status_code == 400
         assert res.json()["error"] == "invalid_grant"
         assert "redirect_uri mismatch" in res.json()["error_description"]
+
+
+def test_oauth_authorize_unauthenticated_completes_after_google_login(client: TestClient) -> None:
+    """Unauthenticated /oauth/authorize -> Google login -> callback resumes /oauth/authorize."""
+    with patch.dict(
+        os.environ,
+        {
+            "AUTH_MODE": "gcp_oauth",
+            "ALLOWED_EMAILS": "family@example.com",
+            "GOOGLE_CLIENT_ID": "test-google-client-id",
+            "GOOGLE_CLIENT_SECRET": "test-google-client-secret",
+            "SESSION_SECRET_KEY": "test-session-secret",
+        },
+    ):
+        proxy_headers = {
+            "x-forwarded-proto": "https",
+            "x-forwarded-host": "home-taskmanager-4ln37ygzvq-ew.a.run.app",
+        }
+        gemini_redirect = "https://oauth-redirect.googleusercontent.com/r/gemini-app"
+
+        # Step 1: Unauthenticated MCP client visits /oauth/authorize
+        res_auth = client.get(
+            "/oauth/authorize",
+            params={
+                "response_type": "code",
+                "client_id": "gemini-mcp-client",
+                "redirect_uri": gemini_redirect,
+                "state": "gemini-state-xyz",
+            },
+            headers=proxy_headers,
+            follow_redirects=False,
+        )
+        assert res_auth.status_code == 307
+        login_location = res_auth.headers["location"]
+        assert login_location.startswith("/api/auth/google/login")
+
+        # Step 2: Follow to /api/auth/google/login -> redirects to Google with state
+        res_login = client.get(login_location, headers=proxy_headers, follow_redirects=False)
+        assert res_login.status_code == 307
+        google_url = urlparse(res_login.headers["location"])
+        assert google_url.netloc == "accounts.google.com"
+        google_state = parse_qs(google_url.query)["state"][0]
+
+        # Step 3: Google redirects back to /api/auth/google/callback -> must resume /oauth/authorize
+        class MockTokenResponse:
+            status_code = 200
+
+            def json(self) -> dict[str, str]:
+                return {"id_token": "mock-id-token"}
+
+        with (
+            patch("httpx.AsyncClient.post", return_value=MockTokenResponse()),
+            patch(
+                "jira_dashboard.presentation.auth.verify_google_id_token",
+                return_value={
+                    "email": "family@example.com",
+                    "name": "Family User",
+                    "picture": "",
+                },
+            ),
+        ):
+            res_cb = client.get(
+                "/api/auth/google/callback",
+                params={"code": "google-auth-code", "state": google_state},
+                headers=proxy_headers,
+                follow_redirects=False,
+            )
+
+        assert res_cb.status_code == 302
+        assert "ha_jira_session" in res_cb.cookies
+        resume_location = res_cb.headers["location"]
+        assert "/oauth/authorize" in resume_location
+
+        # Step 4: Follow redirect back to /oauth/authorize with session cookie -> Gemini
+        parsed_resume = urlparse(resume_location)
+        resume_path_and_query = parsed_resume.path
+        if parsed_resume.query:
+            resume_path_and_query += f"?{parsed_resume.query}"
+
+        res_resume = client.get(
+            resume_path_and_query,
+            headers=proxy_headers,
+            cookies={"ha_jira_session": res_cb.cookies["ha_jira_session"]},
+            follow_redirects=False,
+        )
+        assert res_resume.status_code == 302
+        final_location = res_resume.headers["location"]
+        assert final_location.startswith(gemini_redirect)
+        final_query = parse_qs(urlparse(final_location).query)
+        assert "code" in final_query
+        assert final_query["state"] == ["gemini-state-xyz"]
+
+        # Step 5: Exchange issued MCP code for access token
+        res_token = client.post(
+            "/oauth/token",
+            data={
+                "grant_type": "authorization_code",
+                "code": final_query["code"][0],
+                "redirect_uri": gemini_redirect,
+                "client_id": "gemini-mcp-client",
+            },
+        )
+        assert res_token.status_code == 200
+        assert "access_token" in res_token.json()

@@ -85,6 +85,7 @@ function createFakeSwEnv(swCode: string): FakeSwEnv {
     skipWaiting,
     clients: { claim: clientsClaim },
     registration: { update: registrationUpdate },
+    location: { origin: 'https://example.com' },
   };
 
   const swFunction = new Function('self', 'caches', 'fetch', swCode);
@@ -232,6 +233,7 @@ describe('Service Worker (frontend/public/sw.js)', () => {
 
   it('simulates navigation fetch event returning cached HTML immediately and updating cache in background', async () => {
     const env = createFakeSwEnv(swCode);
+    env.fetch.mockResolvedValue(new Response('', { status: 200 }));
     env.store.set(
       'jira-dashboard-v4',
       new Map([['./', new Response('<html>cached shell</html>', { status: 200 })]])
@@ -345,5 +347,44 @@ describe('Service Worker (frontend/public/sw.js)', () => {
 
   it('uses ignoreVary: true on cache matches so CORS/proxy Vary headers never break offline assets', () => {
     expect(swCode).toContain('ignoreVary: true');
+  });
+
+  it('bypasses OAuth endpoints, well-known metadata, MCP, health, and cross-origin navigations so redirects never serve cached SPA shell', () => {
+    const env = createFakeSwEnv(swCode);
+    env.fetch.mockResolvedValue(new Response('', { status: 200 }));
+    env.store.set(
+      'jira-dashboard-v4',
+      new Map([['./', new Response('<html>cached shell</html>', { status: 200 })]])
+    );
+
+    const bypassUrls = [
+      'https://example.com/oauth/authorize?response_type=code&client_id=gemini-mcp-client',
+      'https://example.com/oauth/token',
+      'https://example.com/.well-known/oauth-authorization-server',
+      'https://example.com/.well-known/oauth-protected-resource/mcp',
+      'https://example.com/mcp',
+      'https://example.com/sse',
+      'https://example.com/messages?session_id=123',
+      'https://example.com/health',
+      'https://accounts.google.com/o/oauth2/v2/auth',
+    ];
+
+    for (const targetUrl of bypassUrls) {
+      let respondWithCalled = false;
+      env.listeners['fetch']({
+        request: {
+          method: 'GET',
+          url: targetUrl,
+          mode: 'navigate',
+        },
+        respondWith: () => {
+          respondWithCalled = true;
+        },
+        waitUntil: () => {},
+      });
+
+      expect(respondWithCalled, `Expected SW to bypass ${targetUrl}`).toBe(false);
+    }
+    expect(env.fetch).not.toHaveBeenCalled();
   });
 });

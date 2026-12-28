@@ -239,6 +239,41 @@ def test_google_oauth_redirect_flow(monkeypatch: pytest.MonkeyPatch) -> None:
         assert resp_proto.headers["location"].endswith("/")
         assert not resp_proto.headers["location"].startswith("//evil.com")
 
+        # 7. Same-origin absolute URL (matching forwarded proto & host) is preserved
+        same_origin_target = (
+            "https://home-taskmanager.example.com/oauth/authorize"
+            "?response_type=code&client_id=gemini-mcp-client&state=abc"
+        )
+        resp_same_origin = client.get(
+            "/api/auth/google/callback",
+            params={"code": "mock-code-123", "state": same_origin_target},
+            headers={
+                "x-forwarded-proto": "https",
+                "x-forwarded-host": "home-taskmanager.example.com",
+            },
+            follow_redirects=False,
+        )
+        assert resp_same_origin.status_code == 302
+        assert resp_same_origin.headers["location"] == same_origin_target
+
+        # 8. Cross-origin or backslash redirect attempts are rejected
+        for bad_state in (
+            "https://evil.com/oauth/authorize",
+            "http://home-taskmanager.example.com/oauth/authorize",
+            "/\\evil.com",
+        ):
+            resp_bad = client.get(
+                "/api/auth/google/callback",
+                params={"code": "mock-code-123", "state": bad_state},
+                headers={
+                    "x-forwarded-proto": "https",
+                    "x-forwarded-host": "home-taskmanager.example.com",
+                },
+                follow_redirects=False,
+            )
+            assert resp_bad.status_code == 302
+            assert resp_bad.headers["location"].endswith("/")
+
 
 def test_bearer_token_authorization(monkeypatch: pytest.MonkeyPatch) -> None:
     """Verify Authorization: Bearer <google_token> works for API/MCP requests."""

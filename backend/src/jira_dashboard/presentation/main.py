@@ -23,7 +23,7 @@ from datetime import date as date_cls
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal
-from urllib.parse import parse_qs, quote, urlencode
+from urllib.parse import parse_qs, quote, urlencode, urlparse
 
 import httpx
 from fastapi import (
@@ -1255,16 +1255,14 @@ def oauth_authorize(
         user = verify_session_token(cookie_token, provider.get_signing_secret())
 
     if not user:
-        # User not logged in: initiate Google login and return back here
-        scheme = request.headers.get("x-forwarded-proto", request.url.scheme)
-        host = request.headers.get(
-            "x-forwarded-host", request.headers.get("host", request.url.netloc)
-        )
+        # User not logged in: initiate Google login and return back here.
+        # Use a relative return_to path so it stays robust across reverse proxies
+        # and passes auth_google_callback's open-redirect validation.
         root_path = request.scope.get("root_path", "").rstrip("/")
-        full_return = f"{scheme}://{host}{root_path}{request.url.path}"
+        return_path = f"{root_path}{request.url.path}"
         if request.url.query:
-            full_return += f"?{request.url.query}"
-        login_url = f"{root_path}/api/auth/google/login?return_to={quote(full_return)}"
+            return_path += f"?{request.url.query}"
+        login_url = f"{root_path}/api/auth/google/login?return_to={quote(return_path, safe='')}"
         return RedirectResponse(url=login_url, status_code=307)
 
     # Verify user email is allowed
@@ -1607,6 +1605,33 @@ def auth_google_login(request: Request, return_to: str | None = None) -> Respons
     return RedirectResponse(url=auth_url, status_code=307)
 
 
+def _is_safe_redirect_target(target: str | None, request: Request) -> bool:
+    """Validate that a post-login redirect target is relative or same-origin."""
+    if not target or target != target.strip() or any(ch in target for ch in ("\r", "\n", "\x00")):
+        return False
+
+    if target.startswith("/"):
+        return not target.startswith("//") and not target.startswith("/\\")
+
+    parsed = urlparse(target)
+    if parsed.scheme.lower() not in ("http", "https") or not parsed.netloc:
+        return False
+
+    scheme = (
+        request.headers.get("x-forwarded-proto", request.url.scheme).split(",")[0].strip().lower()
+    )
+    host = (
+        request.headers.get(
+            "x-forwarded-host",
+            request.headers.get("host", request.url.netloc),
+        )
+        .split(",")[0]
+        .strip()
+        .lower()
+    )
+    return parsed.scheme.lower() == scheme and parsed.netloc.lower() == host
+
+
 @app.get("/api/auth/google/callback")
 async def auth_google_callback(
     request: Request,
@@ -1689,8 +1714,7 @@ async def auth_google_callback(
         picture=str(info.get("picture", "")),
     )
     token = create_session_token(user, provider.get_signing_secret())
-    is_valid_target = bool(state and state.startswith("/") and not state.startswith("//"))
-    target_url = state if is_valid_target else base_target
+    target_url = state if state and _is_safe_redirect_target(state, request) else base_target
     response = RedirectResponse(url=target_url, status_code=302)
     response.set_cookie(
         key=SESSION_COOKIE_NAME,

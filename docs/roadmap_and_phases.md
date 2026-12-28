@@ -1039,6 +1039,27 @@ This document details the architectural phases, delivered features, and evolutio
   - Added full-stack Playwright E2E test (`31. Description Preview renders plain-text URLs as clickable links`) in [`fullstack_e2e.spec.ts`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/tests/integration/fullstack_e2e.spec.ts) and Preview link verification in [`screenshots.spec.ts`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/tests/visual/screenshots.spec.ts).
   - Verified with full local CI (`./scripts/run_ci_locally.py`).
 
+---
+
+### Phase 37: Expandable Write & Preview Description Editor
+
+- **Overview**:
+  Added a shared expand/collapse toggle in [`RichTextEditor.tsx`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/components/RichTextEditor.tsx) available in both **Write** and **Preview** modes (off by default), letting users expand long descriptions inline to full content height so scrolling happens naturally via the outer modal instead of a cramped inner scroll box.
+- **Key Enhancements**:
+  - **Shared Header Toggle (`RichTextEditor.tsx`)**:
+    - Added a compact icon toggle (`data-testid="rich-text-expand-toggle"`, `Maximize2`/`Minimize2`, `aria-pressed`) in the editor header bar, accessible in both **Write** and **Preview** tabs and initialized to `false` (off) by default.
+    - Preserves the expanded state when switching between **Write** and **Preview**, and resets automatically when closing the modal or switching issues.
+  - **Unbounded Inline Expansion (`Preview` & `Write`)**:
+    - **Preview**: Removes `max-h-56` and `overflow-y-auto` when expanded so long markdown renders at full height inline and scrolls smoothly with the modal.
+    - **Write**: Uses `useLayoutEffect` to auto-size the `<textarea>` height to its full `scrollHeight` (minimum `80px`) on toggle and as text changes, replacing manual `resize-y` with `resize-none overflow-hidden` while expanded and restoring defaults on collapse.
+  - **Localization (`en.ts`, `pl.ts`)**:
+    - Added English and Polish `aria-label` and `title` strings (`editor.expandTitle`, `editor.collapseTitle`, `editor.expandAria`, `editor.collapseAria`).
+- **Testing & Verification**:
+  - Added component unit tests in [`RichTextEditor.test.tsx`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/components/RichTextEditor.test.tsx) covering default-off behavior, Preview expand/collapse, Write auto-height expansion/typing updates, and shared state across tab switches.
+  - Added Playwright visual & scroll-height verification in [`screenshots.spec.ts`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/tests/visual/screenshots.spec.ts) with new snapshots `component-modal-create-preview-expanded.png` and `component-modal-create-write-expanded.png`.
+  - Verified with full local CI (`./scripts/run_ci_locally.py`).
+
+
 
 
 

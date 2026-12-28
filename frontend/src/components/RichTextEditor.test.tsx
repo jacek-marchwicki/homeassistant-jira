@@ -270,4 +270,153 @@ Visit [Google](https://google.com) and check \`inline code\` and *italic* and ~~
     expect(container.querySelectorAll('code')[0].textContent).toBe('https://inline-code.example.com');
     expect(container.querySelectorAll('code')[1].textContent).toBe('https://code-block.example.com');
   });
+
+  it('has expand toggle off by default in both Write and Preview modes', async () => {
+    await act(async () => {
+      root.render(
+        <RichTextEditor
+          id="test-editor"
+          value="Line 1\nLine 2\nLine 3"
+          onChange={vi.fn()}
+        />
+      );
+    });
+
+    const toggleWrite = container.querySelector('[data-testid="rich-text-expand-toggle"]') as HTMLButtonElement;
+    expect(toggleWrite).not.toBeNull();
+    expect(toggleWrite.getAttribute('aria-pressed')).toBe('false');
+    expect(toggleWrite.getAttribute('aria-label')).toBe('Expand text area');
+
+    const textarea = container.querySelector('#test-editor') as HTMLTextAreaElement;
+    expect(textarea.className).toContain('resize-y');
+    expect(textarea.style.height).toBe('');
+
+    // Switch to Preview tab
+    const previewBtn = container.querySelector('button[aria-label="Preview tab"]') as HTMLButtonElement;
+    await act(async () => {
+      previewBtn.click();
+    });
+
+    const togglePreview = container.querySelector('[data-testid="rich-text-expand-toggle"]') as HTMLButtonElement;
+    expect(togglePreview).not.toBeNull();
+    expect(togglePreview.getAttribute('aria-pressed')).toBe('false');
+
+    const preview = container.querySelector('[data-testid="rich-text-preview"]') as HTMLDivElement;
+    expect(preview.className).toContain('max-h-56');
+    expect(preview.className).toContain('overflow-y-auto');
+  });
+
+  it('toggles unbounded height in Preview mode and collapses back', async () => {
+    await act(async () => {
+      root.render(
+        <RichTextEditor
+          id="test-editor"
+          value={Array.from({ length: 40 }, (_, i) => `Paragraph ${i + 1}`).join('\n')}
+          onChange={vi.fn()}
+          defaultTab="preview"
+        />
+      );
+    });
+
+    const toggle = container.querySelector('[data-testid="rich-text-expand-toggle"]') as HTMLButtonElement;
+    const preview = container.querySelector('[data-testid="rich-text-preview"]') as HTMLDivElement;
+    expect(toggle.getAttribute('aria-pressed')).toBe('false');
+    expect(preview.className).toContain('max-h-56');
+    expect(preview.className).toContain('overflow-y-auto');
+
+    // Expand
+    await act(async () => {
+      toggle.click();
+    });
+
+    expect(toggle.getAttribute('aria-pressed')).toBe('true');
+    expect(toggle.getAttribute('aria-label')).toBe('Collapse text area');
+    expect(preview.className).not.toContain('max-h-56');
+    expect(preview.className).not.toContain('overflow-y-auto');
+
+    // Collapse
+    await act(async () => {
+      toggle.click();
+    });
+
+    expect(toggle.getAttribute('aria-pressed')).toBe('false');
+    expect(toggle.getAttribute('aria-label')).toBe('Expand text area');
+    expect(preview.className).toContain('max-h-56');
+    expect(preview.className).toContain('overflow-y-auto');
+  });
+
+  it('expands textarea height to full scrollHeight in Write mode, updates on value change, and persists across tab switches', async () => {
+    const longText = Array.from({ length: 30 }, (_, i) => `Line ${i + 1}`).join('\n');
+    let currentValue = longText;
+
+    await act(async () => {
+      root.render(
+        <RichTextEditor
+          id="test-editor"
+          value={currentValue}
+          onChange={(val) => {
+            currentValue = val;
+          }}
+        />
+      );
+    });
+
+    const textarea = container.querySelector('#test-editor') as HTMLTextAreaElement;
+    let mockScrollHeight = 420;
+    Object.defineProperty(textarea, 'scrollHeight', {
+      configurable: true,
+      get: () => mockScrollHeight,
+    });
+
+    const toggle = container.querySelector('[data-testid="rich-text-expand-toggle"]') as HTMLButtonElement;
+    await act(async () => {
+      toggle.click();
+    });
+
+    expect(toggle.getAttribute('aria-pressed')).toBe('true');
+    expect(textarea.className).toContain('resize-none');
+    expect(textarea.className).toContain('overflow-hidden');
+    expect(textarea.style.height).toBe('420px');
+
+    // Typing more text while expanded recalculates height
+    mockScrollHeight = 560;
+    await act(async () => {
+      root.render(
+        <RichTextEditor
+          id="test-editor"
+          value={`${longText}\nExtra line`}
+          onChange={vi.fn()}
+        />
+      );
+    });
+    expect(textarea.style.height).toBe('560px');
+
+    // Switching to Preview preserves expanded state
+    const previewBtn = container.querySelector('button[aria-label="Preview tab"]') as HTMLButtonElement;
+    await act(async () => {
+      previewBtn.click();
+    });
+    const preview = container.querySelector('[data-testid="rich-text-preview"]') as HTMLDivElement;
+    expect(toggle.getAttribute('aria-pressed')).toBe('true');
+    expect(preview.className).not.toContain('max-h-56');
+
+    // Switching back to Write keeps expanded state, and collapsing restores defaults
+    const writeBtn = container.querySelector('button[aria-label="Write tab"]') as HTMLButtonElement;
+    await act(async () => {
+      writeBtn.click();
+    });
+    const restoredTextarea = container.querySelector('#test-editor') as HTMLTextAreaElement;
+    Object.defineProperty(restoredTextarea, 'scrollHeight', {
+      configurable: true,
+      get: () => 560,
+    });
+    expect(toggle.getAttribute('aria-pressed')).toBe('true');
+
+    await act(async () => {
+      toggle.click();
+    });
+    expect(toggle.getAttribute('aria-pressed')).toBe('false');
+    expect(restoredTextarea.className).toContain('resize-y');
+    expect(restoredTextarea.style.height).toBe('');
+  });
 });

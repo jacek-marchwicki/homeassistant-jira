@@ -365,9 +365,10 @@ test.describe('Full-Stack Dashboard Integration (Frontend <-> FastAPI <-> Fake J
     const copiedTaskUrl = await page.evaluate(() => navigator.clipboard.readText());
     expect(copiedTaskUrl).toMatch(/^https?:\/\/[^/]+\/task\/PROJ-101$/);
 
-    // Original Jira link is available lower on the screen
-    const jiraSection = dialog.getByTestId('edit-issue-jira-link-section');
-    await expect(jiraSection.locator('a[aria-label="Open PROJ-101 in Jira"]')).toBeVisible();
+    // Original Jira link is available in the lower buttons row as "Open in Jira"
+    const openInJiraLink = dialog.getByTestId('open-in-jira-link');
+    await expect(openInJiraLink).toBeVisible();
+    await expect(openInJiraLink).toHaveText('Open in Jira');
 
     const summaryInput = dialog.locator('#edit-summary');
     await expect(summaryInput).toHaveValue(

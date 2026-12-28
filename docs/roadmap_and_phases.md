@@ -1063,16 +1063,15 @@ This document details the architectural phases, delivered features, and evolutio
 ### Phase 38: Task Editor Quick Copy Link & Relocated Jira Issue Link
 
 - **Overview**:
-  Improved link sharing and visual hierarchy in the Task Editor (`EditIssueModal`) by adding a one-tap **Copy task link** button in the header that copies the Home Tasks Manager deep link (Ingress-aware) and relocating the external Jira original issue link from the header to a lower metadata section below `Created` / `Updated`.
+  Improved link sharing and header hierarchy in the Task Editor (`EditIssueModal`) by introducing a stacked eyebrow header with a neutral task key, adding an equal-height **Copy link** button that copies the Home Tasks Manager deep link (Ingress-aware), and relocating the external Jira issue link into the secondary buttons row as **Open in Jira**.
 - **Key Enhancements**:
-  - **Quick Copy Task Link (`EditIssueModal.tsx`, `navigation.ts`, `clipboard.ts`)**:
+  - **Stacked Header & Quick Copy Task Link (`EditIssueModal.tsx`, `navigation.ts`, `clipboard.ts`)**:
     - Added [`buildTaskUrl`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/utils/navigation.ts) to build the full origin-qualified Home Tasks Manager `/task/<KEY>` URL (preserving any `/api/hassio_ingress/<token>` prefix).
     - Added [`copyToClipboard`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/utils/clipboard.ts) using `navigator.clipboard.writeText` with a `document.execCommand('copy')` fallback for non-HTTPS local/Ingress origins.
-    - Placed a $44 \times 44\text{ px}$ touch-friendly **Copy task link** button (`data-testid="copy-task-link-button"`) right beside the task key in the sticky header with zero-latency local feedback (`Check` icon + `Copied` badge) and zero network/outbox side effects when offline.
-  - **Relocated Original Jira Link & Localization (`EditIssueModal.tsx`, `en.ts`, `pl.ts`)**:
-    - Removed the external Jira anchor from the modal header while keeping the monospace task key (`data-testid="edit-issue-key"`) visible.
-    - Placed `Open <KEY> in Jira` inside a secondary metadata section (`data-testid="edit-issue-jira-link-section"`) right below the `Created` / `Updated` dates bar and above `Comments`, ensuring it remains available even if timestamps are absent.
-    - Added English and Polish translations (`modal.copyTaskLink`, `modal.taskLinkCopied`, `modal.copiedShort`).
+    - Redesigned the sticky header with a muted monospace eyebrow task key (`data-testid="edit-issue-key"`) above the modal title, paired on the right with equal-height (`36px`) **Copy link** (`data-testid="copy-task-link-button"`) and **Save** buttons and zero network/outbox side effects when offline.
+  - **Relocated Original Jira Button & Localization (`EditIssueModal.tsx`, `en.ts`, `pl.ts`)**:
+    - Removed the external Jira anchor from the modal header and placed `Open in Jira` (`data-testid="open-in-jira-link"`) directly in the secondary actions row alongside `Clone task` and `Delete task`.
+    - Added English and Polish translations (`modal.copyTaskLink`, `modal.copyLinkShort`, `modal.taskLinkCopied`, `modal.copiedShort`, `modal.openInJira`).
 - **Testing & Verification**:
   - Unit and component tests in [`navigation.test.ts`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/utils/navigation.test.ts), [`clipboard.test.ts`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/utils/clipboard.test.ts), and [`EditIssueModal.test.tsx`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/components/EditIssueModal.test.tsx).
   - Full-stack Playwright E2E verification (`10. Issue Editing`) in [`fullstack_e2e.spec.ts`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/tests/integration/fullstack_e2e.spec.ts) and visual snapshots (`component-modal-edit-jira-link-hover.png`, `component-modal-edit-copy-link-copied.png`) in [`screenshots.spec.ts`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/tests/visual/screenshots.spec.ts).

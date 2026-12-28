@@ -440,18 +440,18 @@ export function EditIssueModal({ issue, taskKey, isOpen, onClose }: EditIssueMod
         <div
           data-testid="edit-issue-modal-header"
           style={modalBannerStyle}
-          className={`shrink-0 sticky top-0 z-10 flex items-center justify-between p-4 sm:p-6 pb-4 sm:pb-4 pt-[calc(1rem+env(safe-area-inset-top,0px))] sm:pt-6 border-b border-[var(--jira-border)] bg-[var(--jira-surface)] transition-all ${
+          className={`shrink-0 sticky top-0 z-10 flex items-center justify-between gap-3 p-4 sm:px-6 sm:py-4 pt-[calc(1rem+env(safe-area-inset-top,0px))] sm:pt-4 border-b border-[var(--jira-border)] bg-[var(--jira-surface)] transition-all ${
             hasBackground ? 'shadow-inner' : ''
           }`}
         >
-          {/* Far-left: Close (back arrow) / Cancel (X) button + Title */}
-          <div className="flex items-center gap-2 min-w-0">
+          {/* Far-left: Close (back arrow) / Cancel (X) button + Stacked Eyebrow Key & Title */}
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             {isDirty ? (
               <button
                 key="cancel-changes-button"
                 type="button"
                 onClick={onClose}
-                className="w-8 h-8 flex items-center justify-center rounded-full bg-red-500/20 text-red-600 dark:text-red-400 hover:bg-red-500/30 hover:text-red-700 dark:hover:text-red-300 transition-colors cursor-pointer shrink-0"
+                className="w-9 h-9 flex items-center justify-center rounded-full bg-red-500/20 text-red-600 dark:text-red-400 hover:bg-red-500/30 hover:text-red-700 dark:hover:text-red-300 transition-colors cursor-pointer shrink-0"
                 aria-label={t('modal.cancelChanges')}
                 title={t('modal.cancelChanges')}
               >
@@ -462,7 +462,7 @@ export function EditIssueModal({ issue, taskKey, isOpen, onClose }: EditIssueMod
                 key="close-dialog-button"
                 type="button"
                 onClick={onClose}
-                className="w-8 h-8 flex items-center justify-center rounded-md text-[var(--jira-text-muted)] hover:text-[var(--jira-text-primary)] hover:bg-[var(--jira-surface-hover)] transition-colors cursor-pointer shrink-0"
+                className="w-9 h-9 flex items-center justify-center rounded-lg text-[var(--jira-text-muted)] hover:text-[var(--jira-text-primary)] hover:bg-[var(--jira-surface-hover)] transition-colors cursor-pointer shrink-0"
                 aria-label={t('modal.closeEdit')}
                 title={t('common.close')}
               >
@@ -470,19 +470,32 @@ export function EditIssueModal({ issue, taskKey, isOpen, onClose }: EditIssueMod
               </button>
             )}
             <IssueTypeIcon type={issueType} className="w-5 h-5 shrink-0" />
-            <h2 id="edit-issue-title" className={`text-lg font-bold text-[var(--jira-text-primary)] flex items-center gap-2 min-w-0 ${
-              hasBackground ? 'drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]' : ''
-            }`}>
-              <span className="truncate">{t('modal.editTitle')}</span>
+            <div className="flex flex-col min-w-0 gap-0.5">
               <span
                 data-testid="edit-issue-key"
-                className={`font-mono text-[var(--jira-primary)] shrink-0 ${
-                  hasBackground ? 'drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]' : ''
-                }`}
+                className={clsx(
+                  'font-mono text-2xs sm:text-xs font-semibold tracking-wide leading-none truncate',
+                  hasBackground
+                    ? 'text-[var(--jira-text-secondary)]'
+                    : 'text-[var(--jira-text-muted)]'
+                )}
               >
                 {issue.key}
               </span>
-            </h2>
+              <h2
+                id="edit-issue-title"
+                className={clsx(
+                  'text-base sm:text-lg font-bold text-[var(--jira-text-primary)] leading-tight truncate',
+                  hasBackground && 'drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]'
+                )}
+              >
+                {t('modal.editTitle')}
+              </h2>
+            </div>
+          </div>
+
+          {/* Far-right: Equal-height Copy link & Save buttons */}
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={() => {
@@ -491,32 +504,30 @@ export function EditIssueModal({ issue, taskKey, isOpen, onClose }: EditIssueMod
               data-testid="copy-task-link-button"
               data-copied={isLinkCopied ? 'true' : undefined}
               className={clsx(
-                'inline-flex items-center justify-center gap-1 rounded-lg transition-colors cursor-pointer shrink-0 min-w-[44px] min-h-[44px] -my-1.5 px-2',
+                'h-9 inline-flex items-center justify-center gap-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer shrink-0',
                 isLinkCopied
-                  ? 'bg-emerald-500/15 text-emerald-500 border border-emerald-500/30'
-                  : 'text-[var(--jira-text-secondary)] hover:text-[var(--jira-primary)] hover:bg-[var(--jira-surface-hover)]',
-                hasBackground && !isLinkCopied && 'drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]'
+                  ? 'px-2.5 sm:px-3 bg-emerald-500/15 text-emerald-500 border border-emerald-500/35'
+                  : 'w-9 sm:w-auto sm:px-3 bg-[var(--jira-canvas)]/90 hover:bg-[var(--jira-surface-hover)] text-[var(--jira-text-secondary)] hover:text-[var(--jira-text-primary)] border border-[var(--jira-border)]'
               )}
               title={isLinkCopied ? t('modal.taskLinkCopied') : t('modal.copyTaskLink')}
               aria-label={isLinkCopied ? t('modal.taskLinkCopied') : t('modal.copyTaskLink')}
             >
               {isLinkCopied ? (
                 <>
-                  <Check className="w-4 h-4 shrink-0" />
-                  <span className="hidden sm:inline text-xs font-medium">{t('modal.copiedShort')}</span>
+                  <Check className="w-3.5 h-3.5 shrink-0" />
+                  <span className="hidden sm:inline">{t('modal.copiedShort')}</span>
                 </>
               ) : (
-                <Link2 className="w-4 h-4 shrink-0" />
+                <>
+                  <Link2 className="w-3.5 h-3.5 shrink-0" />
+                  <span className="hidden sm:inline">{t('modal.copyLinkShort')}</span>
+                </>
               )}
             </button>
-          </div>
-
-          {/* Far-right: Save button */}
-          <div className="flex items-center gap-2 shrink-0">
             <button
               type="submit"
               form="edit-issue-form"
-              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-[var(--jira-primary)] hover:bg-[var(--jira-primary-hover)] text-white shadow-xs transition-colors cursor-pointer"
+              className="h-9 inline-flex items-center gap-1.5 px-3.5 text-xs font-semibold rounded-lg bg-[var(--jira-primary)] hover:bg-[var(--jira-primary-hover)] text-white shadow-xs transition-colors cursor-pointer shrink-0"
             >
               <Save className="w-3.5 h-3.5" />
               <span>{t('common.save')}</span>
@@ -762,6 +773,19 @@ export function EditIssueModal({ issue, taskKey, isOpen, onClose }: EditIssueMod
                 <span>{t('modal.deleteTask')}</span>
               </button>
             )}
+
+            <a
+              href={issueUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              data-testid="open-in-jira-link"
+              className="inline-flex items-center gap-2 px-3 py-2 text-xs font-medium rounded-lg bg-[var(--jira-canvas)] hover:bg-[var(--jira-surface-hover)] text-[var(--jira-text-secondary)] hover:text-[var(--jira-primary)] border border-[var(--jira-border)] transition-colors cursor-pointer min-h-[44px]"
+              title={t('issue.openInJira', { key: issue.key })}
+              aria-label={t('issue.openInJira', { key: issue.key })}
+            >
+              <ExternalLink className="w-4 h-4 text-[var(--jira-text-muted)] shrink-0" />
+              <span>{t('modal.openInJira')}</span>
+            </a>
           </div>
         </form>
 
@@ -797,21 +821,6 @@ export function EditIssueModal({ issue, taskKey, isOpen, onClose }: EditIssueMod
               )}
             </div>
           )}
-
-          {/* Original Jira Issue Link (secondary reference) */}
-          <div data-testid="edit-issue-jira-link-section" className="flex items-center">
-            <a
-              href={issueUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[var(--jira-canvas)] hover:bg-[var(--jira-surface-hover)] border border-[var(--jira-border)] text-xs font-medium text-[var(--jira-text-secondary)] hover:text-[var(--jira-primary)] transition-colors cursor-pointer min-h-[44px]"
-              title={t('issue.openInJira', { key: issue.key })}
-              aria-label={t('issue.openInJira', { key: issue.key })}
-            >
-              <ExternalLink className="w-3.5 h-3.5 shrink-0" />
-              <span>{t('issue.openInJira', { key: issue.key })}</span>
-            </a>
-          </div>
 
           {/* Discussion / Comments Section */}
           <CommentsSection issueKey={issue.key} hideBorderTop={true} />

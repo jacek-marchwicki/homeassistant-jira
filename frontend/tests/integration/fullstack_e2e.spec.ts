@@ -335,9 +335,11 @@ test.describe('Full-Stack Dashboard Integration (Frontend <-> FastAPI <-> Fake J
     await expect(page.getByRole('dialog', { name: 'Install Jira Dashboard' })).not.toBeVisible();
   });
 
-  test('10. Issue Editing: opens modal, edits issue details, and saves to backend', async ({
+  test('10. Issue Editing: opens modal, copies task link, verifies lower Jira link, edits issue details, and saves to backend', async ({
     page,
+    context,
   }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     const proj101Article = page.locator('article', { hasText: 'PROJ-101' });
     await expect(proj101Article).toBeVisible();
 
@@ -351,6 +353,22 @@ test.describe('Full-Stack Dashboard Integration (Frontend <-> FastAPI <-> Fake J
     // Modal dialog appears
     const dialog = page.getByRole('dialog', { name: /Edit Issue PROJ-101/ });
     await expect(dialog).toBeVisible();
+
+    // Header has copy task link button and issue key, without Jira link
+    const header = dialog.getByTestId('edit-issue-modal-header');
+    await expect(header.getByTestId('edit-issue-key')).toHaveText('PROJ-101');
+    await expect(header.locator('a[aria-label="Open PROJ-101 in Jira"]')).toHaveCount(0);
+    const copyLinkBtn = header.getByTestId('copy-task-link-button');
+    await expect(copyLinkBtn).toBeVisible();
+    await copyLinkBtn.click();
+    await expect(copyLinkBtn).toHaveAttribute('data-copied', 'true');
+    const copiedTaskUrl = await page.evaluate(() => navigator.clipboard.readText());
+    expect(copiedTaskUrl).toMatch(/^https?:\/\/[^/]+\/task\/PROJ-101$/);
+
+    // Original Jira link is available in the lower buttons row as "Open in Jira"
+    const openInJiraLink = dialog.getByTestId('open-in-jira-link');
+    await expect(openInJiraLink).toBeVisible();
+    await expect(openInJiraLink).toHaveText('Open in Jira');
 
     const summaryInput = dialog.locator('#edit-summary');
     await expect(summaryInput).toHaveValue(

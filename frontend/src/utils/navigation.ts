@@ -88,6 +88,15 @@ export function buildHref(route: Route): string {
   return fullPath(route);
 }
 
+/** Builds the absolute Home Tasks Manager URL (including origin and dynamic Ingress base path) for a task. */
+export function buildTaskUrl(key: string): string {
+  const href = buildHref({ kind: 'task', key });
+  if (typeof window === 'undefined' || !window.location?.origin) {
+    return href;
+  }
+  return `${window.location.origin}${href}`;
+}
+
 /**
  * Checks whether an anchor click event should be handled via client-side routing.
  * Returns false if the user requested a new tab/window via modifier keys (Cmd/Ctrl/Shift/Alt),

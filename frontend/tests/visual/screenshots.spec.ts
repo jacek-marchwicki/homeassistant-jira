@@ -502,7 +502,14 @@ test.describe('Visual Screenshot Tests across Viewports & Themes', () => {
     await expect(deleteBtn).toBeVisible();
     await expect(deleteBtn).toContainText('Delete task');
 
-    // 3d. Verify linked tasks section is present right above dates and capture snapshot
+    // 3d. Verify Open in Jira button is present in the buttons row right after Delete task
+    const modalJiraLink = modal.getByTestId('open-in-jira-link');
+    await expect(modalJiraLink).toBeVisible();
+    await expect(modalJiraLink).toHaveText('Open in Jira');
+    await expect(modalJiraLink).toHaveAttribute('target', '_blank');
+    await expect(modalJiraLink).toHaveAttribute('href', /browse\/PROJ-101/);
+
+    // 3e. Verify linked tasks section is present right above dates and capture snapshot
     const linkedSection = modal.getByTestId('linked-issues-section');
     await expect(linkedSection).toBeVisible();
     await expect(linkedSection.getByText(/Linked tasks/)).toBeVisible();
@@ -516,11 +523,17 @@ test.describe('Visual Screenshot Tests across Viewports & Themes', () => {
     const dialogBox = modal.locator('> div');
     await expect(dialogBox).toHaveScreenshot('component-modal-edit.png');
 
-    // 5. Verify Jira browse link format
-    const modalJiraLink = modal.locator('a[aria-label="Open PROJ-101 in Jira"]');
-    await expect(modalJiraLink).toBeVisible();
-    await expect(modalJiraLink).toHaveAttribute('target', '_blank');
-    await expect(modalJiraLink).toHaveAttribute('href', /browse\/PROJ-101/);
+    // 5. Verify header shows stacked key eyebrow + equal-height Copy link & Save buttons without Jira link
+    const header = modal.getByTestId('edit-issue-modal-header');
+    await expect(header.getByTestId('edit-issue-key')).toHaveText('PROJ-101');
+    const copyBtn = header.getByTestId('copy-task-link-button');
+    const saveBtn = header.getByRole('button', { name: 'Save' });
+    await expect(copyBtn).toBeVisible();
+    await expect(copyBtn).toContainText('Copy link');
+    await expect(header.locator('a[aria-label="Open PROJ-101 in Jira"]')).toHaveCount(0);
+    const copyBox = await copyBtn.boundingBox();
+    const saveBox = await saveBtn.boundingBox();
+    expect(copyBox?.height).toBe(saveBox?.height);
 
     // 6. Verify and capture Created & Updated dates badge (above comments)
     const datesBar = modal.getByTestId('edit-issue-dates');
@@ -530,7 +543,6 @@ test.describe('Visual Screenshot Tests across Viewports & Themes', () => {
     await expect(datesBar).toHaveScreenshot('component-edit-dates.png');
 
     // 7. Verify dynamic replacement of X with Cancel when edits occur
-    const header = modal.getByTestId('edit-issue-modal-header');
     await expect(header.getByRole('button', { name: 'Close edit dialog' })).toBeVisible();
     await expect(header.getByRole('button', { name: 'Cancel' })).not.toBeVisible();
     await expect(header.getByRole('button', { name: 'Save' })).toBeVisible();
@@ -718,15 +730,38 @@ test.describe('Visual Screenshot Tests across Viewports & Themes', () => {
     const modal = page.locator('div[role="dialog"]');
     await expect(modal).toBeVisible();
 
-    const modalJiraLink = modal.locator('a[aria-label="Open PROJ-101 in Jira"]');
+    const modalJiraLink = modal.getByTestId('open-in-jira-link');
+    await modalJiraLink.scrollIntoViewIfNeeded();
     await expect(modalJiraLink).toBeVisible();
+    await expect(modalJiraLink).toHaveText('Open in Jira');
     await expect(modalJiraLink).toHaveAttribute('href', /browse\/PROJ-101/);
 
     await modalJiraLink.hover();
     await page.waitForTimeout(100);
 
-    const header = modal.locator('div.flex.items-center.justify-between').first();
-    await expect(header).toHaveScreenshot('component-modal-edit-jira-link-hover.png');
+    await expect(modalJiraLink).toHaveScreenshot('component-modal-edit-jira-link-hover.png');
+  });
+
+  test('Capture Edit Issue Modal Copy Task Link Copied Snapshot', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const card = page.locator('article', { hasText: 'PROJ-101' }).first();
+    await card.click();
+
+    const modal = page.locator('div[role="dialog"]');
+    await expect(modal).toBeVisible();
+
+    const header = modal.getByTestId('edit-issue-modal-header');
+    const copyBtn = header.getByTestId('copy-task-link-button');
+    await expect(copyBtn).toBeVisible();
+    await copyBtn.click();
+
+    await expect(copyBtn).toHaveAttribute('data-copied', 'true');
+    const copiedText = await page.evaluate(() => navigator.clipboard.readText());
+    expect(copiedText).toMatch(/\/task\/PROJ-101$/);
+    expect(copiedText).not.toContain('browse/PROJ-101');
+
+    await expect(header).toHaveScreenshot('component-modal-edit-copy-link-copied.png');
   });
 
   test('Capture High Volume Multi-Page Issues Snapshot', async ({ page }) => {

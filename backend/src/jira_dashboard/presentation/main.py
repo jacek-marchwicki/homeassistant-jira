@@ -105,6 +105,7 @@ from jira_dashboard.presentation.mcp import (
     get_icon_png_bytes,
     get_icon_svg_bytes,
     get_server_icons,
+    is_public_mcp_request,
 )
 
 logging.basicConfig(
@@ -1904,9 +1905,11 @@ async def mcp_endpoint(request: Request) -> Response:
     current_settings = JiraDashboardSettings.load()
     effective_base = current_settings.dashboard_url or base_url
 
-    # Handle unauthenticated discovery and handshake methods:
-    # initialize, ping, tools/list, notifications/initialized
-    if method in ("initialize", "ping", "tools/list", "notifications/initialized"):
+    # Handle unauthenticated discovery and static UI resource methods:
+    # initialize, ping, tools/list, notifications/initialized, resources/list,
+    # and resources/read for static ui://home-tasks/... shells
+    params = request_data.get("params") if isinstance(request_data, dict) else None
+    if is_public_mcp_request(method, params):
         # If client optionally provided a bearer token, verify it
         auth_header = request.headers.get("Authorization")
         if auth_header and auth_header.lower().startswith("bearer "):
@@ -2002,10 +2005,13 @@ async def mcp_messages_endpoint(
         )
 
     method = request_data.get("method") if isinstance(request_data, dict) else None
+    params = request_data.get("params") if isinstance(request_data, dict) else None
     current_settings = JiraDashboardSettings.load()
 
-    # Protect tools/call
-    if method == "tools/call":
+    # Protect tools/call and non-static resources/read
+    if method == "tools/call" or (
+        method == "resources/read" and not is_public_mcp_request(method, params)
+    ):
         provider = AuthProvider(current_settings)
         scheme = request.headers.get("x-forwarded-proto", request.url.scheme)
         host = request.headers.get(

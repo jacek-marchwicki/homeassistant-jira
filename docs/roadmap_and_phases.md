@@ -1118,3 +1118,25 @@ This document details the architectural phases, delivered features, and evolutio
 
 
 
+
+---
+
+### Phase 41: MCP Apps Interactive Task Card & Inline Editor (`ui://home-tasks/task-card`)
+
+- **Overview**:
+  Added support for the **MCP Apps** extension (`io.modelcontextprotocol/ui`) so supporting AI hosts (Claude, ChatGPT, VS Code, etc.) render an interactive task preview and inline editor directly inside the chat thread whenever tasks are created, edited, assigned, transitioned, commented on, or inspected—reusing Home Tasks Manager's familiar UI controls and design tokens.
+- **Key Enhancements**:
+  - **MCP Apps Protocol Support ([`mcp.py`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/backend/src/jira_dashboard/presentation/mcp.py), [`main.py`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/backend/src/jira_dashboard/presentation/main.py))**:
+    - Negotiates `resources` and `io.modelcontextprotocol/ui` (`mimeTypes: ["text/html;profile=mcp-app"]`) during `initialize`.
+    - Implements `resources/list` and `resources/read` serving `ui://home-tasks/task-card` (`text/html;profile=mcp-app`) with strict deny-by-default `_meta.ui.csp` (`connectDomains: []`, `resourceDomains: []`).
+    - Binds `_meta.ui.resourceUri` on `home_tasks_create_task`, `home_tasks_edit_task`, `home_tasks_assign_task`, `home_tasks_transition_task`, `home_tasks_add_comment`, and `home_tasks_get_task`, returning `structuredContent` (task fields, `available_users`, `available_statuses`, `comments`, and `recreated_task`) alongside existing text `content` for progressive enhancement.
+    - Allows unauthenticated `resources/list` and static `ui://home-tasks/*` `resources/read` shells while enforcing `AuthProvider` on `tools/call` and any non-`ui://` resource reads across `/mcp` and `/messages`.
+  - **Single-File React MCP App Bundle ([`TaskCardApp.tsx`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/mcp/TaskCardApp.tsx), [`main.tsx`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/mcp/main.tsx), [`vite.mcp.config.ts`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/vite.mcp.config.ts))**:
+    - Renders a live card preview paired with the familiar inline adjustment controls (`AssigneeSelect`, `IssueTypeSelect`, `StatusSelect`, `PrioritySelect`, `DatePicker`, `RichTextEditor`, `recreate_after` presets, one-tap **Done**, and inline comments) synced via `@modelcontextprotocol/ext-apps` (`ontoolresult`, `callServerTool`, `updateModelContext`, `openLink`, and `useHostStyleVariables` / `applyDocumentTheme`).
+    - Applies sub-50ms optimistic card preview updates before `home_tasks_edit_task` / `home_tasks_transition_task` resolves and rolls back cleanly on server errors; broadcasts mutations to wallboards and PWAs via `_mcp_broadcast`.
+    - Compiles into a self-contained single-file bundle (`frontend/dist/mcp-apps/task-card.html`) via `vite-plugin-singlefile` during `pnpm build`, automatically packaged into Docker and Home Assistant Add-on images.
+- **Testing & Verification**:
+  - Backend unit & OAuth integration tests in [`test_mcp_apps.py`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/backend/tests/test_mcp_apps.py).
+  - Frontend component tests (optimistic update, error rollback, Mark Done with recurring task creation, comments) in [`TaskCardApp.test.tsx`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/mcp/TaskCardApp.test.tsx).
+  - Playwright visual regression snapshots (`mcp-task-card-dark.png`, `mcp-task-card-light.png`) in [`screenshots.spec.ts`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/tests/visual/screenshots.spec.ts) verified via `resources/read` and `tools/call`.
+  - Verified with full local CI (`./scripts/run_ci_locally.py --visual --e2e`).

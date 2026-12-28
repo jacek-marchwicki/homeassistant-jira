@@ -1490,6 +1490,101 @@ test.describe('Visual Screenshot Tests across Viewports & Themes', () => {
       fullPage: true,
     });
   });
+
+  test('Capture MCP App Task Card View (Dark & Light Themes via resources/read)', async ({ page }) => {
+    await page.setViewportSize({ width: 640, height: 920 });
+
+    // Create/read a task and fetch the MCP App HTML bundle through the real /mcp JSON-RPC endpoint
+    const toolRes = await page.request.post('/mcp', {
+      data: {
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: {
+          name: 'home_tasks_get_task',
+          arguments: { task_key: 'PROJ-101' },
+        },
+      },
+    });
+    expect(toolRes.status()).toBe(200);
+    const toolJson = await toolRes.json();
+    const structuredContent = toolJson.result.structuredContent;
+
+    const resRead = await page.request.post('/mcp', {
+      data: {
+        jsonrpc: '2.0',
+        id: 2,
+        method: 'resources/read',
+        params: { uri: 'ui://home-tasks/task-card' },
+      },
+    });
+    expect(resRead.status()).toBe(200);
+    const html = resRead.json ? (await resRead.json()).result.contents[0].text : '';
+
+    const mountHostWithTheme = async (theme: 'dark' | 'light') => {
+      await page.setContent(`<!doctype html>
+<html>
+  <body style="margin:0;padding:16px;background:${theme === 'dark' ? '#0b1120' : '#f1f5f9'}">
+    <iframe id="mcp-app-frame" style="width:100%;height:860px;border:0;border-radius:12px;"></iframe>
+  </body>
+</html>`);
+
+      await page.evaluate(
+        ({ frameHtml, taskData, activeTheme }) => {
+          const frame = document.getElementById('mcp-app-frame') as HTMLIFrameElement;
+          window.addEventListener('message', (event) => {
+            if (event.source !== frame.contentWindow) return;
+            const msg = event.data as { jsonrpc?: string; method?: string; id?: unknown } | null;
+            if (!msg || msg.jsonrpc !== '2.0') return;
+            if (msg.method === 'ui/initialize' && msg.id !== undefined) {
+              frame.contentWindow?.postMessage(
+                {
+                  jsonrpc: '2.0',
+                  id: msg.id,
+                  result: {
+                    protocolVersion: '2026-01-26',
+                    hostInfo: { name: 'playwright-host', version: '1.0.0' },
+                    hostCapabilities: {},
+                    hostContext: { theme: activeTheme },
+                  },
+                },
+                '*'
+              );
+            } else if (msg.method === 'ui/notifications/initialized') {
+              frame.contentWindow?.postMessage(
+                {
+                  jsonrpc: '2.0',
+                  method: 'ui/notifications/tool-result',
+                  params: {
+                    content: [{ type: 'text', text: JSON.stringify(taskData) }],
+                    structuredContent: taskData,
+                    isError: false,
+                  },
+                },
+                '*'
+              );
+            }
+          });
+          frame.srcdoc = frameHtml;
+        },
+        { frameHtml: html, taskData: structuredContent, activeTheme: theme }
+      );
+    };
+
+    await mountHostWithTheme('dark');
+    const darkFrame = page.frameLocator('#mcp-app-frame');
+    await expect(darkFrame.getByTestId('mcp-task-key')).toHaveText('PROJ-101');
+    await expect(darkFrame.getByTestId('mcp-task-preview-card')).toBeVisible();
+    await page.waitForTimeout(200);
+    await expect(page).toHaveScreenshot('mcp-task-card-dark.png');
+
+    await mountHostWithTheme('light');
+    const lightFrame = page.frameLocator('#mcp-app-frame');
+    await expect(lightFrame.getByTestId('mcp-task-key')).toHaveText('PROJ-101');
+    await expect(lightFrame.locator('html')).toHaveAttribute('data-theme', 'light');
+    await page.waitForTimeout(200);
+    await expect(page).toHaveScreenshot('mcp-task-card-light.png');
+  });
 });
 
 

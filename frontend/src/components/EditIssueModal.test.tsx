@@ -1083,6 +1083,27 @@ function setInputValue(element: HTMLInputElement | HTMLSelectElement | HTMLTextA
       global.fetch = originalFetch;
     }
   });
+
+  it('renders plain-text URLs in Description Preview as clickable links', async () => {
+    const issueWithPlainLink: JiraIssue = {
+      ...testIssue,
+      description: 'Details at https://home-assistant.io/docs/ and [Manual](https://example.com)',
+    };
+
+    await act(async () => {
+      root.render(<EditIssueModal issue={issueWithPlainLink} isOpen={true} onClose={vi.fn()} />);
+    });
+
+    const preview = container.querySelector('[data-testid="rich-text-preview"]');
+    expect(preview).not.toBeNull();
+    const links = Array.from(preview!.querySelectorAll('a'));
+    expect(links.length).toBe(2);
+    expect(links[0].getAttribute('href')).toBe('https://home-assistant.io/docs/');
+    expect(links[0].getAttribute('target')).toBe('_blank');
+    expect(links[0].getAttribute('rel')).toBe('noopener noreferrer');
+    expect(links[1].getAttribute('href')).toBe('https://example.com');
+    expect(links[1].textContent).toBe('Manual');
+  });
 });
 
 

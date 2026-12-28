@@ -1808,6 +1808,54 @@ test.describe('Full-Stack Dashboard Integration (Frontend <-> FastAPI <-> Fake J
     expect(lsDump).not.toContain('Alex Lead');
     expect(lsDump).not.toContain('alex lead');
   });
+
+  test('31. Description Preview renders plain-text URLs as clickable links', async ({ page }) => {
+    const card = page.locator('article', { hasText: 'PROJ-101' }).first();
+    await card.click();
+
+    const modal = page.locator('div[role="dialog"]');
+    await expect(modal).toBeVisible();
+
+    // Switch to Write tab, enter plain-text URLs alongside markdown link, then switch to Preview
+    await modal.getByRole('button', { name: 'Write tab' }).click();
+    const textarea = modal.locator('#edit-description');
+    await textarea.fill(
+      'See https://home-assistant.io/integrations/jira/ and (http://localhost:8123/lovelace) or [Docs](https://example.com).'
+    );
+
+    await modal.getByRole('button', { name: 'Preview tab' }).click();
+    const preview = modal.getByTestId('rich-text-preview');
+    await expect(preview).toBeVisible();
+
+    const haLink = preview.locator('a[href="https://home-assistant.io/integrations/jira/"]');
+    await expect(haLink).toBeVisible();
+    await expect(haLink).toHaveAttribute('target', '_blank');
+    await expect(haLink).toHaveAttribute('rel', 'noopener noreferrer');
+
+    const localLink = preview.locator('a[href="http://localhost:8123/lovelace"]');
+    await expect(localLink).toBeVisible();
+    await expect(localLink).toHaveAttribute('target', '_blank');
+
+    const mdLink = preview.locator('a[href="https://example.com"]');
+    await expect(mdLink).toBeVisible();
+    await expect(mdLink).toHaveText('Docs');
+
+    // Save and reopen to verify default Preview mode also renders plain-text URLs as clickable links
+    const savePromise = page.waitForResponse(
+      (res) => res.url().includes('/api/issues/PROJ-101') && res.request().method() === 'PATCH'
+    );
+    await modal.getByRole('button', { name: 'Save', exact: true }).click();
+    await savePromise;
+    await expect(modal).not.toBeVisible();
+
+    await card.click();
+    await expect(modal).toBeVisible();
+    const reopenedPreview = modal.getByTestId('rich-text-preview');
+    await expect(reopenedPreview).toBeVisible();
+    await expect(
+      reopenedPreview.locator('a[href="https://home-assistant.io/integrations/jira/"]')
+    ).toBeVisible();
+  });
 });
 
 

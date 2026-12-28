@@ -168,4 +168,106 @@ Visit [Google](https://google.com) and check \`inline code\` and *italic* and ~~
     expect(id2).toBeTruthy();
     expect(id1).not.toBe(id2);
   });
+
+  it('renders plain http and https URLs as clickable links in preview', async () => {
+    await act(async () => {
+      root.render(
+        <RichTextEditor
+          id="test-editor"
+          value="Check https://example.com/docs?a=1&b=2#top and http://localhost:8000/status"
+          onChange={vi.fn()}
+          defaultTab="preview"
+        />
+      );
+    });
+
+    const preview = container.querySelector('[data-testid="rich-text-preview"]');
+    expect(preview).not.toBeNull();
+    const links = Array.from(preview!.querySelectorAll('a'));
+    expect(links.length).toBe(2);
+    expect(links[0].getAttribute('href')).toBe('https://example.com/docs?a=1&b=2#top');
+    expect(links[0].textContent).toBe('https://example.com/docs?a=1&b=2#top');
+    expect(links[0].getAttribute('target')).toBe('_blank');
+    expect(links[0].getAttribute('rel')).toBe('noopener noreferrer');
+
+    expect(links[1].getAttribute('href')).toBe('http://localhost:8000/status');
+    expect(links[1].textContent).toBe('http://localhost:8000/status');
+  });
+
+  it('strips trailing punctuation and unmatched parentheses from plain URLs while preserving balanced parentheses', async () => {
+    const markdown = [
+      'Visit https://example.com.',
+      'See (https://example.org/guide), or <https://example.net/autolink>!',
+      'Wiki: (https://en.wikipedia.org/wiki/Home_Assistant_(software)).',
+      'Also www.example.com/path and not foo.www.bar.',
+    ].join('\n');
+
+    await act(async () => {
+      root.render(<div>{renderRichText(markdown)}</div>);
+    });
+
+    const links = Array.from(container.querySelectorAll('a'));
+    expect(links.map((a) => a.getAttribute('href'))).toEqual([
+      'https://example.com',
+      'https://example.org/guide',
+      'https://example.net/autolink',
+      'https://en.wikipedia.org/wiki/Home_Assistant_(software)',
+      'https://www.example.com/path',
+    ]);
+    expect(container.textContent).toContain('Visit https://example.com.');
+    expect(container.textContent).toContain('See (https://example.org/guide), or https://example.net/autolink!');
+    expect(container.textContent).toContain('Wiki: (https://en.wikipedia.org/wiki/Home_Assistant_(software)).');
+    expect(container.textContent).toContain('not foo.www.bar.');
+  });
+
+  it('linkifies plain URLs inside bold, italic, strikethrough, headings, quotes, and lists', async () => {
+    const markdown = [
+      '## https://heading.example.com',
+      '> https://quote.example.com',
+      '- **https://bold.example.com**',
+      '- *https://italic.example.com*',
+      '- ~~https://strike.example.com~~',
+    ].join('\n');
+
+    await act(async () => {
+      root.render(<div>{renderRichText(markdown)}</div>);
+    });
+
+    const links = Array.from(container.querySelectorAll('a'));
+    expect(links.map((a) => a.getAttribute('href'))).toEqual([
+      'https://heading.example.com',
+      'https://quote.example.com',
+      'https://bold.example.com',
+      'https://italic.example.com',
+      'https://strike.example.com',
+    ]);
+    expect(container.querySelector('h3 a')?.getAttribute('href')).toBe('https://heading.example.com');
+    expect(container.querySelector('blockquote a')?.getAttribute('href')).toBe('https://quote.example.com');
+    expect(container.querySelector('strong a')?.getAttribute('href')).toBe('https://bold.example.com');
+    expect(container.querySelector('em a')?.getAttribute('href')).toBe('https://italic.example.com');
+    expect(container.querySelector('del a')?.getAttribute('href')).toBe('https://strike.example.com');
+  });
+
+  it('does not linkify URLs inside inline code, code blocks, or incomplete schemes, and avoids nested links', async () => {
+    const markdown = [
+      'Inline `https://inline-code.example.com` stays code.',
+      '```',
+      'https://code-block.example.com',
+      '```',
+      'Markdown [https://label.example.com](https://target.example.com) has single anchor.',
+      'Incomplete https://... is plain text.',
+    ].join('\n');
+
+    await act(async () => {
+      root.render(<div>{renderRichText(markdown)}</div>);
+    });
+
+    const links = Array.from(container.querySelectorAll('a'));
+    expect(links.length).toBe(1);
+    expect(links[0].getAttribute('href')).toBe('https://target.example.com');
+    expect(links[0].textContent).toBe('https://label.example.com');
+    expect(links[0].querySelectorAll('a').length).toBe(0);
+    expect(container.querySelectorAll('code')[0].textContent).toBe('https://inline-code.example.com');
+    expect(container.querySelectorAll('code')[1].textContent).toBe('https://code-block.example.com');
+  });
 });

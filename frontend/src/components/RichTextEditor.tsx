@@ -25,6 +25,64 @@ interface RichTextEditorProps {
 }
 
 /**
+ * Splits trailing prose punctuation and unmatched closing brackets from a raw URL
+ * while preserving balanced parentheses/brackets inside the URL itself.
+ */
+function splitTrailingUrlPunctuation(rawUrl: string): { url: string; trailing: string } {
+  let url = rawUrl;
+  let trailing = '';
+
+  while (url.length > 0) {
+    const lastChar = url[url.length - 1];
+    if (/[.,;:!?"']/.test(lastChar)) {
+      trailing = lastChar + trailing;
+      url = url.slice(0, -1);
+      continue;
+    }
+    if (lastChar === ')') {
+      const openCount = (url.match(/\(/g) || []).length;
+      const closeCount = (url.match(/\)/g) || []).length;
+      if (closeCount > openCount) {
+        trailing = lastChar + trailing;
+        url = url.slice(0, -1);
+        continue;
+      }
+    }
+    if (lastChar === ']') {
+      const openCount = (url.match(/\[/g) || []).length;
+      const closeCount = (url.match(/\]/g) || []).length;
+      if (closeCount > openCount) {
+        trailing = lastChar + trailing;
+        url = url.slice(0, -1);
+        continue;
+      }
+    }
+    break;
+  }
+
+  return { url, trailing };
+}
+
+/**
+ * Renders a safe external or relative link element for rich text previews.
+ */
+function renderSafeLink(href: string, label: React.ReactNode, key: string): React.ReactNode {
+  const trimmedHref = href.trim();
+  const isSafe = /^https?:\/\//i.test(trimmedHref) || trimmedHref.startsWith('/');
+  return (
+    <a
+      key={key}
+      href={isSafe ? trimmedHref : '#'}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="text-[var(--jira-primary)] underline hover:opacity-80 break-words"
+    >
+      {label}
+    </a>
+  );
+}
+
+/**
  * Parses markdown text into formatted React elements safely without external dependencies.
  */
 export function renderRichText(markdown: string): React.ReactNode {
@@ -63,11 +121,11 @@ export function renderRichText(markdown: string): React.ReactNode {
     }
   };
 
-  const parseInline = (text: string): React.ReactNode[] => {
-    // Basic inline markdown: bold, italic, code, link, strikethrough
+  const parseInline = (text: string, keyPrefix: string = 'inline'): React.ReactNode[] => {
+    // Basic inline markdown: links, code, bold, italic, strikethrough, and plain autolinked URLs
     const parts: React.ReactNode[] = [];
-    // Regex matching: links [text](url), code `text`, bold **text**, italic *text*, strikethrough ~~text~~
-    const tokenRegex = /(\[([^\]]+)\]\(([^)]+)\)|`([^`]+)`|\*\*([^*]+)\*\*|\*([^*]+)\*|~~([^~]+)~~)/g;
+    const tokenRegex =
+      /(\[([^\]]+)\]\(([^)]+)\)|`([^`]+)`|\*\*([^*]+)\*\*|\*([^*]+)\*|~~([^~]+)~~|<(https?:\/\/[^\s<>"]+)>|(https?:\/\/[^\s<>"]+)|(www\.[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+[^\s<>"]*))/g;
     let lastIndex = 0;
     let match: RegExpExecArray | null;
 
@@ -76,26 +134,16 @@ export function renderRichText(markdown: string): React.ReactNode {
         parts.push(text.slice(lastIndex, match.index));
       }
 
+      const key = `${keyPrefix}-${match.index}`;
+
       if (match[2] && match[3]) {
         // Link [text](url)
-        const href = match[3].trim();
-        const isSafe = /^https?:\/\//i.test(href) || href.startsWith('/');
-        parts.push(
-          <a
-            key={`inline-${match.index}`}
-            href={isSafe ? href : '#'}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-[var(--jira-primary)] underline hover:opacity-80"
-          >
-            {match[2]}
-          </a>
-        );
+        parts.push(renderSafeLink(match[3], match[2], key));
       } else if (match[4]) {
         // Inline code `code`
         parts.push(
           <code
-            key={`inline-${match.index}`}
+            key={key}
             className="px-1.5 py-0.5 rounded font-mono text-2xs bg-[var(--jira-surface)] border border-[var(--jira-border)] text-pink-400"
           >
             {match[4]}
@@ -104,24 +152,54 @@ export function renderRichText(markdown: string): React.ReactNode {
       } else if (match[5]) {
         // Bold **text**
         parts.push(
-          <strong key={`inline-${match.index}`} className="font-bold text-[var(--jira-text-primary)]">
-            {match[5]}
+          <strong key={key} className="font-bold text-[var(--jira-text-primary)]">
+            {parseInline(match[5], key)}
           </strong>
         );
       } else if (match[6]) {
         // Italic *text*
         parts.push(
-          <em key={`inline-${match.index}`} className="italic text-[var(--jira-text-primary)]">
-            {match[6]}
+          <em key={key} className="italic text-[var(--jira-text-primary)]">
+            {parseInline(match[6], key)}
           </em>
         );
       } else if (match[7]) {
         // Strikethrough ~~text~~
         parts.push(
-          <del key={`inline-${match.index}`} className="line-through text-[var(--jira-text-secondary)]">
-            {match[7]}
+          <del key={key} className="line-through text-[var(--jira-text-secondary)]">
+            {parseInline(match[7], key)}
           </del>
         );
+      } else if (match[8] || match[9]) {
+        // Angle-bracketed <https://...> or plain http(s):// URL
+        const { url, trailing } = match[8]
+          ? { url: match[8], trailing: '' }
+          : splitTrailingUrlPunctuation(match[9]);
+        if (/^https?:\/\/[a-zA-Z0-9\[]/i.test(url)) {
+          parts.push(renderSafeLink(url, url, key));
+          if (trailing) {
+            parts.push(trailing);
+          }
+        } else {
+          parts.push(match[0]);
+        }
+      } else if (match[10]) {
+        // Plain www. URL (only when not preceded by identifier/domain/path characters)
+        const precededByWordChar =
+          match.index > 0 && /[a-zA-Z0-9._/-]/.test(text[match.index - 1]);
+        if (precededByWordChar) {
+          parts.push(match[0]);
+        } else {
+          const { url, trailing } = splitTrailingUrlPunctuation(match[10]);
+          if (/^www\.[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+/i.test(url)) {
+            parts.push(renderSafeLink(`https://${url}`, url, key));
+            if (trailing) {
+              parts.push(trailing);
+            }
+          } else {
+            parts.push(match[0]);
+          }
+        }
       }
 
       lastIndex = tokenRegex.lastIndex;

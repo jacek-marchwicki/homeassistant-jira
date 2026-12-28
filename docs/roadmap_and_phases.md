@@ -1023,5 +1023,22 @@ This document details the architectural phases, delivered features, and evolutio
 - **Testing & Verification**:
   - Added typography token tests in [`fonts.test.ts`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/tokens/fonts.test.ts), component layout tests in [`CreateIssueModal.test.tsx`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/components/CreateIssueModal.test.tsx) and [`SettingsView.test.tsx`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/components/SettingsView.test.tsx), and Docker/workflow tests in [`test_playwright_docker.py`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/backend/tests/test_playwright_docker.py).
 
+---
+
+### Phase 36: Clickable Plain-Text Links in Description Preview
+
+- **Overview**:
+  Made plain-text URLs (`https://...`, `http://...`, angle-bracketed `<https://...>`, and `www....`) clickable in the Description **Preview** (and comments) even when they are not written in Markdown `[text](url)` syntax—including Jira Cloud `inlineCard` links converted to bare URLs by `adf_to_markdown`.
+- **Key Enhancements**:
+  - **Safe Plain-URL Autolinking (`RichTextEditor.tsx`)**:
+    - Extended `parseInline` inside `renderRichText` to autolink bare `http://` / `https://` URLs, `<https://...>` autolinks, and standalone `www....` domains via shared `renderSafeLink` (`target="_blank"`, `rel="noopener noreferrer"`, `break-words` wrapping).
+    - Added `splitTrailingUrlPunctuation` so trailing prose punctuation (`.,;:!?"'`) and unmatched closing brackets (`)`, `]`) remain plain text outside the link while balanced parentheses inside URLs (such as Wikipedia links) stay intact.
+    - Enabled recursive inline parsing inside `**bold**`, `*italic*`, and `~~strikethrough~~` spans while keeping URLs inside inline code (`` `...` ``), fenced code blocks (` ``` `), incomplete schemes (`https://...`), and existing `[label](url)` anchors free of nested or broken links.
+- **Testing & Verification**:
+  - Added unit and component tests in [`RichTextEditor.test.tsx`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/components/RichTextEditor.test.tsx) and [`EditIssueModal.test.tsx`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/components/EditIssueModal.test.tsx).
+  - Added full-stack Playwright E2E test (`31. Description Preview renders plain-text URLs as clickable links`) in [`fullstack_e2e.spec.ts`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/tests/integration/fullstack_e2e.spec.ts) and Preview link verification in [`screenshots.spec.ts`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/tests/visual/screenshots.spec.ts).
+  - Verified with full local CI (`./scripts/run_ci_locally.py`).
+
+
 
 

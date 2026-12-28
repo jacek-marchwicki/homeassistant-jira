@@ -364,13 +364,16 @@ test.describe('Visual Screenshot Tests across Viewports & Themes', () => {
     const dialogBox = modal.locator('> div');
     await expect(dialogBox).toHaveScreenshot('component-modal-create.png');
 
-    // 3. Switch to Preview in RichTextEditor and capture rich text preview snapshot
+    // 3. Switch to Preview in RichTextEditor and verify plain & markdown links in preview
     const descTextarea = page.locator('#create-description');
-    await descTextarea.fill('### Rich Text Formatting\n\n- Feature item 1\n- **Bold point**\n- `inline code`\n\n> Important quote');
+    await descTextarea.fill(
+      '### Rich Text Formatting\n\n- Feature item 1\n- **Bold point**\n- `inline code`\n- Plain link: https://home-assistant.io/docs/\n\n> Important quote'
+    );
     const previewBtn = page.getByRole('button', { name: 'Preview tab' });
     await previewBtn.click();
     const previewArea = page.getByTestId('rich-text-preview');
     await expect(previewArea).toBeVisible();
+    await expect(previewArea.locator('a[href="https://home-assistant.io/docs/"]')).toBeVisible();
   });
 
   test('Capture Mobile Create Issue Full-Screen Modal Snapshot (375x667)', async ({ page }) => {

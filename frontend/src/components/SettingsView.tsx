@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, Moon, Shuffle, Sparkles, Sun, Tv, Volume2, VolumeX } from 'lucide-react';
+import { ArrowLeft, Moon, Shuffle, Sparkles, Sun, SunMoon, Tv, Volume2, VolumeX } from 'lucide-react';
 import { useBoardStore } from '../store/boardStore.ts';
 import { AssigneeAvatar } from './AssigneeAvatar.tsx';
 import { CartoonVictoryMascot } from './CartoonVictoryMascot.tsx';
@@ -10,7 +10,7 @@ import { APP_VERSION } from '../utils/version.ts';
 import { checkForPwaUpdate } from '../utils/pwa.ts';
 import { buildHref, shouldHandleNavigation } from '../utils/navigation.ts';
 import { LanguagePreference, useTranslation } from '../i18n/index.ts';
-import type { ThemeMode } from '../tokens/themeBridge.ts';
+import type { DarkThemeVariant, ThemeMode } from '../tokens/themeBridge.ts';
 
 /**
  * Dedicated full-screen Settings page. Lets the user configure per-device language
@@ -26,7 +26,10 @@ export function SettingsView() {
     accountTypes,
     setAccountType,
     theme,
+    darkVariant,
+    resolvedTheme,
     setTheme,
+    setDarkVariant,
     celebrationSoundEnabled,
     setCelebrationSoundEnabled,
     celebrationMascot,
@@ -50,13 +53,38 @@ export function SettingsView() {
   ];
 
   const themeOptions: { value: ThemeMode; label: string; title: string; icon: typeof Moon }[] = [
+    { value: 'auto', label: t('settings.themeAuto'), title: t('settings.themeAutoTitle'), icon: SunMoon },
     { value: 'dark', label: t('settings.themeDark'), title: t('settings.themeDarkTitle'), icon: Moon },
     { value: 'light', label: t('settings.themeLight'), title: t('settings.themeLightTitle'), icon: Sun },
-    { value: 'kiosk', label: t('settings.themeKiosk'), title: t('settings.themeKioskTitle'), icon: Tv },
   ];
 
+  const darkVariantOptions: {
+    value: DarkThemeVariant;
+    label: string;
+    title: string;
+    icon: typeof Moon;
+  }[] = [
+    {
+      value: 'standard',
+      label: t('settings.darkVariantStandard'),
+      title: t('settings.darkVariantStandardTitle'),
+      icon: Moon,
+    },
+    {
+      value: 'kiosk',
+      label: t('settings.darkVariantKiosk'),
+      title: t('settings.darkVariantKioskTitle'),
+      icon: Tv,
+    },
+  ];
+
+  const isDarkVariantDisabled = theme === 'light';
+  const resolvedAutoSchemeLabel =
+    resolvedTheme === 'light' ? t('settings.themeLight') : t('settings.themeDark');
   const activeThemeTitle =
-    themeOptions.find((opt) => opt.value === theme)?.title ?? t('settings.themeDarkTitle');
+    theme === 'auto'
+      ? t('settings.themeActiveAuto', { scheme: resolvedAutoSchemeLabel })
+      : themeOptions.find((opt) => opt.value === theme)?.title ?? t('settings.themeAutoTitle');
 
   const accountTypeOptions: { value: AccountType; label: string }[] = [
     { value: 'parent', label: t('settings.accountTypeParent') },
@@ -177,41 +205,100 @@ export function SettingsView() {
           {t('settings.themeDescription')}
         </p>
 
-        <div className="mt-3 p-3 rounded-xl border border-[var(--jira-border)] bg-[var(--jira-surface)] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-          <div className="min-w-0">
-            <p className="text-xs text-[var(--jira-text-secondary)]">
-              {activeThemeTitle}
-            </p>
+        <div className="mt-3 rounded-xl border border-[var(--jira-border)] bg-[var(--jira-surface)] divide-y divide-[var(--jira-border)]">
+          <div className="p-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-xs text-[var(--jira-text-secondary)]">
+                {activeThemeTitle}
+              </p>
+            </div>
+            <div
+              role="radiogroup"
+              aria-label={t('settings.themeGroupAria')}
+              data-testid="theme-selector"
+              className="flex w-full sm:w-auto shrink-0 rounded-lg border border-[var(--jira-border)] overflow-hidden"
+            >
+              {themeOptions.map((opt) => {
+                const Icon = opt.icon;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    role="radio"
+                    data-testid={`theme-option-${opt.value}`}
+                    aria-checked={theme === opt.value}
+                    aria-label={opt.title}
+                    title={opt.title}
+                    onClick={() => setTheme(opt.value)}
+                    className={`flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 min-h-[44px] min-w-[44px] px-3 text-xs font-medium cursor-pointer transition-colors ${
+                      theme === opt.value
+                        ? 'bg-[var(--jira-primary)] text-white font-semibold'
+                        : 'text-[var(--jira-text-secondary)] hover:text-[var(--jira-text-primary)]'
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5 shrink-0" />
+                    <span>{opt.label}</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
+
           <div
-            role="radiogroup"
-            aria-label={t('settings.themeGroupAria')}
-            data-testid="theme-selector"
-            className="flex w-full sm:w-auto shrink-0 rounded-lg border border-[var(--jira-border)] overflow-hidden"
+            className={`p-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 transition-opacity ${
+              isDarkVariantDisabled ? 'opacity-50' : ''
+            }`}
           >
-            {themeOptions.map((opt) => {
-              const Icon = opt.icon;
-              return (
-                <button
-                  key={opt.value}
-                  type="button"
-                  role="radio"
-                  data-testid={`theme-option-${opt.value}`}
-                  aria-checked={theme === opt.value}
-                  aria-label={opt.title}
-                  title={opt.title}
-                  onClick={() => setTheme(opt.value)}
-                  className={`flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 min-h-[44px] min-w-[44px] px-3 text-xs font-medium cursor-pointer transition-colors ${
-                    theme === opt.value
-                      ? 'bg-[var(--jira-primary)] text-white font-semibold'
-                      : 'text-[var(--jira-text-secondary)] hover:text-[var(--jira-text-primary)]'
-                  }`}
-                >
-                  <Icon className="w-3.5 h-3.5 shrink-0" />
-                  <span>{opt.label}</span>
-                </button>
-              );
-            })}
+            <div className="min-w-0">
+              <p className="text-sm font-medium text-[var(--jira-text-primary)]">
+                {t('settings.darkVariantHeading')}
+              </p>
+              <p className="text-xs text-[var(--jira-text-secondary)]">
+                {isDarkVariantDisabled
+                  ? t('settings.darkVariantDisabledHint')
+                  : t('settings.darkVariantDescription')}
+              </p>
+            </div>
+            <div
+              role="radiogroup"
+              aria-label={t('settings.darkVariantGroupAria')}
+              aria-disabled={isDarkVariantDisabled}
+              data-testid="dark-variant-selector"
+              className="flex w-full sm:w-auto shrink-0 rounded-lg border border-[var(--jira-border)] overflow-hidden"
+            >
+              {darkVariantOptions.map((opt) => {
+                const Icon = opt.icon;
+                const isSelected = darkVariant === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    role="radio"
+                    data-testid={`dark-variant-option-${opt.value}`}
+                    aria-checked={isSelected}
+                    aria-disabled={isDarkVariantDisabled}
+                    aria-label={opt.title}
+                    title={opt.title}
+                    disabled={isDarkVariantDisabled}
+                    onClick={() => setDarkVariant(opt.value)}
+                    className={`flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 min-h-[44px] min-w-[44px] px-3 text-xs font-medium transition-colors ${
+                      isDarkVariantDisabled ? 'cursor-not-allowed' : 'cursor-pointer'
+                    } ${
+                      isSelected
+                        ? isDarkVariantDisabled
+                          ? 'bg-[var(--jira-surface-elevated)] text-[var(--jira-text-muted)] font-semibold'
+                          : 'bg-[var(--jira-primary)] text-white font-semibold'
+                        : isDarkVariantDisabled
+                          ? 'text-[var(--jira-text-muted)]'
+                          : 'text-[var(--jira-text-secondary)] hover:text-[var(--jira-text-primary)]'
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5 shrink-0" />
+                    <span>{opt.label}</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
       </section>

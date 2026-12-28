@@ -13,11 +13,17 @@ async function switchThemeViaSettings(
 ) {
   await page.locator('header [aria-label="Settings"]').click();
   await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeVisible();
-  await page.getByTestId(`theme-option-${theme}`).click();
-  if (theme === 'dark') {
-    await expect(page.locator('html')).not.toHaveAttribute('data-theme', /.+/);
+  if (theme === 'light') {
+    await page.getByTestId('theme-option-light').click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  } else if (theme === 'kiosk') {
+    await page.getByTestId('theme-option-dark').click();
+    await page.getByTestId('dark-variant-option-kiosk').click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'kiosk');
   } else {
-    await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+    await page.getByTestId('theme-option-dark').click();
+    await page.getByTestId('dark-variant-option-standard').click();
+    await expect(page.locator('html')).not.toHaveAttribute('data-theme', /.+/);
   }
   await page.locator('[aria-label="Back to board"]').click();
   await expect(page.locator('h1')).toHaveText('Engineering Sprint Board');
@@ -106,14 +112,17 @@ test.describe('Visual Screenshot Tests across Viewports & Themes', () => {
 
     await page.getByTestId('theme-option-light').click();
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+    await expect(page.getByTestId('dark-variant-option-standard')).toBeDisabled();
+    await expect(page.getByTestId('dark-variant-option-kiosk')).toBeDisabled();
     await page.waitForTimeout(200);
     await expect(page).toHaveScreenshot('settings-view-desktop-light.png', {
       fullPage: true,
     });
 
-    // Mobile viewport in Kiosk Mode
+    // Mobile viewport in Dark + Kiosk (OLED) Mode
     await page.setViewportSize({ width: 375, height: 667 });
-    await page.getByTestId('theme-option-kiosk').click();
+    await page.getByTestId('theme-option-dark').click();
+    await page.getByTestId('dark-variant-option-kiosk').click();
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'kiosk');
     await page.waitForTimeout(200);
     await expect(page).toHaveScreenshot('settings-view-mobile-kiosk.png', {

@@ -828,36 +828,74 @@ describe('Cross-View & Filter Offline Reactivity', () => {
     }
   });
 
-  it('switching theme while offline applies immediately, persists to localStorage, and does not enqueue outbox mutations', () => {
+  it('switching theme and dark variant while offline applies immediately, persists to localStorage, and does not enqueue outbox mutations', () => {
     document.documentElement.removeAttribute('data-theme');
-    useBoardStore.setState({
-      theme: 'dark',
-      offlineOutbox: [],
-      syncStatus: 'offline',
-      pendingSyncCount: 0,
-    });
+    const originalMatchMedia = window.matchMedia;
+    let systemScheme: 'dark' | 'light' = 'dark';
+    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+      matches:
+        query === '(prefers-color-scheme: dark)'
+          ? systemScheme === 'dark'
+          : query === '(prefers-color-scheme: light)'
+            ? systemScheme === 'light'
+            : false,
+      media: query,
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    })) as unknown as typeof window.matchMedia;
 
-    global.fetch = vi.fn().mockRejectedValue(new Error('Network offline'));
+    try {
+      useBoardStore.setState({
+        theme: 'auto',
+        darkVariant: 'standard',
+        resolvedTheme: 'dark',
+        offlineOutbox: [],
+        syncStatus: 'offline',
+        pendingSyncCount: 0,
+      });
 
-    const start = performance.now();
-    useBoardStore.getState().setTheme('light');
-    const elapsed = performance.now() - start;
+      global.fetch = vi.fn().mockRejectedValue(new Error('Network offline'));
 
-    expect(elapsed).toBeLessThan(50);
-    expect(useBoardStore.getState().theme).toBe('light');
-    expect(document.documentElement.getAttribute('data-theme')).toBe('light');
-    expect(localStorage.getItem('ha_jira_theme_mode')).toBe('light');
-    expect(useBoardStore.getState().offlineOutbox).toHaveLength(0);
-    expect(global.fetch).not.toHaveBeenCalled();
+      const start = performance.now();
+      useBoardStore.getState().setTheme('light');
+      const elapsed = performance.now() - start;
 
-    useBoardStore.getState().setTheme('kiosk');
-    expect(useBoardStore.getState().theme).toBe('kiosk');
-    expect(document.documentElement.getAttribute('data-theme')).toBe('kiosk');
-    expect(localStorage.getItem('ha_jira_theme_mode')).toBe('kiosk');
+      expect(elapsed).toBeLessThan(50);
+      expect(useBoardStore.getState().theme).toBe('light');
+      expect(useBoardStore.getState().resolvedTheme).toBe('light');
+      expect(document.documentElement.getAttribute('data-theme')).toBe('light');
+      expect(localStorage.getItem('ha_jira_theme_mode')).toBe('light');
+      expect(useBoardStore.getState().offlineOutbox).toHaveLength(0);
+      expect(global.fetch).not.toHaveBeenCalled();
 
-    // Reset back to dark
-    useBoardStore.getState().setTheme('dark');
-    expect(document.documentElement.getAttribute('data-theme')).toBeNull();
+      // Switching dark variant while offline updates localStorage and applies when dark mode is active
+      useBoardStore.getState().setTheme('dark');
+      useBoardStore.getState().setDarkVariant('kiosk');
+      expect(useBoardStore.getState().theme).toBe('dark');
+      expect(useBoardStore.getState().darkVariant).toBe('kiosk');
+      expect(useBoardStore.getState().resolvedTheme).toBe('kiosk');
+      expect(document.documentElement.getAttribute('data-theme')).toBe('kiosk');
+      expect(localStorage.getItem('ha_jira_theme_mode')).toBe('dark');
+      expect(localStorage.getItem('ha_jira_dark_variant')).toBe('kiosk');
+
+      // Reset back to auto + standard dark, then verify system theme sync while offline
+      useBoardStore.getState().setDarkVariant('standard');
+      useBoardStore.getState().setTheme('auto');
+      expect(useBoardStore.getState().resolvedTheme).toBe('dark');
+      expect(document.documentElement.getAttribute('data-theme')).toBeNull();
+
+      systemScheme = 'light';
+      useBoardStore.getState().syncSystemTheme();
+      expect(useBoardStore.getState().resolvedTheme).toBe('light');
+      expect(document.documentElement.getAttribute('data-theme')).toBe('light');
+      expect(useBoardStore.getState().offlineOutbox).toHaveLength(0);
+    } finally {
+      window.matchMedia = originalMatchMedia;
+    }
   });
 
   it('sends stable client_mutation_id and Idempotency-Key header on createIssueOptimistic and preserves it across offline replay', async () => {

@@ -1039,6 +1039,25 @@ This document details the architectural phases, delivered features, and evolutio
   - Added full-stack Playwright E2E test (`31. Description Preview renders plain-text URLs as clickable links`) in [`fullstack_e2e.spec.ts`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/tests/integration/fullstack_e2e.spec.ts) and Preview link verification in [`screenshots.spec.ts`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/tests/visual/screenshots.spec.ts).
   - Verified with full local CI (`./scripts/run_ci_locally.py`).
 
+---
+
+### Phase 37: Auto Theme Mode & Dark Theme Style Toggle (Standard vs. Kiosk OLED)
+
+- **Overview**:
+  Refined the per-device Settings **Theme** experience to default to **Auto** (following the browser/OS/Android WebView `prefers-color-scheme`), paired with a dedicated **Dark theme style** toggle allowing users to select between **Standard** (slate dark) and **Kiosk (OLED)** (pure black high-contrast) whenever dark mode can apply.
+- **Key Enhancements**:
+  - **System-Reactive Theme Resolution & Migration ([`themeBridge.ts`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/tokens/themeBridge.ts), [`boardStore.ts`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/store/boardStore.ts), [`App.tsx`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/App.tsx))**:
+    - Updated `ThemeMode` to `'auto' | 'dark' | 'light'` (defaulting to `'auto'`) and added `DarkThemeVariant` (`'standard' | 'kiosk'`, persisted in `ha_jira_dark_variant`) alongside `ResolvedTheme` (`'dark' | 'light' | 'kiosk'`).
+    - Migrated legacy standalone `'kiosk'` preferences cleanly to `theme: 'dark'` + `darkVariant: 'kiosk'`.
+    - Added `getSystemThemeScheme()`, `resolveTheme()`, and `subscribeToSystemThemeChange()` so **Auto** dynamically responds in $< 50\text{ms}$ to live `prefers-color-scheme` transitions without network requests or `offlineOutbox` mutations.
+  - **Settings UI & Localization ([`SettingsView.tsx`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/components/SettingsView.tsx), [`en.ts`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/i18n/locales/en.ts), [`pl.ts`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/i18n/locales/pl.ts))**:
+    - Replaced the primary 3-way selector with **Auto**, **Dark**, and **Light** (`Auto` / `Ciemny` / `Jasny` in Polish), displaying the active resolved scheme when **Auto** is selected.
+    - Added the **Dark theme style** (`Styl ciemnego motywu`) toggle with **Standard** (`Standardowy`) and **Kiosk (OLED)** options, automatically disabled (`disabled` / `aria-disabled` with muted styling) when **Light** is selected while preserving the chosen variant for **Auto** and **Dark**.
+- **Testing & Verification**:
+  - Unit, component, and offline reactivity tests in [`themeBridge.test.ts`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/tokens/themeBridge.test.ts), [`SettingsView.test.tsx`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/components/SettingsView.test.tsx), [`App.test.tsx`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/App.test.tsx), [`Header.test.tsx`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/components/Header.test.tsx), and [`offlineReactivity.test.ts`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/store/offlineReactivity.test.ts).
+  - Full-stack Playwright E2E test (`24. Theme switcher lives in Settings tab`) and updated Settings visual regression snapshots (`settings-view-desktop-dark.png`, `settings-view-desktop-light.png`, `settings-view-mobile.png`, `settings-view-mobile-kiosk.png`, `settings-view-polish-desktop.png`).
+  - Verified with full local CI (`./scripts/run_ci_locally.py --visual --e2e`).
+
 
 
 

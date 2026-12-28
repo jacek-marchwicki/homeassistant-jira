@@ -39,6 +39,7 @@ export default defineConfig({
 
   use: {
     baseURL,
+    colorScheme: 'dark',
     serviceWorkers: 'block',
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',

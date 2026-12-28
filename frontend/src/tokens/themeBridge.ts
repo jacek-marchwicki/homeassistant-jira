@@ -11,8 +11,12 @@ const THEME_STORAGE_KEY = 'ha_jira_theme_mode';
 const DARK_VARIANT_STORAGE_KEY = 'ha_jira_dark_variant';
 
 function getStorage(): Storage | null {
-  if (typeof window !== 'undefined' && window.localStorage) {
-    return window.localStorage;
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      return window.localStorage;
+    }
+  } catch {
+    // Ignore SecurityError in sandboxed iframes lacking allow-same-origin
   }
   return null;
 }
@@ -21,13 +25,17 @@ export function getInitialTheme(): ThemeMode {
   const storage = getStorage();
   if (!storage) return 'auto';
 
-  const saved = storage.getItem(THEME_STORAGE_KEY);
-  if (saved === 'auto' || saved === 'dark' || saved === 'light') {
-    return saved;
-  }
-  // Migrate legacy standalone 'kiosk' selection to explicit dark mode
-  if (saved === 'kiosk') {
-    return 'dark';
+  try {
+    const saved = storage.getItem(THEME_STORAGE_KEY);
+    if (saved === 'auto' || saved === 'dark' || saved === 'light') {
+      return saved;
+    }
+    // Migrate legacy standalone 'kiosk' selection to explicit dark mode
+    if (saved === 'kiosk') {
+      return 'dark';
+    }
+  } catch {
+    // Ignore storage access errors
   }
 
   return 'auto';
@@ -37,13 +45,17 @@ export function getInitialDarkVariant(): DarkThemeVariant {
   const storage = getStorage();
   if (!storage) return 'standard';
 
-  const saved = storage.getItem(DARK_VARIANT_STORAGE_KEY);
-  if (saved === 'standard' || saved === 'kiosk') {
-    return saved;
-  }
-  // Migrate legacy standalone 'kiosk' selection to kiosk dark variant
-  if (storage.getItem(THEME_STORAGE_KEY) === 'kiosk') {
-    return 'kiosk';
+  try {
+    const saved = storage.getItem(DARK_VARIANT_STORAGE_KEY);
+    if (saved === 'standard' || saved === 'kiosk') {
+      return saved;
+    }
+    // Migrate legacy standalone 'kiosk' selection to kiosk dark variant
+    if (storage.getItem(THEME_STORAGE_KEY) === 'kiosk') {
+      return 'kiosk';
+    }
+  } catch {
+    // Ignore storage access errors
   }
 
   return 'standard';
@@ -106,8 +118,12 @@ export function applyTheme(
 
   const storage = getStorage();
   if (storage) {
-    storage.setItem(THEME_STORAGE_KEY, theme);
-    storage.setItem(DARK_VARIANT_STORAGE_KEY, darkVariant);
+    try {
+      storage.setItem(THEME_STORAGE_KEY, theme);
+      storage.setItem(DARK_VARIANT_STORAGE_KEY, darkVariant);
+    } catch {
+      // Ignore storage quota or sandbox errors
+    }
   }
 
   return resolved;

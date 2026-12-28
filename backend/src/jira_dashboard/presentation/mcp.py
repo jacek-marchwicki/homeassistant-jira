@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import inspect
 import json
 import logging
 import struct
@@ -45,7 +46,95 @@ SERVER_TITLE = "Home Tasks Manager"
 SERVER_DESCRIPTION = "Home Tasks Manager MCP server for Home Assistant and Google Cloud."
 SERVER_VERSION = __version__
 
+MCP_APP_EXTENSION_ID = "io.modelcontextprotocol/ui"
+MCP_APP_MIME_TYPE = "text/html;profile=mcp-app"
+MCP_APP_TASK_CARD_URI = "ui://home-tasks/task-card"
+MCP_APP_TASK_CARD_CSP: dict[str, Any] = {
+    "connectDomains": [],
+    "resourceDomains": [],
+}
+MCP_APP_TASK_CARD_UI_META: dict[str, Any] = {
+    "csp": MCP_APP_TASK_CARD_CSP,
+    "prefersBorder": True,
+    "availableDisplayModes": ["inline", "fullscreen"],
+}
+MCP_TASK_CARD_TOOL_NAMES = frozenset(
+    {
+        "home_tasks_create_task",
+        "home_tasks_edit_task",
+        "home_tasks_assign_task",
+        "home_tasks_transition_task",
+        "home_tasks_add_comment",
+        "home_tasks_get_task",
+    }
+)
+
 _ASSETS_DIR = Path(__file__).resolve().parent / "assets"
+CANDIDATE_MCP_TASK_CARD_PATHS: list[Path] = [
+    Path(__file__).resolve().parent.parent.parent.parent.parent
+    / "frontend"
+    / "dist"
+    / "mcp-apps"
+    / "task-card.html",
+    Path.cwd() / "frontend" / "dist" / "mcp-apps" / "task-card.html",
+    Path("/app/frontend/dist/mcp-apps/task-card.html"),
+]
+
+_FALLBACK_TASK_CARD_HTML = """<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Home Tasks Manager</title></head>
+<body><div id="root">Home Tasks Manager MCP App bundle not built yet.</div></body>
+</html>"""
+
+
+@lru_cache(maxsize=1)
+def get_task_card_html() -> str:
+    """Load the compiled single-file MCP App HTML bundle for the task card view."""
+    for candidate in CANDIDATE_MCP_TASK_CARD_PATHS:
+        if candidate.is_file():
+            return candidate.read_text(encoding="utf-8")
+    return _FALLBACK_TASK_CARD_HTML
+
+
+def is_public_mcp_request(method: str | None, params: Any = None) -> bool:
+    """Return True for discovery/static-UI MCP requests allowed prior to OAuth."""
+    if method in (
+        "initialize",
+        "ping",
+        "tools/list",
+        "notifications/initialized",
+        "resources/list",
+        "resources/templates/list",
+    ):
+        return True
+    if method == "resources/read" and isinstance(params, dict):
+        uri = str(params.get("uri") or "").strip()
+        return uri.startswith("ui://home-tasks/")
+    return False
+
+
+TOOL_ALIASES: dict[str, str] = {
+    "jira_get_board": "home_tasks_get_board",
+    "jira_list_users": "home_tasks_list_users",
+    "jira_create_issue": "home_tasks_create_task",
+    "home_tasks_create_issue": "home_tasks_create_task",
+    "jira_edit_issue": "home_tasks_edit_task",
+    "home_tasks_edit_issue": "home_tasks_edit_task",
+    "jira_assign_issue": "home_tasks_assign_task",
+    "home_tasks_assign_issue": "home_tasks_assign_task",
+    "jira_list_issues": "home_tasks_list_tasks",
+    "home_tasks_list_issues": "home_tasks_list_tasks",
+    "jira_get_issue": "home_tasks_get_task",
+    "home_tasks_get_issue": "home_tasks_get_task",
+    "jira_transition_issue": "home_tasks_transition_task",
+    "home_tasks_transition_issue": "home_tasks_transition_task",
+    "jira_add_comment": "home_tasks_add_comment",
+}
+
+
+def normalize_tool_name(name: str) -> str:
+    """Normalize legacy or alias tool names to canonical Home Tasks MCP tool names."""
+    return TOOL_ALIASES.get(name, name)
 
 
 @lru_cache(maxsize=1)
@@ -264,6 +353,7 @@ AVAILABLE_TOOLS: list[dict[str, Any]] = [
             "idempotentHint": False,
             "openWorldHint": False,
         },
+        "_meta": {"ui": {"resourceUri": MCP_APP_TASK_CARD_URI}},
     },
     {
         "name": "home_tasks_edit_task",
@@ -353,6 +443,7 @@ AVAILABLE_TOOLS: list[dict[str, Any]] = [
             "idempotentHint": True,
             "openWorldHint": False,
         },
+        "_meta": {"ui": {"resourceUri": MCP_APP_TASK_CARD_URI}},
     },
     {
         "name": "home_tasks_assign_task",
@@ -387,6 +478,7 @@ AVAILABLE_TOOLS: list[dict[str, Any]] = [
             "idempotentHint": True,
             "openWorldHint": False,
         },
+        "_meta": {"ui": {"resourceUri": MCP_APP_TASK_CARD_URI}},
     },
     {
         "name": "home_tasks_list_tasks",
@@ -434,6 +526,7 @@ AVAILABLE_TOOLS: list[dict[str, Any]] = [
             "idempotentHint": True,
             "openWorldHint": False,
         },
+        "_meta": {"ui": {"resourceUri": MCP_APP_TASK_CARD_URI}},
     },
     {
         "name": "home_tasks_transition_task",
@@ -463,6 +556,7 @@ AVAILABLE_TOOLS: list[dict[str, Any]] = [
             "idempotentHint": True,
             "openWorldHint": False,
         },
+        "_meta": {"ui": {"resourceUri": MCP_APP_TASK_CARD_URI}},
     },
     {
         "name": "home_tasks_add_comment",
@@ -491,6 +585,7 @@ AVAILABLE_TOOLS: list[dict[str, Any]] = [
             "idempotentHint": False,
             "openWorldHint": False,
         },
+        "_meta": {"ui": {"resourceUri": MCP_APP_TASK_CARD_URI}},
     },
 ]
 
@@ -662,25 +757,7 @@ class MCPServerHandler:
         """Execute a registered Home Tasks MCP tool and return result."""
         effective_base = base_url or self.base_url
 
-        # Normalize tool names for backward compatibility and aliases
-        alias_map = {
-            "jira_get_board": "home_tasks_get_board",
-            "jira_list_users": "home_tasks_list_users",
-            "jira_create_issue": "home_tasks_create_task",
-            "home_tasks_create_issue": "home_tasks_create_task",
-            "jira_edit_issue": "home_tasks_edit_task",
-            "home_tasks_edit_issue": "home_tasks_edit_task",
-            "jira_assign_issue": "home_tasks_assign_task",
-            "home_tasks_assign_issue": "home_tasks_assign_task",
-            "jira_list_issues": "home_tasks_list_tasks",
-            "home_tasks_list_issues": "home_tasks_list_tasks",
-            "jira_get_issue": "home_tasks_get_task",
-            "home_tasks_get_issue": "home_tasks_get_task",
-            "jira_transition_issue": "home_tasks_transition_task",
-            "home_tasks_transition_issue": "home_tasks_transition_task",
-            "jira_add_comment": "home_tasks_add_comment",
-        }
-        normalized_name = alias_map.get(name, name)
+        normalized_name = normalize_tool_name(name)
 
         if normalized_name == "home_tasks_list_users":
             users = await self.get_known_users()
@@ -1228,6 +1305,119 @@ class MCPServerHandler:
 
         raise ValueError(f"Unknown tool: {name}")
 
+    async def _get_available_statuses(self) -> list[dict[str, str]]:
+        """Collect workflow statuses from board metadata and cached issues."""
+        statuses: list[dict[str, str]] = []
+        seen: set[str] = set()
+
+        def _add_status(status_id: str, name: str, category: str) -> None:
+            clean_name = name.strip()
+            if not clean_name:
+                return
+            lowered = clean_name.lower()
+            if lowered in seen:
+                return
+            seen.add(lowered)
+            statuses.append(
+                {
+                    "id": status_id or lowered.replace(" ", "-"),
+                    "name": clean_name,
+                    "category": category or "todo",
+                }
+            )
+
+        try:
+            meta = self.storage.get_board_metadata()
+            if isinstance(meta, dict):
+                for col in meta.get("columns") or []:
+                    col_name = getattr(col, "name", None)
+                    col_cat = getattr(col, "category", None)
+                    col_id = getattr(col, "id", "")
+                    if isinstance(col_name, str):
+                        cat_val = col_cat.value if hasattr(col_cat, "value") else str(col_cat)
+                        _add_status(str(col_id), col_name, cat_val)
+        except Exception:
+            pass
+
+        for issue in self._get_issues():
+            if issue.status:
+                cat_val = (
+                    issue.status.category.value
+                    if hasattr(issue.status.category, "value")
+                    else str(issue.status.category)
+                )
+                _add_status(issue.status.id, issue.status.name, cat_val)
+
+        if not statuses:
+            _add_status("todo", "Ready", "todo")
+            _add_status("inprogress", "In Progress", "inprogress")
+            _add_status("done", "Done", "done")
+        return statuses
+
+    async def _get_comments_safe(self, task_key: str) -> list[dict[str, Any]]:
+        """Fetch comments for a task if supported by the Jira client."""
+        get_comments_fn = getattr(self.jira_client, "get_comments", None)
+        if not callable(get_comments_fn):
+            return []
+        try:
+            raw = get_comments_fn(task_key)
+            if inspect.isawaitable(raw):
+                raw = await raw
+            if not isinstance(raw, list):
+                return []
+            formatted: list[dict[str, Any]] = []
+            for item in raw:
+                if hasattr(item, "model_dump"):
+                    formatted.append(item.model_dump(mode="json"))
+                elif isinstance(item, dict):
+                    formatted.append(item)
+            return formatted
+        except Exception as exc:
+            logger.debug("Skipping comments enrichment for %s: %s", task_key, exc)
+            return []
+
+    async def _build_task_structured_content(
+        self,
+        normalized_tool_name: str,
+        tool_args: dict[str, Any],
+        tool_output: dict[str, Any],
+        base_url: str,
+    ) -> dict[str, Any] | None:
+        """Build structuredContent with task, users, statuses, and comments for UI views."""
+        if normalized_tool_name not in MCP_TASK_CARD_TOOL_NAMES:
+            return None
+
+        if normalized_tool_name == "home_tasks_add_comment":
+            raw_key = str(
+                tool_args.get("task_key")
+                or tool_args.get("issue_key")
+                or tool_args.get("key")
+                or ""
+            ).strip()
+            task_key = self.storage.resolve_issue_key(raw_key) if raw_key else ""
+            issue = self.storage.get_issue(task_key) if task_key else None
+            if issue is None and task_key:
+                try:
+                    get_issue_fn = getattr(self.jira_client, "get_issue", None)
+                    if callable(get_issue_fn):
+                        maybe_issue = get_issue_fn(task_key)
+                        if inspect.isawaitable(maybe_issue):
+                            maybe_issue = await maybe_issue
+                        if isinstance(maybe_issue, JiraIssue):
+                            issue = maybe_issue
+                except Exception:
+                    issue = None
+            structured = self.format_issue(issue, base_url) if issue else {"key": task_key}
+            structured["last_comment"] = tool_output
+        else:
+            task_key = str(tool_output.get("key") or "")
+            structured = dict(tool_output)
+
+        structured["available_users"] = await self.get_known_users()
+        structured["available_statuses"] = await self._get_available_statuses()
+        structured["comments"] = await self._get_comments_safe(task_key) if task_key else []
+        return structured
+
     async def handle_jsonrpc(
         self, request_data: dict[str, Any], base_url: str = ""
     ) -> dict[str, Any] | None:
@@ -1255,14 +1445,26 @@ class MCPServerHandler:
             if clean_base.startswith(("https://", "http://")):
                 server_info["websiteUrl"] = clean_base
 
+            capabilities: dict[str, Any] = {
+                "tools": {"listChanged": False},
+                "resources": {"listChanged": False},
+            }
+            client_caps = params.get("capabilities")
+            if isinstance(client_caps, dict):
+                client_exts = client_caps.get("extensions")
+                if isinstance(client_exts, dict) and MCP_APP_EXTENSION_ID in client_exts:
+                    capabilities["extensions"] = {
+                        MCP_APP_EXTENSION_ID: {
+                            "mimeTypes": [MCP_APP_MIME_TYPE],
+                        }
+                    }
+
             return {
                 "jsonrpc": "2.0",
                 "id": msg_id,
                 "result": {
                     "protocolVersion": client_version,
-                    "capabilities": {
-                        "tools": {"listChanged": False},
-                    },
+                    "capabilities": capabilities,
                     "serverInfo": server_info,
                     "instructions": SERVER_DESCRIPTION,
                 },
@@ -1278,23 +1480,82 @@ class MCPServerHandler:
                 "result": {"tools": AVAILABLE_TOOLS},
             }
 
+        if method == "resources/list":
+            return {
+                "jsonrpc": "2.0",
+                "id": msg_id,
+                "result": {
+                    "resources": [
+                        {
+                            "uri": MCP_APP_TASK_CARD_URI,
+                            "name": "Home Tasks Task Card",
+                            "description": (
+                                "Interactive Home Tasks Manager task preview and inline editor."
+                            ),
+                            "mimeType": MCP_APP_MIME_TYPE,
+                            "_meta": {"ui": MCP_APP_TASK_CARD_UI_META},
+                        }
+                    ]
+                },
+            }
+
+        if method == "resources/templates/list":
+            return {
+                "jsonrpc": "2.0",
+                "id": msg_id,
+                "result": {"resourceTemplates": []},
+            }
+
+        if method == "resources/read":
+            uri = str(params.get("uri") or "").strip()
+            if uri == MCP_APP_TASK_CARD_URI:
+                return {
+                    "jsonrpc": "2.0",
+                    "id": msg_id,
+                    "result": {
+                        "contents": [
+                            {
+                                "uri": MCP_APP_TASK_CARD_URI,
+                                "mimeType": MCP_APP_MIME_TYPE,
+                                "text": get_task_card_html(),
+                                "_meta": {"ui": MCP_APP_TASK_CARD_UI_META},
+                            }
+                        ]
+                    },
+                }
+            return {
+                "jsonrpc": "2.0",
+                "id": msg_id,
+                "error": {
+                    "code": -32002,
+                    "message": f"Resource not found: {uri}",
+                },
+            }
+
         if method == "tools/call":
             tool_name = params.get("name", "")
             tool_args = params.get("arguments") or {}
             try:
                 tool_output = await self.execute_tool(tool_name, tool_args, base_url=effective_base)
+                normalized_name = normalize_tool_name(tool_name)
+                result_payload: dict[str, Any] = {
+                    "content": [
+                        {
+                            "type": "text",
+                            "text": json.dumps(tool_output, indent=2),
+                        }
+                    ],
+                    "isError": False,
+                }
+                structured = await self._build_task_structured_content(
+                    normalized_name, tool_args, tool_output, effective_base
+                )
+                if structured is not None:
+                    result_payload["structuredContent"] = structured
                 return {
                     "jsonrpc": "2.0",
                     "id": msg_id,
-                    "result": {
-                        "content": [
-                            {
-                                "type": "text",
-                                "text": json.dumps(tool_output, indent=2),
-                            }
-                        ],
-                        "isError": False,
-                    },
+                    "result": result_payload,
                 }
             except Exception as exc:
                 logger.error("Error executing MCP tool %s: %s", tool_name, exc, exc_info=True)

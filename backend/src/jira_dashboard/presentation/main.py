@@ -96,9 +96,15 @@ from jira_dashboard.presentation.auth import (
 )
 from jira_dashboard.presentation.event_router import AsyncioEventRouter
 from jira_dashboard.presentation.mcp import (
+    SERVER_DESCRIPTION,
     SERVER_NAME,
+    SERVER_TITLE,
     SERVER_VERSION,
     MCPServerHandler,
+    get_icon_ico_bytes,
+    get_icon_png_bytes,
+    get_icon_svg_bytes,
+    get_server_icons,
 )
 
 logging.basicConfig(
@@ -1864,12 +1870,16 @@ async def mcp_endpoint(request: Request) -> Response:
                     "X-Accel-Buffering": "no",
                 },
             )
+        effective_base = JiraDashboardSettings.load().dashboard_url or base_url
         return JSONResponse(
             content={
                 "name": SERVER_NAME,
+                "title": SERVER_TITLE,
                 "version": SERVER_VERSION,
+                "description": SERVER_DESCRIPTION,
                 "protocolVersion": protocol_version,
                 "status": "ready",
+                "icons": get_server_icons(effective_base),
             },
             headers=base_headers,
         )
@@ -4040,7 +4050,36 @@ class SPAStaticFiles(StaticFiles):
         return response
 
 
+@app.api_route("/favicon.ico", methods=["GET", "HEAD"], include_in_schema=False)
+def serve_favicon_ico() -> Response:
+    """Serve the Home Tasks Manager favicon.ico for browsers and MCP clients."""
+    return Response(
+        content=get_icon_ico_bytes(),
+        media_type="image/x-icon",
+        headers={"Cache-Control": "public, max-age=86400"},
+    )
+
+
 for candidate in CANDIDATE_DIST_DIRS:
     if os.path.isdir(candidate):
         app.mount("/", SPAStaticFiles(directory=candidate, html=True), name="static")
         break
+else:
+
+    @app.api_route("/favicon.svg", methods=["GET", "HEAD"], include_in_schema=False)
+    def serve_favicon_svg_fallback() -> Response:
+        """Serve the Home Tasks Manager SVG icon when frontend dist is absent."""
+        return Response(
+            content=get_icon_svg_bytes(),
+            media_type="image/svg+xml",
+            headers={"Cache-Control": "public, max-age=86400"},
+        )
+
+    @app.api_route("/pwa-192x192.png", methods=["GET", "HEAD"], include_in_schema=False)
+    def serve_pwa_icon_fallback() -> Response:
+        """Serve the Home Tasks Manager PNG icon when frontend dist is absent."""
+        return Response(
+            content=get_icon_png_bytes(),
+            media_type="image/png",
+            headers={"Cache-Control": "public, max-age=86400"},
+        )

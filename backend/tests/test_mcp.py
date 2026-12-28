@@ -1501,3 +1501,142 @@ def test_mcp_get_task_resolves_temp_key_alias() -> None:
         assert result["dashboard_url"] == "https://tasks.example.com/task/HOME-123"
 
     asyncio.run(_test())
+
+
+def test_mcp_initialize_includes_server_icons_for_https_and_local_urls() -> None:
+    """MCP initialize response exposes Home Tasks Manager title, metadata, and icons."""
+    import asyncio
+    import base64
+    from pathlib import Path
+    from unittest.mock import MagicMock
+
+    from jira_dashboard.presentation.mcp import MCPServerHandler
+
+    repo_root = Path(__file__).resolve().parents[2]
+    expected_png = (repo_root / "frontend" / "public" / "pwa-192x192.png").read_bytes()
+    expected_svg = (repo_root / "frontend" / "public" / "favicon.svg").read_bytes()
+    expected_png_uri = f"data:image/png;base64,{base64.b64encode(expected_png).decode('ascii')}"
+    expected_svg_uri = f"data:image/svg+xml;base64,{base64.b64encode(expected_svg).decode('ascii')}"
+
+    async def _test() -> None:
+        handler = MCPServerHandler(jira_client=MagicMock(), storage=MagicMock())
+
+        # 1. HTTPS deployment includes HTTPS icon URLs + inline data URI fallbacks
+        https_res = await handler.handle_jsonrpc(
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "initialize",
+                "params": {"protocolVersion": "2025-11-25"},
+            },
+            base_url="https://tasks.example.com/",
+        )
+        assert https_res is not None
+        server_info = https_res["result"]["serverInfo"]
+        assert server_info["name"] == "home-tasks-manager"
+        assert server_info["title"] == "Home Tasks Manager"
+        assert server_info["description"]
+        assert server_info["websiteUrl"] == "https://tasks.example.com"
+
+        icons = server_info["icons"]
+        icon_srcs = [icon["src"] for icon in icons]
+        assert "https://tasks.example.com/pwa-192x192.png" in icon_srcs
+        assert "https://tasks.example.com/favicon.svg" in icon_srcs
+        assert expected_png_uri in icon_srcs
+        assert expected_svg_uri in icon_srcs
+
+        png_url_icon = next(
+            i for i in icons if i["src"] == "https://tasks.example.com/pwa-192x192.png"
+        )
+        assert png_url_icon["mimeType"] == "image/png"
+        assert png_url_icon["sizes"] == ["192x192"]
+
+        svg_url_icon = next(i for i in icons if i["src"] == "https://tasks.example.com/favicon.svg")
+        assert svg_url_icon["mimeType"] == "image/svg+xml"
+        assert svg_url_icon["sizes"] == ["any"]
+
+        # 2. Local HTTP or empty base_url must not emit insecure http:// icon URLs
+        for local_base in ("http://localhost:8000", ""):
+            local_res = await handler.handle_jsonrpc(
+                {
+                    "jsonrpc": "2.0",
+                    "id": 2,
+                    "method": "initialize",
+                    "params": {"protocolVersion": "2025-11-25"},
+                },
+                base_url=local_base,
+            )
+            assert local_res is not None
+            local_icons = local_res["result"]["serverInfo"]["icons"]
+            local_srcs = [icon["src"] for icon in local_icons]
+            assert all(src.startswith("data:") for src in local_srcs)
+            assert expected_png_uri in local_srcs
+            assert expected_svg_uri in local_srcs
+
+    asyncio.run(_test())
+
+
+def test_mcp_http_endpoints_serve_icons_and_metadata(monkeypatch: pytest.MonkeyPatch) -> None:
+    """GET /mcp, POST /mcp initialize, and icon routes expose Home Tasks Manager icons."""
+    from pathlib import Path
+
+    monkeypatch.setenv("AUTH_MODE", "gcp_oauth")
+    monkeypatch.setenv("ALLOWED_EMAILS", "authorized@example.com")
+    monkeypatch.setenv("GOOGLE_CLIENT_ID", "mock-client-id")
+
+    repo_root = Path(__file__).resolve().parents[2]
+    expected_png = (repo_root / "frontend" / "public" / "pwa-192x192.png").read_bytes()
+    expected_svg = (repo_root / "frontend" / "public" / "favicon.svg").read_bytes()
+
+    client = TestClient(app)
+
+    # 1. GET /mcp discovery includes title and icons
+    resp_get = client.get("/mcp")
+    assert resp_get.status_code == 200
+    body = resp_get.json()
+    assert body["name"] == "home-tasks-manager"
+    assert body["title"] == "Home Tasks Manager"
+    assert isinstance(body["icons"], list) and len(body["icons"]) >= 2
+
+    # 2. POST /mcp behind HTTPS proxy exposes HTTPS icon URLs in serverInfo
+    resp_init = client.post(
+        "/mcp",
+        headers={
+            "X-Forwarded-Proto": "https",
+            "X-Forwarded-Host": "home-tasks.run.app",
+        },
+        json={
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {"protocolVersion": "2025-11-25"},
+        },
+    )
+    assert resp_init.status_code == 200
+    server_info = resp_init.json()["result"]["serverInfo"]
+    assert server_info["title"] == "Home Tasks Manager"
+    srcs = [icon["src"] for icon in server_info["icons"]]
+    assert "https://home-tasks.run.app/pwa-192x192.png" in srcs
+    assert "https://home-tasks.run.app/favicon.svg" in srcs
+
+    # 3. Public unauthenticated icon endpoints return the exact Home Tasks Manager assets
+    for path, expected_mime, expected_bytes in (
+        ("/pwa-192x192.png", "image/png", expected_png),
+        ("/favicon.svg", "image/svg+xml", expected_svg),
+    ):
+        resp_icon = client.get(path)
+        assert resp_icon.status_code == 200
+        assert resp_icon.headers["content-type"].startswith(expected_mime)
+        assert resp_icon.content == expected_bytes
+        assert "max-age=" in resp_icon.headers.get("cache-control", "")
+
+        resp_head = client.head(path)
+        assert resp_head.status_code == 200
+
+    # 4. /favicon.ico returns a valid ICO wrapping the Home Tasks Manager icon
+    resp_ico = client.get("/favicon.ico")
+    assert resp_ico.status_code == 200
+    assert resp_ico.headers["content-type"].startswith("image/x-icon")
+    assert resp_ico.content[:4] == b"\x00\x00\x01\x00"
+    assert expected_png in resp_ico.content
+    assert client.head("/favicon.ico").status_code == 200

@@ -8,12 +8,16 @@ Exposes standard JSON-RPC 2.0 endpoints for Gemini, Claude, and other MCP client
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import logging
+import struct
 import time
 import uuid
 from collections.abc import Callable
 from datetime import datetime, timezone
+from functools import lru_cache
+from pathlib import Path
 from typing import Any
 
 from jira_dashboard import __version__
@@ -37,7 +41,79 @@ logger = logging.getLogger(__name__)
 
 MCP_PROTOCOL_VERSION = "2024-11-05"
 SERVER_NAME = "home-tasks-manager"
+SERVER_TITLE = "Home Tasks Manager"
+SERVER_DESCRIPTION = "Home Tasks Manager MCP server for Home Assistant and Google Cloud."
 SERVER_VERSION = __version__
+
+_ASSETS_DIR = Path(__file__).resolve().parent / "assets"
+
+
+@lru_cache(maxsize=1)
+def get_icon_png_bytes() -> bytes:
+    """Load the packaged 192x192 Home Tasks Manager PNG icon bytes."""
+    return (_ASSETS_DIR / "home-tasks-manager.png").read_bytes()
+
+
+@lru_cache(maxsize=1)
+def get_icon_svg_bytes() -> bytes:
+    """Load the packaged Home Tasks Manager SVG icon bytes."""
+    return (_ASSETS_DIR / "home-tasks-manager.svg").read_bytes()
+
+
+@lru_cache(maxsize=1)
+def get_icon_ico_bytes() -> bytes:
+    """Build a valid ICO container wrapping the 192x192 PNG icon."""
+    png_data = get_icon_png_bytes()
+    header = struct.pack("<HHH", 0, 1, 1)
+    entry = struct.pack("<BBBBHHII", 192, 192, 0, 0, 1, 32, len(png_data), 22)
+    return header + entry + png_data
+
+
+@lru_cache(maxsize=1)
+def _get_inline_server_icons() -> tuple[dict[str, Any], ...]:
+    """Build base64 data-URI icons valid under any transport or host scheme."""
+    png_b64 = base64.b64encode(get_icon_png_bytes()).decode("ascii")
+    svg_b64 = base64.b64encode(get_icon_svg_bytes()).decode("ascii")
+    return (
+        {
+            "src": f"data:image/png;base64,{png_b64}",
+            "mimeType": "image/png",
+            "sizes": ["192x192"],
+        },
+        {
+            "src": f"data:image/svg+xml;base64,{svg_b64}",
+            "mimeType": "image/svg+xml",
+            "sizes": ["any"],
+        },
+    )
+
+
+def get_server_icons(base_url: str = "") -> list[dict[str, Any]]:
+    """Return MCP Icon objects for Home Tasks Manager.
+
+    Includes public HTTPS icon URLs first when served over HTTPS, followed by
+    inline base64 data-URI icons so clients never receive insecure http:// URLs.
+    """
+    icons: list[dict[str, Any]] = []
+    clean_base = base_url.strip().rstrip("/")
+    if clean_base.startswith("https://"):
+        icons.extend(
+            [
+                {
+                    "src": f"{clean_base}/pwa-192x192.png",
+                    "mimeType": "image/png",
+                    "sizes": ["192x192"],
+                },
+                {
+                    "src": f"{clean_base}/favicon.svg",
+                    "mimeType": "image/svg+xml",
+                    "sizes": ["any"],
+                },
+            ]
+        )
+    icons.extend(dict(item) for item in _get_inline_server_icons())
+    return icons
+
 
 AVAILABLE_TOOLS: list[dict[str, Any]] = [
     {
@@ -1168,6 +1244,17 @@ class MCPServerHandler:
         # Standard methods
         if method == "initialize":
             client_version = params.get("protocolVersion") or MCP_PROTOCOL_VERSION
+            server_info: dict[str, Any] = {
+                "name": SERVER_NAME,
+                "title": SERVER_TITLE,
+                "version": SERVER_VERSION,
+                "description": SERVER_DESCRIPTION,
+                "icons": get_server_icons(effective_base),
+            }
+            clean_base = effective_base.strip().rstrip("/")
+            if clean_base.startswith(("https://", "http://")):
+                server_info["websiteUrl"] = clean_base
+
             return {
                 "jsonrpc": "2.0",
                 "id": msg_id,
@@ -1176,13 +1263,8 @@ class MCPServerHandler:
                     "capabilities": {
                         "tools": {"listChanged": False},
                     },
-                    "serverInfo": {
-                        "name": SERVER_NAME,
-                        "version": SERVER_VERSION,
-                    },
-                    "instructions": (
-                        "Home Tasks Manager MCP server for Home Assistant and Google Cloud."
-                    ),
+                    "serverInfo": server_info,
+                    "instructions": SERVER_DESCRIPTION,
                 },
             }
 

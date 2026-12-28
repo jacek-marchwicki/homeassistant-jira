@@ -70,7 +70,12 @@ def test_official_mcp_client_sdk_lifecycle(local_mcp_server: str) -> None:
                 # 1. initialize
                 init_res = await session.initialize()
                 assert init_res.server_info.name == "home-tasks-manager"
+                assert init_res.server_info.title == "Home Tasks Manager"
                 assert init_res.server_info.version == __version__
+                assert init_res.server_info.icons is not None
+                assert len(init_res.server_info.icons) >= 2
+                assert any(i.mime_type == "image/png" for i in init_res.server_info.icons)
+                assert any(i.mime_type == "image/svg+xml" for i in init_res.server_info.icons)
                 assert init_res.capabilities.tools is not None
 
                 # 2. list_tools

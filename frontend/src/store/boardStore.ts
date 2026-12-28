@@ -8,7 +8,15 @@ import {
   JiraStatusCategory,
   JiraUser,
 } from '../types/jira.ts';
-import { applyTheme, getInitialTheme, ThemeMode } from '../tokens/themeBridge.ts';
+import {
+  applyTheme,
+  DarkThemeVariant,
+  getInitialDarkVariant,
+  getInitialTheme,
+  ResolvedTheme,
+  resolveTheme,
+  ThemeMode,
+} from '../tokens/themeBridge.ts';
 import { getApiUrl } from '../utils/paths.ts';
 import {
   AccountType,
@@ -446,6 +454,8 @@ export type DashboardView = 'people' | 'backlog';
 
 export interface BoardStoreState {
   theme: ThemeMode;
+  darkVariant: DarkThemeVariant;
+  resolvedTheme: ResolvedTheme;
   isLoading: boolean;
   isSyncing: boolean;
   issues: JiraIssue[];
@@ -507,6 +517,8 @@ export interface BoardStoreState {
 
   // Actions
   setTheme: (theme: ThemeMode) => void;
+  setDarkVariant: (darkVariant: DarkThemeVariant) => void;
+  syncSystemTheme: () => void;
   setWsConnected: (connected: boolean) => void;
   setCurrentDateKey: (dateKey: string) => void;
   handleDateRollover: (newDateKey?: string) => Promise<void>;
@@ -755,6 +767,8 @@ async function syncTransitionToBackend(
 
 export const useBoardStore = create<BoardStoreState>((set, get) => ({
   theme: getInitialTheme(),
+  darkVariant: getInitialDarkVariant(),
+  resolvedTheme: resolveTheme(getInitialTheme(), getInitialDarkVariant()),
   isLoading: !initialCache,
   isSyncing: false,
   issues: initialCache?.issues || [],
@@ -1378,8 +1392,23 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
   },
 
   setTheme: (newTheme: ThemeMode) => {
-    set({ theme: newTheme });
-    applyTheme(newTheme);
+    const { darkVariant } = get();
+    const resolvedTheme = applyTheme(newTheme, darkVariant);
+    set({ theme: newTheme, resolvedTheme });
+  },
+
+  setDarkVariant: (newDarkVariant: DarkThemeVariant) => {
+    const { theme } = get();
+    const resolvedTheme = applyTheme(theme, newDarkVariant);
+    set({ darkVariant: newDarkVariant, resolvedTheme });
+  },
+
+  syncSystemTheme: () => {
+    const { theme, darkVariant } = get();
+    if (theme === 'auto') {
+      const resolvedTheme = applyTheme(theme, darkVariant);
+      set({ resolvedTheme });
+    }
   },
 
   setWsConnected: (connected: boolean) => {

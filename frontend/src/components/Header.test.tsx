@@ -176,9 +176,10 @@ describe('Header component', () => {
 
     expect(container.querySelector('button[aria-label="Theme Selection"]')).toBeNull();
     expect(container.querySelector('div[role="listbox"][aria-label="Select Theme"]')).toBeNull();
+    expect(container.querySelector('[data-testid="theme-option-auto"]')).toBeNull();
     expect(container.querySelector('[data-testid="theme-option-dark"]')).toBeNull();
     expect(container.querySelector('[data-testid="theme-option-light"]')).toBeNull();
-    expect(container.querySelector('[data-testid="theme-option-kiosk"]')).toBeNull();
+    expect(container.querySelector('[data-testid="dark-variant-selector"]')).toBeNull();
   });
 
   it('renders offline badge with pending count when syncStatus is offline', async () => {

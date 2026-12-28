@@ -1,11 +1,14 @@
 /**
- * Theme Bridge utility for managing dark, light, and kiosk modes,
- * and bridging Home Assistant theme changes dynamically.
+ * Theme Bridge utility for managing Auto (system), Dark, and Light modes,
+ * along with Standard and Kiosk (OLED) dark theme variants.
  */
 
-export type ThemeMode = 'dark' | 'light' | 'kiosk';
+export type ThemeMode = 'auto' | 'dark' | 'light';
+export type DarkThemeVariant = 'standard' | 'kiosk';
+export type ResolvedTheme = 'dark' | 'light' | 'kiosk';
 
 const THEME_STORAGE_KEY = 'ha_jira_theme_mode';
+const DARK_VARIANT_STORAGE_KEY = 'ha_jira_dark_variant';
 
 function getStorage(): Storage | null {
   if (typeof window !== 'undefined' && window.localStorage) {
@@ -16,43 +19,123 @@ function getStorage(): Storage | null {
 
 export function getInitialTheme(): ThemeMode {
   const storage = getStorage();
-  if (!storage) return 'dark';
-  
-  // Check local storage preference
-  const saved = storage.getItem(THEME_STORAGE_KEY) as ThemeMode | null;
-  if (saved && ['dark', 'light', 'kiosk'].includes(saved)) {
+  if (!storage) return 'auto';
+
+  const saved = storage.getItem(THEME_STORAGE_KEY);
+  if (saved === 'auto' || saved === 'dark' || saved === 'light') {
     return saved;
   }
+  // Migrate legacy standalone 'kiosk' selection to explicit dark mode
+  if (saved === 'kiosk') {
+    return 'dark';
+  }
 
-  // Default is dark (optimized for wallboards and HA dashboards)
+  return 'auto';
+}
+
+export function getInitialDarkVariant(): DarkThemeVariant {
+  const storage = getStorage();
+  if (!storage) return 'standard';
+
+  const saved = storage.getItem(DARK_VARIANT_STORAGE_KEY);
+  if (saved === 'standard' || saved === 'kiosk') {
+    return saved;
+  }
+  // Migrate legacy standalone 'kiosk' selection to kiosk dark variant
+  if (storage.getItem(THEME_STORAGE_KEY) === 'kiosk') {
+    return 'kiosk';
+  }
+
+  return 'standard';
+}
+
+export function getSystemThemeScheme(): 'dark' | 'light' {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return 'dark';
+  }
+  if (window.matchMedia('(prefers-color-scheme: dark)').matches) {
+    return 'dark';
+  }
+  if (window.matchMedia('(prefers-color-scheme: light)').matches) {
+    return 'light';
+  }
   return 'dark';
 }
 
-export function applyTheme(theme: ThemeMode): void {
-  if (typeof document === 'undefined') return;
-
-  const root = document.documentElement;
-  if (theme === 'dark') {
-    root.removeAttribute('data-theme');
-  } else {
-    root.setAttribute('data-theme', theme);
+export function resolveTheme(
+  theme: ThemeMode,
+  darkVariant: DarkThemeVariant,
+  systemScheme?: 'dark' | 'light'
+): ResolvedTheme {
+  if (theme === 'light') {
+    return 'light';
   }
+  const activeDarkTheme: ResolvedTheme = darkVariant === 'kiosk' ? 'kiosk' : 'dark';
+  if (theme === 'dark') {
+    return activeDarkTheme;
+  }
+  const scheme = systemScheme ?? getSystemThemeScheme();
+  return scheme === 'light' ? 'light' : activeDarkTheme;
+}
 
-  // Update PWA theme-color meta tag to match theme status bar
-  const metaThemeColor = document.querySelector('meta[name="theme-color"]');
-  if (metaThemeColor) {
-    const themeColors: Record<ThemeMode, string> = {
-      dark: '#1e293b',
-      light: '#f1f5f9',
-      kiosk: '#0e131d',
-    };
-    metaThemeColor.setAttribute('content', themeColors[theme] || '#1e293b');
+export function applyTheme(
+  theme: ThemeMode,
+  darkVariant: DarkThemeVariant = getInitialDarkVariant()
+): ResolvedTheme {
+  const resolved = resolveTheme(theme, darkVariant);
+
+  if (typeof document !== 'undefined') {
+    const root = document.documentElement;
+    if (resolved === 'dark') {
+      root.removeAttribute('data-theme');
+    } else {
+      root.setAttribute('data-theme', resolved);
+    }
+
+    // Update PWA theme-color meta tag to match resolved theme status bar
+    const metaThemeColor = document.querySelector('meta[name="theme-color"]');
+    if (metaThemeColor) {
+      const themeColors: Record<ResolvedTheme, string> = {
+        dark: '#1e293b',
+        light: '#f1f5f9',
+        kiosk: '#0e131d',
+      };
+      metaThemeColor.setAttribute('content', themeColors[resolved] || '#1e293b');
+    }
   }
 
   const storage = getStorage();
   if (storage) {
     storage.setItem(THEME_STORAGE_KEY, theme);
+    storage.setItem(DARK_VARIANT_STORAGE_KEY, darkVariant);
   }
+
+  return resolved;
+}
+
+export function subscribeToSystemThemeChange(onChange: () => void): () => void {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return () => {};
+  }
+
+  const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
+  const handler = () => {
+    onChange();
+  };
+
+  if (typeof mediaQuery.addEventListener === 'function') {
+    mediaQuery.addEventListener('change', handler);
+    return () => {
+      mediaQuery.removeEventListener('change', handler);
+    };
+  }
+  if (typeof mediaQuery.addListener === 'function') {
+    mediaQuery.addListener(handler);
+    return () => {
+      mediaQuery.removeListener(handler);
+    };
+  }
+  return () => {};
 }
 
 /**

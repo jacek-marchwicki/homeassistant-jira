@@ -1122,7 +1122,7 @@ test.describe('Full-Stack Dashboard Integration (Frontend <-> FastAPI <-> Fake J
     await expect(page.locator('html')).toHaveAttribute('lang', 'pl');
   });
 
-  test('24. Theme switcher lives in Settings tab, is absent from header, and persists across reload', async ({ page }) => {
+  test('24. Theme switcher lives in Settings tab with Auto default, dark variant toggle (disabled on Light), and persists across reload', async ({ page }) => {
     await page.goto('/');
     await expect(page.locator('h1')).toHaveText('Engineering Sprint Board');
 
@@ -1132,16 +1132,36 @@ test.describe('Full-Stack Dashboard Integration (Frontend <-> FastAPI <-> Fake J
     await expect(page.locator('header button[aria-label="Light Mode"]')).toHaveCount(0);
     await expect(page.locator('header button[aria-label="Kiosk Mode"]')).toHaveCount(0);
 
-    // 2. Open Settings and verify Theme selector defaults to Dark
+    // 2. Open Settings and verify Theme selector defaults to Auto + Standard dark variant
     await page.locator('header [aria-label="Settings"]').click();
     await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeVisible();
     await expect(page.getByTestId('theme-selector')).toBeVisible();
-    await expect(page.getByTestId('theme-option-dark')).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByTestId('theme-option-auto')).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByTestId('dark-variant-selector')).toBeVisible();
+    await expect(page.getByTestId('dark-variant-option-standard')).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByTestId('dark-variant-option-standard')).toBeEnabled();
+    await expect(page.getByTestId('dark-variant-option-kiosk')).toBeEnabled();
 
-    // 3. Switch to Light Mode and verify it persists after returning to board & reloading
+    // 3. Auto reacts dynamically to system colorScheme (Light -> Light, Dark -> Kiosk OLED when selected)
+    await page.getByTestId('dark-variant-option-kiosk').click();
+    await expect(page.getByTestId('dark-variant-option-kiosk')).toHaveAttribute('aria-checked', 'true');
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'kiosk');
+
+    await page.emulateMedia({ colorScheme: 'light' });
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+    // In Auto mode, dark variant toggle remains enabled so user can configure dark appearance anytime
+    await expect(page.getByTestId('dark-variant-option-standard')).toBeEnabled();
+    await expect(page.getByTestId('dark-variant-option-kiosk')).toBeEnabled();
+
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'kiosk');
+
+    // 4. Switch to explicit Light Mode -> dark variant toggle MUST be disabled and Light persists across reload
     await page.getByTestId('theme-option-light').click();
     await expect(page.getByTestId('theme-option-light')).toHaveAttribute('aria-checked', 'true');
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+    await expect(page.getByTestId('dark-variant-option-standard')).toBeDisabled();
+    await expect(page.getByTestId('dark-variant-option-kiosk')).toBeDisabled();
 
     await page.locator('[aria-label="Back to board"]').click();
     await expect(page.locator('h1')).toHaveText('Engineering Sprint Board');
@@ -1151,14 +1171,17 @@ test.describe('Full-Stack Dashboard Integration (Frontend <-> FastAPI <-> Fake J
     await expect(page.locator('h1')).toHaveText('Engineering Sprint Board');
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
 
-    // 4. Switch to Kiosk Mode and back to Dark Mode via Settings
+    // 5. Switch to explicit Dark Mode -> dark variant toggle re-enables with preserved Kiosk OLED, then switch to Standard
     await page.locator('header [aria-label="Settings"]').click();
-    await page.getByTestId('theme-option-kiosk').click();
-    await expect(page.getByTestId('theme-option-kiosk')).toHaveAttribute('aria-checked', 'true');
-    await expect(page.locator('html')).toHaveAttribute('data-theme', 'kiosk');
-
+    await expect(page.getByTestId('dark-variant-option-standard')).toBeDisabled();
     await page.getByTestId('theme-option-dark').click();
     await expect(page.getByTestId('theme-option-dark')).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByTestId('dark-variant-option-standard')).toBeEnabled();
+    await expect(page.getByTestId('dark-variant-option-kiosk')).toHaveAttribute('aria-checked', 'true');
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'kiosk');
+
+    await page.getByTestId('dark-variant-option-standard').click();
+    await expect(page.getByTestId('dark-variant-option-standard')).toHaveAttribute('aria-checked', 'true');
     await expect(page.locator('html')).not.toHaveAttribute('data-theme', /.+/);
   });
 

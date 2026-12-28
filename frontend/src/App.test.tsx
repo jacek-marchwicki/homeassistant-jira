@@ -760,4 +760,66 @@ describe('App PWA Auto-Update Integration', () => {
       global.WebSocket = originalWebSocket;
     }
   });
+
+  it('reactively updates resolved theme when system prefers-color-scheme changes in auto mode', async () => {
+    const originalMatchMedia = window.matchMedia;
+    let isDark = true;
+    const listeners = new Set<(e: MediaQueryListEvent) => void>();
+
+    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+      matches:
+        query === '(prefers-color-scheme: dark)'
+          ? isDark
+          : query === '(prefers-color-scheme: light)'
+            ? !isDark
+            : false,
+      media: query,
+      onchange: null,
+      addEventListener: (_event: string, cb: (e: MediaQueryListEvent) => void) => {
+        if (query === '(prefers-color-scheme: dark)') listeners.add(cb);
+      },
+      removeEventListener: (_event: string, cb: (e: MediaQueryListEvent) => void) => {
+        listeners.delete(cb);
+      },
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    })) as unknown as typeof window.matchMedia;
+
+    try {
+      act(() => {
+        useBoardStore.setState({
+          theme: 'auto',
+          darkVariant: 'kiosk',
+          resolvedTheme: 'kiosk',
+        });
+      });
+
+      await act(async () => {
+        root.render(<App />);
+      });
+
+      isDark = false;
+      await act(async () => {
+        for (const cb of listeners) {
+          cb({ matches: false } as MediaQueryListEvent);
+        }
+      });
+
+      expect(useBoardStore.getState().resolvedTheme).toBe('light');
+      expect(document.documentElement.getAttribute('data-theme')).toBe('light');
+
+      isDark = true;
+      await act(async () => {
+        for (const cb of listeners) {
+          cb({ matches: true } as MediaQueryListEvent);
+        }
+      });
+
+      expect(useBoardStore.getState().resolvedTheme).toBe('kiosk');
+      expect(document.documentElement.getAttribute('data-theme')).toBe('kiosk');
+    } finally {
+      window.matchMedia = originalMatchMedia;
+    }
+  });
 });

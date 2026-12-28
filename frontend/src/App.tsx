@@ -18,6 +18,7 @@ import { useBoardStore } from './store/boardStore.ts';
 import { getCurrentRoute } from './utils/navigation.ts';
 import { getWsUrl } from './utils/paths.ts';
 import { getLocalDateKey, useMidnightRefresh } from './utils/useMidnightRefresh.ts';
+import { subscribeToSystemThemeChange } from './tokens/themeBridge.ts';
 import { usePwaInstall } from './utils/usePwaInstall.ts';
 import { applyPendingPwaUpdate, checkForPwaUpdate, setPwaReloadGuard } from './utils/pwa.ts';
 import { t as translateImperative, useTranslation } from './i18n/index.ts';
@@ -82,6 +83,13 @@ export default function App() {
     checkAuthStatus();
     loadBoard();
   }, [checkAuthStatus, loadBoard, setCurrentDateKey]);
+
+  // 1a. Reactively update Auto theme when system prefers-color-scheme changes
+  useEffect(() => {
+    return subscribeToSystemThemeChange(() => {
+      useBoardStore.getState().syncSystemTheme();
+    });
+  }, []);
 
   // 1b. Auto-refresh UI and board data on local midnight date rollover (24/7 wallboards & kiosks)
   useMidnightRefresh({

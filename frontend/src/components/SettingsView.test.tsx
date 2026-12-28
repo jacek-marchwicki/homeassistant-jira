@@ -267,9 +267,11 @@ describe('SettingsView', () => {
       'Świętowanie (to urządzenie)'
     );
     expect(container.querySelector('#settings-theme-heading')?.textContent).toBe('Motyw');
+    expect(container.querySelector('[data-testid="theme-option-auto"]')?.textContent).toContain('Auto');
     expect(container.querySelector('[data-testid="theme-option-dark"]')?.textContent).toContain('Ciemny');
     expect(container.querySelector('[data-testid="theme-option-light"]')?.textContent).toContain('Jasny');
-    expect(container.querySelector('[data-testid="theme-option-kiosk"]')?.textContent).toContain('Kiosk');
+    expect(container.querySelector('[data-testid="dark-variant-option-standard"]')?.textContent).toContain('Standardowy');
+    expect(container.querySelector('[data-testid="dark-variant-option-kiosk"]')?.textContent).toContain('Kiosk (OLED)');
     expect(container.querySelector('[data-testid="celebration-sound-off"]')?.textContent).toBe('Wył.');
     expect(container.querySelector('[data-testid="celebration-sound-on"]')?.textContent).toBe('Wł.');
     expect(container.querySelector('[data-testid="mascot-option-random"]')?.textContent).toContain(
@@ -374,90 +376,167 @@ describe('SettingsView', () => {
     act(() => root.unmount());
   });
 
-  it('renders Theme switcher with Dark, Light, and Kiosk options and switches theme per device without backend calls', async () => {
+  it('renders Theme switcher with Auto (Default), Dark, Light, and Dark variant toggle (disabled when Light is selected) without backend calls', async () => {
     window.localStorage.clear();
     document.documentElement.removeAttribute('data-theme');
-    act(() => {
-      useBoardStore.setState({
-        theme: 'dark',
-        offlineOutbox: [],
+    const originalMatchMedia = window.matchMedia;
+    let systemScheme: 'dark' | 'light' = 'dark';
+    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+      matches:
+        query === '(prefers-color-scheme: dark)'
+          ? systemScheme === 'dark'
+          : query === '(prefers-color-scheme: light)'
+            ? systemScheme === 'light'
+            : false,
+      media: query,
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    })) as unknown as typeof window.matchMedia;
+
+    try {
+      act(() => {
+        useBoardStore.setState({
+          theme: 'auto',
+          darkVariant: 'standard',
+          resolvedTheme: 'dark',
+          offlineOutbox: [],
+        });
       });
-    });
 
-    const fetchSpy = vi.fn().mockRejectedValue(new TypeError('Failed to fetch (offline)'));
-    global.fetch = fetchSpy;
+      const fetchSpy = vi.fn().mockRejectedValue(new TypeError('Failed to fetch (offline)'));
+      global.fetch = fetchSpy;
 
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
-    await act(async () => {
-      root.render(<SettingsView />);
-    });
+      const container = document.createElement('div');
+      document.body.appendChild(container);
+      const root = createRoot(container);
+      await act(async () => {
+        root.render(<SettingsView />);
+      });
 
-    const themeHeading = container.querySelector('#settings-theme-heading');
-    expect(themeHeading).not.toBeNull();
-    expect(themeHeading?.textContent).toBe('Theme');
+      const themeHeading = container.querySelector('#settings-theme-heading');
+      expect(themeHeading).not.toBeNull();
+      expect(themeHeading?.textContent).toBe('Theme');
 
-    const themeGroup = container.querySelector('[data-testid="theme-selector"]');
-    expect(themeGroup).not.toBeNull();
-    expect(themeGroup?.getAttribute('role')).toBe('radiogroup');
+      const themeGroup = container.querySelector('[data-testid="theme-selector"]');
+      expect(themeGroup).not.toBeNull();
+      expect(themeGroup?.getAttribute('role')).toBe('radiogroup');
 
-    const darkBtn = container.querySelector('[data-testid="theme-option-dark"]') as HTMLButtonElement;
-    const lightBtn = container.querySelector('[data-testid="theme-option-light"]') as HTMLButtonElement;
-    const kioskBtn = container.querySelector('[data-testid="theme-option-kiosk"]') as HTMLButtonElement;
+      const autoBtn = container.querySelector('[data-testid="theme-option-auto"]') as HTMLButtonElement;
+      const darkBtn = container.querySelector('[data-testid="theme-option-dark"]') as HTMLButtonElement;
+      const lightBtn = container.querySelector('[data-testid="theme-option-light"]') as HTMLButtonElement;
 
-    expect(darkBtn).not.toBeNull();
-    expect(lightBtn).not.toBeNull();
-    expect(kioskBtn).not.toBeNull();
+      expect(autoBtn).not.toBeNull();
+      expect(darkBtn).not.toBeNull();
+      expect(lightBtn).not.toBeNull();
 
-    // 44x44 touch target minimum
-    for (const btn of [darkBtn, lightBtn, kioskBtn]) {
-      expect(btn.getAttribute('role')).toBe('radio');
-      expect(btn.className).toContain('min-h-[44px]');
-      expect(btn.className).toContain('min-w-[44px]');
+      const variantGroup = container.querySelector('[data-testid="dark-variant-selector"]');
+      expect(variantGroup).not.toBeNull();
+      expect(variantGroup?.getAttribute('role')).toBe('radiogroup');
+
+      const standardBtn = container.querySelector(
+        '[data-testid="dark-variant-option-standard"]'
+      ) as HTMLButtonElement;
+      const kioskBtn = container.querySelector(
+        '[data-testid="dark-variant-option-kiosk"]'
+      ) as HTMLButtonElement;
+
+      expect(standardBtn).not.toBeNull();
+      expect(kioskBtn).not.toBeNull();
+
+      // 44x44 touch target minimum across all theme and dark variant buttons
+      for (const btn of [autoBtn, darkBtn, lightBtn, standardBtn, kioskBtn]) {
+        expect(btn.getAttribute('role')).toBe('radio');
+        expect(btn.className).toContain('min-h-[44px]');
+        expect(btn.className).toContain('min-w-[44px]');
+      }
+
+      // Auto (Default) + Standard dark selected initially; dark variant toggle is enabled
+      expect(autoBtn.getAttribute('aria-checked')).toBe('true');
+      expect(darkBtn.getAttribute('aria-checked')).toBe('false');
+      expect(lightBtn.getAttribute('aria-checked')).toBe('false');
+      expect(standardBtn.getAttribute('aria-checked')).toBe('true');
+      expect(kioskBtn.getAttribute('aria-checked')).toBe('false');
+      expect(standardBtn.disabled).toBe(false);
+      expect(kioskBtn.disabled).toBe(false);
+
+      const callsBefore = fetchSpy.mock.calls.length;
+
+      // Switch dark variant to Kiosk (OLED) while in Auto mode (when system is dark)
+      await act(async () => {
+        kioskBtn.click();
+      });
+      expect(useBoardStore.getState().darkVariant).toBe('kiosk');
+      expect(useBoardStore.getState().resolvedTheme).toBe('kiosk');
+      expect(document.documentElement.getAttribute('data-theme')).toBe('kiosk');
+      expect(window.localStorage.getItem('ha_jira_dark_variant')).toBe('kiosk');
+      expect(kioskBtn.getAttribute('aria-checked')).toBe('true');
+      expect(standardBtn.getAttribute('aria-checked')).toBe('false');
+
+      // When Auto is active and system scheme is light, Auto resolves to light but dark variant toggle stays enabled
+      systemScheme = 'light';
+      await act(async () => {
+        useBoardStore.getState().syncSystemTheme();
+      });
+      expect(useBoardStore.getState().resolvedTheme).toBe('light');
+      expect(document.documentElement.getAttribute('data-theme')).toBe('light');
+      expect(standardBtn.disabled).toBe(false);
+      expect(kioskBtn.disabled).toBe(false);
+
+      // Switch to Light Mode -> dark variant toggle MUST become disabled
+      await act(async () => {
+        lightBtn.click();
+      });
+      expect(useBoardStore.getState().theme).toBe('light');
+      expect(useBoardStore.getState().resolvedTheme).toBe('light');
+      expect(document.documentElement.getAttribute('data-theme')).toBe('light');
+      expect(window.localStorage.getItem('ha_jira_theme_mode')).toBe('light');
+      expect(lightBtn.getAttribute('aria-checked')).toBe('true');
+      expect(autoBtn.getAttribute('aria-checked')).toBe('false');
+      expect(standardBtn.disabled).toBe(true);
+      expect(kioskBtn.disabled).toBe(true);
+      expect(standardBtn.getAttribute('aria-disabled')).toBe('true');
+      expect(kioskBtn.getAttribute('aria-disabled')).toBe('true');
+
+      // Clicking disabled dark variant button must NOT change darkVariant or data-theme
+      await act(async () => {
+        standardBtn.click();
+      });
+      expect(useBoardStore.getState().darkVariant).toBe('kiosk');
+      expect(document.documentElement.getAttribute('data-theme')).toBe('light');
+
+      // Switch to explicit Dark Mode -> dark variant toggle re-enables and applies saved Kiosk (OLED)
+      await act(async () => {
+        darkBtn.click();
+      });
+      expect(useBoardStore.getState().theme).toBe('dark');
+      expect(useBoardStore.getState().resolvedTheme).toBe('kiosk');
+      expect(document.documentElement.getAttribute('data-theme')).toBe('kiosk');
+      expect(window.localStorage.getItem('ha_jira_theme_mode')).toBe('dark');
+      expect(darkBtn.getAttribute('aria-checked')).toBe('true');
+      expect(standardBtn.disabled).toBe(false);
+      expect(kioskBtn.disabled).toBe(false);
+
+      // Switch dark variant back to Standard -> removes data-theme
+      await act(async () => {
+        standardBtn.click();
+      });
+      expect(useBoardStore.getState().darkVariant).toBe('standard');
+      expect(useBoardStore.getState().resolvedTheme).toBe('dark');
+      expect(document.documentElement.getAttribute('data-theme')).toBeNull();
+      expect(window.localStorage.getItem('ha_jira_dark_variant')).toBe('standard');
+
+      // Theme switching is purely per-device: no extra fetch calls and no offline outbox entries
+      expect(fetchSpy.mock.calls.length).toBe(callsBefore);
+      expect(useBoardStore.getState().offlineOutbox).toHaveLength(0);
+
+      act(() => root.unmount());
+    } finally {
+      window.matchMedia = originalMatchMedia;
     }
-
-    // Dark selected by default
-    expect(darkBtn.getAttribute('aria-checked')).toBe('true');
-    expect(lightBtn.getAttribute('aria-checked')).toBe('false');
-    expect(kioskBtn.getAttribute('aria-checked')).toBe('false');
-
-    const callsBefore = fetchSpy.mock.calls.length;
-
-    // Switch to Light Mode
-    await act(async () => {
-      lightBtn.click();
-    });
-    expect(useBoardStore.getState().theme).toBe('light');
-    expect(document.documentElement.getAttribute('data-theme')).toBe('light');
-    expect(window.localStorage.getItem('ha_jira_theme_mode')).toBe('light');
-    expect(lightBtn.getAttribute('aria-checked')).toBe('true');
-    expect(darkBtn.getAttribute('aria-checked')).toBe('false');
-
-    // Switch to Kiosk Mode
-    await act(async () => {
-      kioskBtn.click();
-    });
-    expect(useBoardStore.getState().theme).toBe('kiosk');
-    expect(document.documentElement.getAttribute('data-theme')).toBe('kiosk');
-    expect(window.localStorage.getItem('ha_jira_theme_mode')).toBe('kiosk');
-    expect(kioskBtn.getAttribute('aria-checked')).toBe('true');
-    expect(lightBtn.getAttribute('aria-checked')).toBe('false');
-
-    // Switch back to Dark Mode
-    await act(async () => {
-      darkBtn.click();
-    });
-    expect(useBoardStore.getState().theme).toBe('dark');
-    expect(document.documentElement.getAttribute('data-theme')).toBeNull();
-    expect(window.localStorage.getItem('ha_jira_theme_mode')).toBe('dark');
-    expect(darkBtn.getAttribute('aria-checked')).toBe('true');
-
-    // Theme switching is purely per-device: no extra fetch calls and no offline outbox entries
-    expect(fetchSpy.mock.calls.length).toBe(callsBefore);
-    expect(useBoardStore.getState().offlineOutbox).toHaveLength(0);
-
-    act(() => root.unmount());
   });
 
   it('applies uniform min-h-[116px] across all mascot option cards', async () => {

@@ -173,10 +173,22 @@ export interface CachedBoardData {
   lastSeenSeq?: number | null;
 }
 
-export function loadCachedView(): DashboardView {
-  if (typeof window === 'undefined' || !window.localStorage) return 'people';
+function getSafeLocalStorage(): Storage | null {
   try {
-    const saved = window.localStorage.getItem(LOCAL_STORAGE_CURRENT_VIEW_KEY);
+    if (typeof window !== 'undefined' && window.localStorage) {
+      return window.localStorage;
+    }
+  } catch {
+    // Ignore SecurityError in sandboxed iframes lacking allow-same-origin
+  }
+  return null;
+}
+
+export function loadCachedView(): DashboardView {
+  const storage = getSafeLocalStorage();
+  if (!storage) return 'people';
+  try {
+    const saved = storage.getItem(LOCAL_STORAGE_CURRENT_VIEW_KEY);
     if (saved === 'backlog' || saved === 'people') {
       return saved;
     }
@@ -187,18 +199,20 @@ export function loadCachedView(): DashboardView {
 }
 
 export function saveCachedView(view: DashboardView): void {
-  if (typeof window === 'undefined' || !window.localStorage) return;
+  const storage = getSafeLocalStorage();
+  if (!storage) return;
   try {
-    window.localStorage.setItem(LOCAL_STORAGE_CURRENT_VIEW_KEY, view);
+    storage.setItem(LOCAL_STORAGE_CURRENT_VIEW_KEY, view);
   } catch {
     // Ignore error
   }
 }
 
 export function loadCachedUser(): string {
-  if (typeof window === 'undefined' || !window.localStorage) return 'Jacek Marchwicki';
+  const storage = getSafeLocalStorage();
+  if (!storage) return 'Jacek Marchwicki';
   try {
-    const saved = window.localStorage.getItem(LOCAL_STORAGE_CURRENT_USER_KEY);
+    const saved = storage.getItem(LOCAL_STORAGE_CURRENT_USER_KEY);
     if (saved && saved.trim()) return saved.trim();
   } catch {
     // Ignore error
@@ -207,9 +221,10 @@ export function loadCachedUser(): string {
 }
 
 export function loadCachedUserAccountId(): string | null {
-  if (typeof window === 'undefined' || !window.localStorage) return null;
+  const storage = getSafeLocalStorage();
+  if (!storage) return null;
   try {
-    const saved = window.localStorage.getItem(LOCAL_STORAGE_CURRENT_USER_ACCOUNT_ID_KEY);
+    const saved = storage.getItem(LOCAL_STORAGE_CURRENT_USER_ACCOUNT_ID_KEY);
     if (saved && saved.trim()) return saved.trim();
   } catch {
     // Ignore error
@@ -218,12 +233,13 @@ export function loadCachedUserAccountId(): string | null {
 }
 
 export function saveCachedUserAccountId(accountId: string | null): void {
-  if (typeof window === 'undefined' || !window.localStorage) return;
+  const storage = getSafeLocalStorage();
+  if (!storage) return;
   try {
     if (accountId && accountId.trim()) {
-      window.localStorage.setItem(LOCAL_STORAGE_CURRENT_USER_ACCOUNT_ID_KEY, accountId.trim());
+      storage.setItem(LOCAL_STORAGE_CURRENT_USER_ACCOUNT_ID_KEY, accountId.trim());
     } else {
-      window.localStorage.removeItem(LOCAL_STORAGE_CURRENT_USER_ACCOUNT_ID_KEY);
+      storage.removeItem(LOCAL_STORAGE_CURRENT_USER_ACCOUNT_ID_KEY);
     }
   } catch {
     // Ignore error
@@ -297,9 +313,10 @@ function upsertUserInList(users: JiraUser[], assignee?: JiraUser | null): JiraUs
 }
 
 export function loadCachedAccountTypes(): AccountTypes {
-  if (typeof window === 'undefined' || !window.localStorage) return {};
+  const storage = getSafeLocalStorage();
+  if (!storage) return {};
   try {
-    const raw = window.localStorage.getItem(LOCAL_STORAGE_ACCOUNT_TYPES_KEY);
+    const raw = storage.getItem(LOCAL_STORAGE_ACCOUNT_TYPES_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as Record<string, unknown>;
       const result: AccountTypes = {};
@@ -315,63 +332,70 @@ export function loadCachedAccountTypes(): AccountTypes {
 }
 
 export function saveCachedAccountTypes(types: AccountTypes): void {
-  if (typeof window === 'undefined' || !window.localStorage) return;
+  const storage = getSafeLocalStorage();
+  if (!storage) return;
   try {
-    window.localStorage.setItem(LOCAL_STORAGE_ACCOUNT_TYPES_KEY, JSON.stringify(types));
+    storage.setItem(LOCAL_STORAGE_ACCOUNT_TYPES_KEY, JSON.stringify(types));
   } catch {
     // Ignore error
   }
 }
 
 export function saveCachedUser(userName: string): void {
-  if (typeof window === 'undefined' || !window.localStorage) return;
+  const storage = getSafeLocalStorage();
+  if (!storage) return;
   try {
-    window.localStorage.setItem(LOCAL_STORAGE_CURRENT_USER_KEY, userName.trim());
+    storage.setItem(LOCAL_STORAGE_CURRENT_USER_KEY, userName.trim());
   } catch {
     // Ignore error
   }
 }
 
 export function loadCachedHideImages(): boolean {
-  if (typeof window === 'undefined' || !window.localStorage) return false;
+  const storage = getSafeLocalStorage();
+  if (!storage) return false;
   try {
-    return window.localStorage.getItem(LOCAL_STORAGE_HIDE_IMAGES_KEY) === 'true';
+    return storage.getItem(LOCAL_STORAGE_HIDE_IMAGES_KEY) === 'true';
   } catch {
     return false;
   }
 }
 
 export function saveCachedHideImages(hide: boolean): void {
-  if (typeof window === 'undefined' || !window.localStorage) return;
+  const storage = getSafeLocalStorage();
+  if (!storage) return;
   try {
-    window.localStorage.setItem(LOCAL_STORAGE_HIDE_IMAGES_KEY, String(hide));
+    storage.setItem(LOCAL_STORAGE_HIDE_IMAGES_KEY, String(hide));
   } catch {
     // Ignore error
   }
 }
 
 export function loadCelebrationSoundEnabled(): boolean {
-  if (typeof window === 'undefined' || !window.localStorage) return false;
+  const storage = getSafeLocalStorage();
+  if (!storage) return false;
   try {
-    return window.localStorage.getItem(LOCAL_STORAGE_CELEBRATION_SOUND_KEY) === 'true';
+    return storage.getItem(LOCAL_STORAGE_CELEBRATION_SOUND_KEY) === 'true';
   } catch {
     return false;
   }
 }
 
 export function saveCelebrationSoundEnabled(enabled: boolean): void {
-  if (typeof window === 'undefined' || !window.localStorage) return;
+  const storage = getSafeLocalStorage();
+  if (!storage) return;
   try {
-    window.localStorage.setItem(LOCAL_STORAGE_CELEBRATION_SOUND_KEY, String(enabled));
+    storage.setItem(LOCAL_STORAGE_CELEBRATION_SOUND_KEY, String(enabled));
   } catch {
     // Ignore error
   }
 }
 
 export function loadCelebrationMascot(): MascotSelection {
-  if (typeof window === 'undefined' || !window.localStorage) return 'random';
+  const storage = getSafeLocalStorage();
+  if (!storage) return 'random';
   try {
-    const saved = window.localStorage.getItem(LOCAL_STORAGE_CELEBRATION_MASCOT_KEY);
+    const saved = storage.getItem(LOCAL_STORAGE_CELEBRATION_MASCOT_KEY);
     if (isValidMascotSelection(saved)) {
       return saved;
     }
@@ -382,18 +406,20 @@ export function loadCelebrationMascot(): MascotSelection {
 }
 
 export function saveCelebrationMascot(selection: MascotSelection): void {
-  if (typeof window === 'undefined' || !window.localStorage) return;
+  const storage = getSafeLocalStorage();
+  if (!storage) return;
   try {
-    window.localStorage.setItem(LOCAL_STORAGE_CELEBRATION_MASCOT_KEY, selection);
+    storage.setItem(LOCAL_STORAGE_CELEBRATION_MASCOT_KEY, selection);
   } catch {
     // Ignore error
   }
 }
 
 export function loadCachedBoard(): CachedBoardData | null {
-  if (typeof window === 'undefined' || !window.localStorage) return null;
+  const storage = getSafeLocalStorage();
+  if (!storage) return null;
   try {
-    const raw = window.localStorage.getItem(LOCAL_STORAGE_BOARD_CACHE_KEY);
+    const raw = storage.getItem(LOCAL_STORAGE_BOARD_CACHE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     if (parsed && Array.isArray(parsed.issues) && (parsed.issues.length > 0 || Boolean(parsed.boardName))) {
@@ -404,7 +430,7 @@ export function loadCachedBoard(): CachedBoardData | null {
           parsed.issues.some((issue: any) => issue.key && issue.key.startsWith('PROJ-')));
 
       if (hasExampleIssues) {
-        window.localStorage.removeItem(LOCAL_STORAGE_BOARD_CACHE_KEY);
+        storage.removeItem(LOCAL_STORAGE_BOARD_CACHE_KEY);
         return null;
       }
       return {
@@ -420,18 +446,20 @@ export function loadCachedBoard(): CachedBoardData | null {
 }
 
 export function saveCachedBoard(data: CachedBoardData): void {
-  if (typeof window === 'undefined' || !window.localStorage) return;
+  const storage = getSafeLocalStorage();
+  if (!storage) return;
   try {
-    window.localStorage.setItem(LOCAL_STORAGE_BOARD_CACHE_KEY, JSON.stringify(data));
+    storage.setItem(LOCAL_STORAGE_BOARD_CACHE_KEY, JSON.stringify(data));
   } catch {
     // Ignore quota issues
   }
 }
 
 export function loadCachedOutbox(): OfflineOutboxItem[] {
-  if (typeof window === 'undefined' || !window.localStorage) return [];
+  const storage = getSafeLocalStorage();
+  if (!storage) return [];
   try {
-    const raw = window.localStorage.getItem(LOCAL_STORAGE_OUTBOX_KEY);
+    const raw = storage.getItem(LOCAL_STORAGE_OUTBOX_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed)) return parsed;
@@ -442,9 +470,10 @@ export function loadCachedOutbox(): OfflineOutboxItem[] {
 }
 
 export function saveCachedOutbox(items: OfflineOutboxItem[]): void {
-  if (typeof window === 'undefined' || !window.localStorage) return;
+  const storage = getSafeLocalStorage();
+  if (!storage) return;
   try {
-    window.localStorage.setItem(LOCAL_STORAGE_OUTBOX_KEY, JSON.stringify(items));
+    storage.setItem(LOCAL_STORAGE_OUTBOX_KEY, JSON.stringify(items));
   } catch {
     // Ignore quota issues
   }
@@ -2775,12 +2804,17 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
     if (pending) {
       clearTimeout(pending.timeoutId);
     }
-    if (typeof window !== 'undefined' && window.localStorage) {
-      window.localStorage.removeItem(LOCAL_STORAGE_OUTBOX_KEY);
-      window.localStorage.removeItem(LOCAL_STORAGE_BOARD_CACHE_KEY);
-      window.localStorage.removeItem(LOCAL_STORAGE_CURRENT_USER_KEY);
-      window.localStorage.removeItem(LOCAL_STORAGE_CURRENT_USER_ACCOUNT_ID_KEY);
-      window.localStorage.removeItem(LOCAL_STORAGE_ACCOUNT_TYPES_KEY);
+    const storage = getSafeLocalStorage();
+    if (storage) {
+      try {
+        storage.removeItem(LOCAL_STORAGE_OUTBOX_KEY);
+        storage.removeItem(LOCAL_STORAGE_BOARD_CACHE_KEY);
+        storage.removeItem(LOCAL_STORAGE_CURRENT_USER_KEY);
+        storage.removeItem(LOCAL_STORAGE_CURRENT_USER_ACCOUNT_ID_KEY);
+        storage.removeItem(LOCAL_STORAGE_ACCOUNT_TYPES_KEY);
+      } catch {
+        // Ignore storage access errors
+      }
     }
     set({
       issues: [],

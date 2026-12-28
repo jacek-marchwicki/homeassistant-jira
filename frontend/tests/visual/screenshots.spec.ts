@@ -1522,10 +1522,14 @@ test.describe('Visual Screenshot Tests across Viewports & Themes', () => {
     const html = resRead.json ? (await resRead.json()).result.contents[0].text : '';
 
     const mountHostWithTheme = async (theme: 'dark' | 'light') => {
+      const pageErrors: string[] = [];
+      page.removeAllListeners('pageerror');
+      page.on('pageerror', (err) => pageErrors.push(err.message));
+
       await page.setContent(`<!doctype html>
 <html>
   <body style="margin:0;padding:16px;background:${theme === 'dark' ? '#0b1120' : '#f1f5f9'}">
-    <iframe id="mcp-app-frame" style="width:100%;height:860px;border:0;border-radius:12px;"></iframe>
+    <iframe id="mcp-app-frame" sandbox="allow-scripts" style="width:100%;height:860px;border:0;border-radius:12px;"></iframe>
   </body>
 </html>`);
 
@@ -1569,19 +1573,23 @@ test.describe('Visual Screenshot Tests across Viewports & Themes', () => {
         },
         { frameHtml: html, taskData: structuredContent, activeTheme: theme }
       );
+      return pageErrors;
     };
 
-    await mountHostWithTheme('dark');
+    const darkErrors = await mountHostWithTheme('dark');
     const darkFrame = page.frameLocator('#mcp-app-frame');
     await expect(darkFrame.getByTestId('mcp-task-key')).toHaveText('PROJ-101');
     await expect(darkFrame.getByTestId('mcp-task-preview-card')).toBeVisible();
+    // Ignore Playwright's own `serviceWorkers: 'block'` init hook inside sandboxed iframes
+    expect(darkErrors.filter((msg) => !msg.includes("Failed to read the 'serviceWorker'"))).toEqual([]);
     await page.waitForTimeout(200);
     await expect(page).toHaveScreenshot('mcp-task-card-dark.png');
 
-    await mountHostWithTheme('light');
+    const lightErrors = await mountHostWithTheme('light');
     const lightFrame = page.frameLocator('#mcp-app-frame');
     await expect(lightFrame.getByTestId('mcp-task-key')).toHaveText('PROJ-101');
     await expect(lightFrame.locator('html')).toHaveAttribute('data-theme', 'light');
+    expect(lightErrors.filter((msg) => !msg.includes("Failed to read the 'serviceWorker'"))).toEqual([]);
     await page.waitForTimeout(200);
     await expect(page).toHaveScreenshot('mcp-task-card-light.png');
   });

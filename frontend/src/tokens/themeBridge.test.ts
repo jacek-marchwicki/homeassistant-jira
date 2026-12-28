@@ -168,4 +168,27 @@ describe('themeBridge', () => {
     applyTheme('dark', 'kiosk');
     expect(meta.getAttribute('content')).toBe('#0e131d');
   });
+
+  it('handles SecurityError gracefully when localStorage is blocked in sandboxed iframes', () => {
+    const originalDescriptor = Object.getOwnPropertyDescriptor(window, 'localStorage');
+    Object.defineProperty(window, 'localStorage', {
+      configurable: true,
+      get() {
+        throw new DOMException(
+          "Failed to read the 'localStorage' property from 'Window': The document is sandboxed.",
+          'SecurityError'
+        );
+      },
+    });
+
+    try {
+      expect(getInitialTheme()).toBe('auto');
+      expect(getInitialDarkVariant()).toBe('standard');
+      expect(applyTheme('light', 'standard')).toBe('light');
+    } finally {
+      if (originalDescriptor) {
+        Object.defineProperty(window, 'localStorage', originalDescriptor);
+      }
+    }
+  });
 });

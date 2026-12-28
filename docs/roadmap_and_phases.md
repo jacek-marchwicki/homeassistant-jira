@@ -1079,6 +1079,24 @@ This document details the architectural phases, delivered features, and evolutio
   - Added Playwright visual & scroll-height verification in [`screenshots.spec.ts`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/tests/visual/screenshots.spec.ts) with new snapshots `component-modal-create-preview-expanded.png` and `component-modal-create-write-expanded.png`.
   - Verified with full local CI (`./scripts/run_ci_locally.py`).
 
+---
+
+### Phase 39: Home Tasks Manager Icon & Metadata for MCP Servers
+
+- **Overview**:
+  Exposed the Home Tasks Manager branding icon (`pwa-192x192.png` / `favicon.svg` / `favicon.ico`) and display metadata (`title: "Home Tasks Manager"`, `description`, `websiteUrl`, and `icons`) across the Model Context Protocol (`MCP`) server endpoints so Gemini and other MCP clients render the Home Tasks Manager icon instead of a generic default icon.
+- **Key Enhancements**:
+  - **MCP `initialize` `serverInfo` & `GET /mcp` Metadata ([`mcp.py`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/backend/src/jira_dashboard/presentation/mcp.py), [`main.py`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/backend/src/jira_dashboard/presentation/main.py))**:
+    - Added `SERVER_TITLE` (`"Home Tasks Manager"`), `SERVER_DESCRIPTION`, `websiteUrl`, and `get_server_icons(base_url)` conforming to the MCP 2025-11-25 `Implementation` / `Icon` schema.
+    - When served over `https://` (e.g., Google Cloud Run for Gemini), emits public `https://.../pwa-192x192.png` (`192x192`) and `https://.../favicon.svg` (`any`) icon URLs followed by inline base64 `data:` URI fallbacks; over local `http://` or empty base URLs, emits only `data:` URIs to comply with MCP client security rules.
+    - Updated `GET /mcp` JSON status metadata to include `title`, `description`, and `icons`.
+  - **Packaged Icon Assets & Public HTTP Icon Routes (`backend/src/jira_dashboard/presentation/assets/`, [`main.py`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/backend/src/jira_dashboard/presentation/main.py))**:
+    - Bundled `home-tasks-manager.png` and `home-tasks-manager.svg` inside the backend package so MCP icon responses and fallback HTTP routes work even without a prebuilt frontend distribution.
+    - Added unauthenticated `GET`/`HEAD` `/favicon.ico` (PNG-wrapped ICO) and fallback `/favicon.svg` and `/pwa-192x192.png` routes with `Cache-Control: public, max-age=86400`.
+- **Testing & Verification**:
+  - Added unit and integration tests in [`test_mcp.py`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/backend/tests/test_mcp.py) (`test_mcp_initialize_includes_server_icons_for_https_and_local_urls`, `test_mcp_http_endpoints_serve_icons_and_metadata`) and official MCP Python Client SDK assertions in [`test_mcp_client_sdk.py`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/backend/tests/test_mcp_client_sdk.py).
+  - Verified with full local CI (`./scripts/run_ci_locally.py`).
+
 
 
 

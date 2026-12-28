@@ -98,14 +98,25 @@ describe('EditIssueModal component', () => {
     expect(jiraLink.getAttribute('rel')).toBe('noopener noreferrer');
     expect(jiraLink.getAttribute('href')).toBe('https://jira.example.com/browse/PROJ-101');
 
+    // Header must show issue key without Jira external link
+    const header = container.querySelector('[data-testid="edit-issue-modal-header"]') as HTMLElement;
+    expect(header.textContent).toContain('PROJ-101');
+    expect(header.contains(jiraLink)).toBe(false);
+
     const datesContainer = container.querySelector('[data-testid="edit-issue-dates"]');
     expect(datesContainer).not.toBeNull();
     expect(datesContainer?.textContent).toContain('Created:');
     expect(datesContainer?.textContent).toContain('Updated:');
 
-    // Dates must appear above comments
+    // Jira external link must be placed lower on the screen (below dates and above comments)
     const commentsSection = container.querySelector('[data-testid="comments-section"]');
     expect(commentsSection).not.toBeNull();
+    expect(
+      Boolean(datesContainer!.compareDocumentPosition(jiraLink) & Node.DOCUMENT_POSITION_FOLLOWING)
+    ).toBe(true);
+    expect(
+      Boolean(jiraLink.compareDocumentPosition(commentsSection!) & Node.DOCUMENT_POSITION_FOLLOWING)
+    ).toBe(true);
   });
 
   it('does not have autoFocus on edit-summary input to prevent unwanted keyboard popup on mobile', async () => {
@@ -1103,6 +1114,73 @@ function setInputValue(element: HTMLInputElement | HTMLSelectElement | HTMLTextA
     expect(links[0].getAttribute('rel')).toBe('noopener noreferrer');
     expect(links[1].getAttribute('href')).toBe('https://example.com');
     expect(links[1].textContent).toBe('Manual');
+  });
+
+  it('provides a quick Copy task link button in the header that copies the Home Tasks Manager task URL (not Jira URL) and works offline', async () => {
+    const writeTextMock = vi.fn().mockResolvedValue(undefined);
+    const originalClipboard = navigator.clipboard;
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: writeTextMock },
+      configurable: true,
+      writable: true,
+    });
+    window.history.replaceState(null, '', '/board');
+    const outboxBefore = useBoardStore.getState().offlineOutbox.length;
+
+    try {
+      await act(async () => {
+        root.render(<EditIssueModal issue={testIssue} isOpen={true} onClose={vi.fn()} />);
+      });
+
+      const header = container.querySelector('[data-testid="edit-issue-modal-header"]') as HTMLElement;
+      const copyBtn = header.querySelector('[data-testid="copy-task-link-button"]') as HTMLButtonElement;
+      expect(copyBtn).not.toBeNull();
+      expect(copyBtn.getAttribute('aria-label')).toBe('Copy task link');
+      expect(copyBtn.className).toContain('min-h-[44px]');
+      expect(copyBtn.className).toContain('min-w-[44px]');
+
+      await act(async () => {
+        copyBtn.click();
+      });
+
+      expect(writeTextMock).toHaveBeenCalledTimes(1);
+      expect(writeTextMock).toHaveBeenCalledWith(`${window.location.origin}/task/PROJ-101`);
+      expect(writeTextMock).not.toHaveBeenCalledWith(expect.stringContaining('jira.example.com'));
+
+      // Copied feedback state
+      expect(copyBtn.getAttribute('aria-label')).toBe('Task link copied');
+      expect(copyBtn.getAttribute('data-copied')).toBe('true');
+
+      // Offline safety: copying a link does not mutate offlineOutbox
+      expect(useBoardStore.getState().offlineOutbox.length).toBe(outboxBefore);
+    } finally {
+      Object.defineProperty(navigator, 'clipboard', {
+        value: originalClipboard,
+        configurable: true,
+        writable: true,
+      });
+    }
+  });
+
+  it('renders Jira link lower on the screen even when created_at and updated_at are absent', async () => {
+    const issueWithoutDates: JiraIssue = {
+      ...testIssue,
+      created_at: undefined,
+      updated_at: undefined,
+    };
+
+    await act(async () => {
+      root.render(<EditIssueModal issue={issueWithoutDates} isOpen={true} onClose={vi.fn()} />);
+    });
+
+    const header = container.querySelector('[data-testid="edit-issue-modal-header"]') as HTMLElement;
+    const jiraSection = container.querySelector('[data-testid="edit-issue-jira-link-section"]') as HTMLElement;
+    const jiraLink = jiraSection?.querySelector('a[aria-label="Open PROJ-101 in Jira"]') as HTMLAnchorElement;
+
+    expect(jiraSection).not.toBeNull();
+    expect(jiraLink).not.toBeNull();
+    expect(header.contains(jiraLink)).toBe(false);
+    expect(jiraLink.getAttribute('href')).toBe('https://jira.example.com/browse/PROJ-101');
   });
 });
 

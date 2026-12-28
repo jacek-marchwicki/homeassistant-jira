@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   ArrowLeft,
   X,
@@ -8,6 +8,8 @@ import {
   Calendar,
   Clock,
   Copy,
+  Link2,
+  Check,
   Trash2,
   Loader2,
   SearchX,
@@ -22,6 +24,8 @@ import {
   transitionsToStatusOptions,
 } from '../utils/boardUtils.ts';
 import { getApiUrl } from '../utils/paths.ts';
+import { buildTaskUrl } from '../utils/navigation.ts';
+import { copyToClipboard } from '../utils/clipboard.ts';
 import { IssueTypeIcon } from './IssueTypeIcon.tsx';
 import { AssigneeSelect } from './AssigneeSelect.tsx';
 import { IssueTypeSelect } from './IssueTypeSelect.tsx';
@@ -95,6 +99,8 @@ export function EditIssueModal({ issue, taskKey, isOpen, onClose }: EditIssueMod
   const [recreateAfter, setRecreateAfter] = useState('');
   const [validationError, setValidationError] = useState<string | null>(null);
   const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
+  const [isLinkCopied, setIsLinkCopied] = useState(false);
+  const copyTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const { isMobile, viewportHeight, viewportOffsetTop } = useMobileViewport(isOpen);
 
@@ -140,8 +146,22 @@ export function EditIssueModal({ issue, taskKey, isOpen, onClose }: EditIssueMod
       setRecreateAfter(issue.recreate_after ?? issue.recreateAfter ?? '');
       setValidationError(null);
       setIsConfirmingDelete(false);
+      setIsLinkCopied(false);
+      if (copyTimeoutRef.current) {
+        clearTimeout(copyTimeoutRef.current);
+        copyTimeoutRef.current = null;
+      }
     }
   }, [issue]);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimeoutRef.current) {
+        clearTimeout(copyTimeoutRef.current);
+        copyTimeoutRef.current = null;
+      }
+    };
+  }, []);
 
   // Fetch per-issue available workflow transitions when modal opens for a real issue
   useEffect(() => {
@@ -372,6 +392,21 @@ export function EditIssueModal({ issue, taskKey, isOpen, onClose }: EditIssueMod
     await deleteIssueOptimistic(issue.key);
   };
 
+  const handleCopyTaskLink = async () => {
+    if (!issue) return;
+    const taskUrl = buildTaskUrl(issue.key);
+    const ok = await copyToClipboard(taskUrl);
+    if (!ok) return;
+    setIsLinkCopied(true);
+    if (copyTimeoutRef.current) {
+      clearTimeout(copyTimeoutRef.current);
+    }
+    copyTimeoutRef.current = setTimeout(() => {
+      setIsLinkCopied(false);
+      copyTimeoutRef.current = null;
+    }, 2000);
+  };
+
   const isDirty = Boolean(
     issue && (
       summary !== (issue.summary || '') ||
@@ -439,20 +474,41 @@ export function EditIssueModal({ issue, taskKey, isOpen, onClose }: EditIssueMod
               hasBackground ? 'drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]' : ''
             }`}>
               <span className="truncate">{t('modal.editTitle')}</span>
-              <a
-                href={issueUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className={`font-mono text-[var(--jira-primary)] hover:underline inline-flex items-center gap-1 cursor-pointer shrink-0 ${
+              <span
+                data-testid="edit-issue-key"
+                className={`font-mono text-[var(--jira-primary)] shrink-0 ${
                   hasBackground ? 'drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]' : ''
                 }`}
-                title={t('issue.openInJira', { key: issue.key })}
-                aria-label={t('issue.openInJira', { key: issue.key })}
               >
-                <span>{issue.key}</span>
-                <ExternalLink className="w-4 h-4 shrink-0" />
-              </a>
+                {issue.key}
+              </span>
             </h2>
+            <button
+              type="button"
+              onClick={() => {
+                void handleCopyTaskLink();
+              }}
+              data-testid="copy-task-link-button"
+              data-copied={isLinkCopied ? 'true' : undefined}
+              className={clsx(
+                'inline-flex items-center justify-center gap-1 rounded-lg transition-colors cursor-pointer shrink-0 min-w-[44px] min-h-[44px] -my-1.5 px-2',
+                isLinkCopied
+                  ? 'bg-emerald-500/15 text-emerald-500 border border-emerald-500/30'
+                  : 'text-[var(--jira-text-secondary)] hover:text-[var(--jira-primary)] hover:bg-[var(--jira-surface-hover)]',
+                hasBackground && !isLinkCopied && 'drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]'
+              )}
+              title={isLinkCopied ? t('modal.taskLinkCopied') : t('modal.copyTaskLink')}
+              aria-label={isLinkCopied ? t('modal.taskLinkCopied') : t('modal.copyTaskLink')}
+            >
+              {isLinkCopied ? (
+                <>
+                  <Check className="w-4 h-4 shrink-0" />
+                  <span className="hidden sm:inline text-xs font-medium">{t('modal.copiedShort')}</span>
+                </>
+              ) : (
+                <Link2 className="w-4 h-4 shrink-0" />
+              )}
+            </button>
           </div>
 
           {/* Far-right: Save button */}
@@ -741,6 +797,21 @@ export function EditIssueModal({ issue, taskKey, isOpen, onClose }: EditIssueMod
               )}
             </div>
           )}
+
+          {/* Original Jira Issue Link (secondary reference) */}
+          <div data-testid="edit-issue-jira-link-section" className="flex items-center">
+            <a
+              href={issueUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[var(--jira-canvas)] hover:bg-[var(--jira-surface-hover)] border border-[var(--jira-border)] text-xs font-medium text-[var(--jira-text-secondary)] hover:text-[var(--jira-primary)] transition-colors cursor-pointer min-h-[44px]"
+              title={t('issue.openInJira', { key: issue.key })}
+              aria-label={t('issue.openInJira', { key: issue.key })}
+            >
+              <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+              <span>{t('issue.openInJira', { key: issue.key })}</span>
+            </a>
+          </div>
 
           {/* Discussion / Comments Section */}
           <CommentsSection issueKey={issue.key} hideBorderTop={true} />

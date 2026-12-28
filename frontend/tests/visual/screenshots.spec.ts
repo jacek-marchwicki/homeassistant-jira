@@ -472,13 +472,20 @@ test.describe('Visual Screenshot Tests across Viewports & Themes', () => {
     const dialogBox = modal.locator('> div');
     await expect(dialogBox).toHaveScreenshot('component-modal-edit.png');
 
-    // 5. Verify Jira browse link format
-    const modalJiraLink = modal.locator('a[aria-label="Open PROJ-101 in Jira"]');
+    // 5. Verify Jira browse link moved out of header to lower metadata section
+    const header = modal.getByTestId('edit-issue-modal-header');
+    await expect(header.getByTestId('edit-issue-key')).toHaveText('PROJ-101');
+    await expect(header.getByTestId('copy-task-link-button')).toBeVisible();
+    await expect(header.locator('a[aria-label="Open PROJ-101 in Jira"]')).toHaveCount(0);
+
+    const jiraLinkSection = modal.getByTestId('edit-issue-jira-link-section');
+    await expect(jiraLinkSection).toBeVisible();
+    const modalJiraLink = jiraLinkSection.locator('a[aria-label="Open PROJ-101 in Jira"]');
     await expect(modalJiraLink).toBeVisible();
     await expect(modalJiraLink).toHaveAttribute('target', '_blank');
     await expect(modalJiraLink).toHaveAttribute('href', /browse\/PROJ-101/);
 
-    // 6. Verify and capture Created & Updated dates badge (above comments)
+    // 6. Verify and capture Created & Updated dates badge (above Jira link and comments)
     const datesBar = modal.getByTestId('edit-issue-dates');
     await expect(datesBar).toBeVisible();
     await expect(datesBar).toContainText('Created:');
@@ -486,7 +493,6 @@ test.describe('Visual Screenshot Tests across Viewports & Themes', () => {
     await expect(datesBar).toHaveScreenshot('component-edit-dates.png');
 
     // 7. Verify dynamic replacement of X with Cancel when edits occur
-    const header = modal.getByTestId('edit-issue-modal-header');
     await expect(header.getByRole('button', { name: 'Close edit dialog' })).toBeVisible();
     await expect(header.getByRole('button', { name: 'Cancel' })).not.toBeVisible();
     await expect(header.getByRole('button', { name: 'Save' })).toBeVisible();
@@ -674,15 +680,38 @@ test.describe('Visual Screenshot Tests across Viewports & Themes', () => {
     const modal = page.locator('div[role="dialog"]');
     await expect(modal).toBeVisible();
 
-    const modalJiraLink = modal.locator('a[aria-label="Open PROJ-101 in Jira"]');
+    const jiraLinkSection = modal.getByTestId('edit-issue-jira-link-section');
+    await jiraLinkSection.scrollIntoViewIfNeeded();
+    const modalJiraLink = jiraLinkSection.locator('a[aria-label="Open PROJ-101 in Jira"]');
     await expect(modalJiraLink).toBeVisible();
     await expect(modalJiraLink).toHaveAttribute('href', /browse\/PROJ-101/);
 
     await modalJiraLink.hover();
     await page.waitForTimeout(100);
 
-    const header = modal.locator('div.flex.items-center.justify-between').first();
-    await expect(header).toHaveScreenshot('component-modal-edit-jira-link-hover.png');
+    await expect(jiraLinkSection).toHaveScreenshot('component-modal-edit-jira-link-hover.png');
+  });
+
+  test('Capture Edit Issue Modal Copy Task Link Copied Snapshot', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const card = page.locator('article', { hasText: 'PROJ-101' }).first();
+    await card.click();
+
+    const modal = page.locator('div[role="dialog"]');
+    await expect(modal).toBeVisible();
+
+    const header = modal.getByTestId('edit-issue-modal-header');
+    const copyBtn = header.getByTestId('copy-task-link-button');
+    await expect(copyBtn).toBeVisible();
+    await copyBtn.click();
+
+    await expect(copyBtn).toHaveAttribute('data-copied', 'true');
+    const copiedText = await page.evaluate(() => navigator.clipboard.readText());
+    expect(copiedText).toMatch(/\/task\/PROJ-101$/);
+    expect(copiedText).not.toContain('browse/PROJ-101');
+
+    await expect(header).toHaveScreenshot('component-modal-edit-copy-link-copied.png');
   });
 
   test('Capture High Volume Multi-Page Issues Snapshot', async ({ page }) => {

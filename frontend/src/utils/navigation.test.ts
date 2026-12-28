@@ -8,6 +8,7 @@ import {
   closeOverlayRoute,
   getCurrentRoute,
   buildHref,
+  buildTaskUrl,
   shouldHandleNavigation,
 } from './navigation';
 
@@ -92,6 +93,16 @@ describe('navigation history', () => {
     expect(buildHref({ kind: 'status' })).toBe('/status');
     expect(buildHref({ kind: 'settings' })).toBe('/settings');
     expect(buildHref({ kind: 'stats' })).toBe('/stats');
+  });
+
+  it('buildTaskUrl builds absolute Home Tasks Manager task URL including Ingress base path when active', () => {
+    window.history.replaceState(null, '', '/board');
+    expect(buildTaskUrl('HOME-123')).toBe(`${window.location.origin}/task/HOME-123`);
+
+    window.history.replaceState(null, '', '/api/hassio_ingress/tok-xyz/board');
+    expect(buildTaskUrl('HOME-123')).toBe(
+      `${window.location.origin}/api/hassio_ingress/tok-xyz/task/HOME-123`
+    );
   });
 
   it('shouldHandleNavigation accurately distinguishes plain left clicks from modified or right clicks', () => {

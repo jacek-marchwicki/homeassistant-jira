@@ -247,6 +247,10 @@ export const en = {
   'editor.linkTitle': 'Link',
   'editor.linkAria': 'Format Link',
   'editor.linkSample': 'link text',
+  'editor.expandTitle': 'Expand text to full height',
+  'editor.collapseTitle': 'Collapse text',
+  'editor.expandAria': 'Expand text area',
+  'editor.collapseAria': 'Collapse text area',
 
   // Selects (Assignee, Priority, IssueType, Status)
   'select.searchAssignees': 'Search assignees...',

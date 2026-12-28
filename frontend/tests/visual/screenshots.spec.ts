@@ -383,6 +383,50 @@ test.describe('Visual Screenshot Tests across Viewports & Themes', () => {
     const previewArea = page.getByTestId('rich-text-preview');
     await expect(previewArea).toBeVisible();
     await expect(previewArea.locator('a[href="https://home-assistant.io/docs/"]')).toBeVisible();
+
+    // 4. Verify Expand toggle in Preview & Write expands inline without inner scroll
+    const expandToggle = page.getByTestId('rich-text-expand-toggle');
+    await expect(expandToggle).toHaveAttribute('aria-pressed', 'false');
+
+    const writeBtn = page.getByRole('button', { name: 'Write tab' });
+    await writeBtn.click();
+    const longMarkdown = Array.from(
+      { length: 28 },
+      (_, idx) => `- Item ${idx + 1}: Detailed description line for scroll verification`
+    ).join('\n');
+    await page.locator('#create-description').fill(longMarkdown);
+
+    await previewBtn.click();
+    const collapsedBox = await previewArea.boundingBox();
+    expect(collapsedBox).not.toBeNull();
+    expect(collapsedBox!.height).toBeLessThanOrEqual(230);
+
+    await expandToggle.click();
+    await expect(expandToggle).toHaveAttribute('aria-pressed', 'true');
+    const expandedPreviewMetrics = await previewArea.evaluate((el) => ({
+      clientHeight: el.clientHeight,
+      scrollHeight: el.scrollHeight,
+    }));
+    expect(expandedPreviewMetrics.clientHeight).toBeGreaterThan(250);
+    expect(expandedPreviewMetrics.scrollHeight).toBeLessThanOrEqual(
+      expandedPreviewMetrics.clientHeight + 2
+    );
+    await expect(dialogBox).toHaveScreenshot('component-modal-create-preview-expanded.png');
+
+    await writeBtn.click();
+    await expect(expandToggle).toHaveAttribute('aria-pressed', 'true');
+    const expandedTextareaMetrics = await page.locator('#create-description').evaluate((el) => ({
+      clientHeight: el.clientHeight,
+      scrollHeight: el.scrollHeight,
+    }));
+    expect(expandedTextareaMetrics.clientHeight).toBeGreaterThan(250);
+    expect(expandedTextareaMetrics.scrollHeight).toBeLessThanOrEqual(
+      expandedTextareaMetrics.clientHeight + 2
+    );
+    await expect(dialogBox).toHaveScreenshot('component-modal-create-write-expanded.png');
+
+    await expandToggle.click();
+    await expect(expandToggle).toHaveAttribute('aria-pressed', 'false');
   });
 
   test('Capture Mobile Create Issue Full-Screen Modal Snapshot (375x667)', async ({ page }) => {

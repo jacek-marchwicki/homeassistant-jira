@@ -249,6 +249,10 @@ export const pl = {
   'editor.linkTitle': 'Odnośnik',
   'editor.linkAria': 'Odnośnik',
   'editor.linkSample': 'tekst linku',
+  'editor.expandTitle': 'Rozwiń tekst na pełną wysokość',
+  'editor.collapseTitle': 'Zwiń tekst',
+  'editor.expandAria': 'Rozwiń pole tekstowe',
+  'editor.collapseAria': 'Zwiń pole tekstowe',
 
   // Selects
   'select.searchAssignees': 'Szukaj osób...',

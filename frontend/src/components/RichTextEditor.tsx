@@ -1,4 +1,4 @@
-import React, { useState, useRef, useCallback, useId } from 'react';
+import React, { useState, useRef, useCallback, useId, useLayoutEffect } from 'react';
 import {
   Bold,
   Italic,
@@ -10,6 +10,8 @@ import {
   Link as LinkIcon,
   Eye,
   Pencil,
+  Maximize2,
+  Minimize2,
 } from 'lucide-react';
 import { t as translateImperative, useTranslation } from '../i18n/index.ts';
 
@@ -386,7 +388,20 @@ export function RichTextEditor({
   const generatedId = useId();
   const editorId = id || generatedId;
   const [activeTab, setActiveTab] = useState<'write' | 'preview'>(defaultTab);
+  const [isExpanded, setIsExpanded] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  useLayoutEffect(() => {
+    const textarea = textareaRef.current;
+    if (!textarea || activeTab !== 'write') return;
+
+    if (isExpanded) {
+      textarea.style.height = 'auto';
+      textarea.style.height = `${Math.max(textarea.scrollHeight, 80)}px`;
+    } else {
+      textarea.style.height = '';
+    }
+  }, [isExpanded, activeTab, value]);
 
   const applyFormatting = useCallback(
     (prefix: string, suffix: string = '', defaultText: string = 'text') => {
@@ -430,7 +445,7 @@ export function RichTextEditor({
       data-testid="rich-text-editor"
     >
       {/* Editor Header Bar */}
-      <div className="flex items-center justify-between px-2.5 py-1.5 border-b border-[var(--jira-border)] bg-[var(--jira-surface)]/50">
+      <div className="flex flex-wrap items-center justify-between gap-1 px-2.5 py-1.5 border-b border-[var(--jira-border)] bg-[var(--jira-surface)]/50">
         {/* Write / Preview Tab Switcher */}
         <div className="flex items-center gap-1">
           <button
@@ -461,91 +476,113 @@ export function RichTextEditor({
           </button>
         </div>
 
-        {/* Formatting Toolbar (Active only in Write mode) */}
-        {activeTab === 'write' && (
-          <div className="flex items-center gap-0.5 text-[var(--jira-text-muted)]">
-            <button
-              type="button"
-              onClick={() => applyFormatting('**', '**', t('editor.boldSample'))}
-              disabled={disabled}
-              className="p-1 rounded hover:bg-[var(--jira-surface-hover)] hover:text-[var(--jira-text-primary)] transition-colors cursor-pointer disabled:opacity-40"
-              title={t('editor.boldTitle')}
-              aria-label={t('editor.boldAria')}
-            >
-              <Bold className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => applyFormatting('*', '*', t('editor.italicSample'))}
-              disabled={disabled}
-              className="p-1 rounded hover:bg-[var(--jira-surface-hover)] hover:text-[var(--jira-text-primary)] transition-colors cursor-pointer disabled:opacity-40"
-              title={t('editor.italicTitle')}
-              aria-label={t('editor.italicAria')}
-            >
-              <Italic className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => applyFormatting('### ', '', t('editor.headingSample'))}
-              disabled={disabled}
-              className="p-1 rounded hover:bg-[var(--jira-surface-hover)] hover:text-[var(--jira-text-primary)] transition-colors cursor-pointer disabled:opacity-40"
-              title={t('editor.headingTitle')}
-              aria-label={t('editor.headingAria')}
-            >
-              <Heading className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => applyFormatting('- ', '', t('editor.bulletListSample'))}
-              disabled={disabled}
-              className="p-1 rounded hover:bg-[var(--jira-surface-hover)] hover:text-[var(--jira-text-primary)] transition-colors cursor-pointer disabled:opacity-40"
-              title={t('editor.bulletListTitle')}
-              aria-label={t('editor.bulletListAria')}
-            >
-              <List className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => applyFormatting('1. ', '', t('editor.numberedListSample'))}
-              disabled={disabled}
-              className="p-1 rounded hover:bg-[var(--jira-surface-hover)] hover:text-[var(--jira-text-primary)] transition-colors cursor-pointer disabled:opacity-40"
-              title={t('editor.numberedListTitle')}
-              aria-label={t('editor.numberedListAria')}
-            >
-              <ListOrdered className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => applyFormatting('`', '`', t('editor.codeSample'))}
-              disabled={disabled}
-              className="p-1 rounded hover:bg-[var(--jira-surface-hover)] hover:text-[var(--jira-text-primary)] transition-colors cursor-pointer disabled:opacity-40"
-              title={t('editor.codeTitle')}
-              aria-label={t('editor.codeAria')}
-            >
-              <Code className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => applyFormatting('> ', '', t('editor.quoteSample'))}
-              disabled={disabled}
-              className="p-1 rounded hover:bg-[var(--jira-surface-hover)] hover:text-[var(--jira-text-primary)] transition-colors cursor-pointer disabled:opacity-40"
-              title={t('editor.quoteTitle')}
-              aria-label={t('editor.quoteAria')}
-            >
-              <Quote className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => applyFormatting('[', '](https://example.com)', t('editor.linkSample'))}
-              disabled={disabled}
-              className="p-1 rounded hover:bg-[var(--jira-surface-hover)] hover:text-[var(--jira-text-primary)] transition-colors cursor-pointer disabled:opacity-40"
-              title={t('editor.linkTitle')}
-              aria-label={t('editor.linkAria')}
-            >
-              <LinkIcon className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        )}
+        {/* Formatting Toolbar (Active only in Write mode) + Expand Toggle */}
+        <div className="flex items-center gap-0.5 text-[var(--jira-text-muted)]">
+          {activeTab === 'write' && (
+            <>
+              <button
+                type="button"
+                onClick={() => applyFormatting('**', '**', t('editor.boldSample'))}
+                disabled={disabled}
+                className="p-1 rounded hover:bg-[var(--jira-surface-hover)] hover:text-[var(--jira-text-primary)] transition-colors cursor-pointer disabled:opacity-40"
+                title={t('editor.boldTitle')}
+                aria-label={t('editor.boldAria')}
+              >
+                <Bold className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => applyFormatting('*', '*', t('editor.italicSample'))}
+                disabled={disabled}
+                className="p-1 rounded hover:bg-[var(--jira-surface-hover)] hover:text-[var(--jira-text-primary)] transition-colors cursor-pointer disabled:opacity-40"
+                title={t('editor.italicTitle')}
+                aria-label={t('editor.italicAria')}
+              >
+                <Italic className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => applyFormatting('### ', '', t('editor.headingSample'))}
+                disabled={disabled}
+                className="p-1 rounded hover:bg-[var(--jira-surface-hover)] hover:text-[var(--jira-text-primary)] transition-colors cursor-pointer disabled:opacity-40"
+                title={t('editor.headingTitle')}
+                aria-label={t('editor.headingAria')}
+              >
+                <Heading className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => applyFormatting('- ', '', t('editor.bulletListSample'))}
+                disabled={disabled}
+                className="p-1 rounded hover:bg-[var(--jira-surface-hover)] hover:text-[var(--jira-text-primary)] transition-colors cursor-pointer disabled:opacity-40"
+                title={t('editor.bulletListTitle')}
+                aria-label={t('editor.bulletListAria')}
+              >
+                <List className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => applyFormatting('1. ', '', t('editor.numberedListSample'))}
+                disabled={disabled}
+                className="p-1 rounded hover:bg-[var(--jira-surface-hover)] hover:text-[var(--jira-text-primary)] transition-colors cursor-pointer disabled:opacity-40"
+                title={t('editor.numberedListTitle')}
+                aria-label={t('editor.numberedListAria')}
+              >
+                <ListOrdered className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => applyFormatting('`', '`', t('editor.codeSample'))}
+                disabled={disabled}
+                className="p-1 rounded hover:bg-[var(--jira-surface-hover)] hover:text-[var(--jira-text-primary)] transition-colors cursor-pointer disabled:opacity-40"
+                title={t('editor.codeTitle')}
+                aria-label={t('editor.codeAria')}
+              >
+                <Code className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => applyFormatting('> ', '', t('editor.quoteSample'))}
+                disabled={disabled}
+                className="p-1 rounded hover:bg-[var(--jira-surface-hover)] hover:text-[var(--jira-text-primary)] transition-colors cursor-pointer disabled:opacity-40"
+                title={t('editor.quoteTitle')}
+                aria-label={t('editor.quoteAria')}
+              >
+                <Quote className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => applyFormatting('[', '](https://example.com)', t('editor.linkSample'))}
+                disabled={disabled}
+                className="p-1 rounded hover:bg-[var(--jira-surface-hover)] hover:text-[var(--jira-text-primary)] transition-colors cursor-pointer disabled:opacity-40"
+                title={t('editor.linkTitle')}
+                aria-label={t('editor.linkAria')}
+              >
+                <LinkIcon className="w-3.5 h-3.5" />
+              </button>
+              <span className="w-px h-4 bg-[var(--jira-border)] mx-1" aria-hidden="true" />
+            </>
+          )}
+          <button
+            type="button"
+            onClick={() => setIsExpanded((prev) => !prev)}
+            data-testid="rich-text-expand-toggle"
+            aria-pressed={isExpanded}
+            aria-label={isExpanded ? t('editor.collapseAria') : t('editor.expandAria')}
+            title={isExpanded ? t('editor.collapseTitle') : t('editor.expandTitle')}
+            className={`p-1 rounded transition-colors cursor-pointer ${
+              isExpanded
+                ? 'bg-[var(--jira-surface)] text-[var(--jira-primary)] shadow-2xs border border-[var(--jira-border)]'
+                : 'text-[var(--jira-text-muted)] hover:bg-[var(--jira-surface-hover)] hover:text-[var(--jira-text-primary)]'
+            }`}
+          >
+            {isExpanded ? (
+              <Minimize2 className="w-3.5 h-3.5" />
+            ) : (
+              <Maximize2 className="w-3.5 h-3.5" />
+            )}
+          </button>
+        </div>
       </div>
 
       {/* Editor Content Area */}
@@ -559,11 +596,15 @@ export function RichTextEditor({
           placeholder={resolvedPlaceholder}
           rows={rows}
           disabled={disabled}
-          className="w-full px-3 py-2 text-sm leading-5 bg-transparent text-[var(--jira-text-primary)] placeholder-[var(--jira-text-muted)] focus:outline-none resize-y min-h-[80px]"
+          className={`w-full px-3 py-2 text-sm leading-5 bg-transparent text-[var(--jira-text-primary)] placeholder-[var(--jira-text-muted)] focus:outline-none min-h-[80px] ${
+            isExpanded ? 'resize-none overflow-hidden' : 'resize-y'
+          }`}
         />
       ) : (
         <div
-          className="w-full p-3 text-sm min-h-[80px] bg-[var(--jira-canvas)] overflow-y-auto max-h-56"
+          className={`w-full p-3 text-sm min-h-[80px] bg-[var(--jira-canvas)] ${
+            isExpanded ? '' : 'overflow-y-auto max-h-56'
+          }`}
           data-testid="rich-text-preview"
         >
           {renderRichText(value)}

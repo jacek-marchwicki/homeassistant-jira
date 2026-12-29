@@ -160,7 +160,7 @@ class JiraCloudClient(JiraClientProtocol):
         headers = {
             "Accept": "application/json",
             "Content-Type": "application/json",
-            "User-Agent": "HomeAssistant-JiraDashboard/0.14.3",
+            "User-Agent": "HomeAssistant-JiraDashboard/0.15.0",
         }
         auth: httpx.Auth | None = None
 

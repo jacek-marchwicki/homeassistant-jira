@@ -924,7 +924,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
 app = FastAPI(
     title="Home Assistant Jira Dashboard API",
     description="Real-time backend API and WebSocket hub for Jira dashboard",
-    version="0.14.3",
+    version="0.15.0",
     lifespan=lifespan,
 )
 

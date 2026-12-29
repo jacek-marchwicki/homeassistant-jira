@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.15.0
+
+- fix(mcp): implement resources/templates/list endpoint
+- fix(mcp): guard localStorage access in sandboxed MCP App iframes
+- feat(mcp): add MCP Apps interactive task card UI
+- feat(mcp): expose Home Tasks Manager icon and metadata
+- feat(task-editor): adopt stacked eyebrow header and move Open in Jira button
+- feat(task-editor): add copy task link button and relocate Jira link
+- feat(editor): add expand toggle to Write and Preview sections
+- feat(settings,theme): add Auto theme default and Standard vs Kiosk OLED dark variant toggle
+- feat(editor): make plain-text URLs clickable in description preview
+- fix(oauth,pwa): bypass SW on OAuth/MCP routes and resume /oauth/authorize after login
+- fix(visual-ci): stabilize PeopleColumn drop badge dimensions across OSes
+- fix(visual-ci): bundle deterministic fonts, stabilize heights, and add Linux snapshot tooling
+- docs: document Phase 34 Android sleep schedule (HOME-15928)
+- feat(android): add sleep schedule UI, exact-alarm prompt, and translations
+- feat(android): add sleep schedule AlarmManager and KioskActivity wake support
+- feat(android): persist sleep schedule settings in KioskPreferences
+- feat(android): add SleepSchedulePolicy and integrate KeepScreenOnPolicy
+- docs(android): add sleep schedule implementation plan
+- docs: add example dashboard screenshot to README
+- docs(android): add sleep schedule design spec (HOME-15928)
+
 ## 0.14.3
 
 - fix(cache,tests): purge all local/backend caches on reset and isolate tests to :memory: SQLite

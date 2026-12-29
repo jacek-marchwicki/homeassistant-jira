@@ -21,10 +21,15 @@ export const FAMILY_ISSUE_BACKGROUNDS: Record<string, string> = {
   'HOME-398': path.join(__dirname, 'task_wall_patch.jpg'),
   'HOME-374': path.join(__dirname, 'task_health_book.jpg'),
   'HOME-389': path.join(__dirname, 'task_bedsheets.jpg'),
+  'HOME-352': path.join(__dirname, 'task_passwords.jpg'),
   'HOME-405': path.join(__dirname, 'task_teeth.jpg'),
   'HOME-409': path.join(__dirname, 'task_vitamins.jpg'),
+  'HOME-402': path.join(__dirname, 'task_reading.jpg'),
   'HOME-410': path.join(__dirname, 'task_braces.jpg'),
   'HOME-411': path.join(__dirname, 'task_homework.jpg'),
+  'HOME-413': path.join(__dirname, 'task_backpack.jpg'),
+  'HOME-420': path.join(__dirname, 'task_bicycles.jpg'),
+  'HOME-421': path.join(__dirname, 'task_jackets.jpg'),
 };
 
 export const FAMILY_USERS = [

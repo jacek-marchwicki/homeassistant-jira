@@ -1699,12 +1699,20 @@ test.describe('README Dashboard Example Screenshot', () => {
       await jackFilterBtn.click();
     }
 
-    // Ensure all fixture task backgrounds & avatars have finished loading into DOM/Image cache
+    // Ensure all fixture task backgrounds & avatars have finished loading
     await page.waitForFunction(() => {
       const imgs = Array.from(document.querySelectorAll('img'));
-      return imgs.length > 0 && imgs.every((img) => img.complete && img.naturalWidth > 0);
+      const cards = Array.from(document.querySelectorAll('article[data-testid^="issue-card-"]'));
+      return (
+        imgs.length > 0 &&
+        imgs.every((img) => img.complete && img.naturalWidth > 0) &&
+        cards.length === 13 &&
+        cards.every((card) =>
+          (card as HTMLElement).style.backgroundImage.includes('/background')
+        )
+      );
     });
-    await page.waitForTimeout(400);
+    await page.waitForTimeout(200);
 
     await expect(page).toHaveScreenshot('dashboard-example.png', {
       fullPage: true,

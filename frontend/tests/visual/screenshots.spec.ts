@@ -1,4 +1,14 @@
 import { test, expect } from '@playwright/test';
+import {
+  FAMILY_ACCOUNT_TYPES,
+  FAMILY_AVATAR_FILES,
+  FAMILY_BOARD_RESPONSE,
+  FAMILY_DASHBOARD_FIXED_TIME,
+  FAMILY_GEMINI_STATS,
+  FAMILY_ISSUE_BACKGROUNDS,
+  FAMILY_USERS,
+  readFixtureImage,
+} from '../fixtures/dashboard-example/familyBoardFixture';
 
 /**
  * Visual Screenshot & Regression Suite.
@@ -1592,6 +1602,113 @@ test.describe('Visual Screenshot Tests across Viewports & Themes', () => {
     expect(lightErrors.filter((msg) => !msg.includes("Failed to read the 'serviceWorker'"))).toEqual([]);
     await page.waitForTimeout(200);
     await expect(page).toHaveScreenshot('mcp-task-card-light.png');
+  });
+});
+
+test.describe('README Dashboard Example Screenshot', () => {
+  test.use({
+    timezoneId: 'UTC',
+    locale: 'en-US',
+  });
+
+  test('Capture English family dashboard example screenshot (dashboard-example.png)', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.clock.setFixedTime(FAMILY_DASHBOARD_FIXED_TIME);
+
+    await page.request.post('/api/test/reset');
+
+    await page.route('**/api/board*', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(FAMILY_BOARD_RESPONSE),
+      });
+    });
+
+    await page.route('**/api/users', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(FAMILY_USERS),
+      });
+    });
+
+    await page.route('**/api/account-types', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(FAMILY_ACCOUNT_TYPES),
+      });
+    });
+
+    await page.route('**/api/gemini/stats', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(FAMILY_GEMINI_STATS),
+      });
+    });
+
+    await page.route('**/api/test/family-avatars/*', async (route) => {
+      const url = new URL(route.request().url());
+      const fileName = url.pathname.split('/').pop() || '';
+      const filePath = FAMILY_AVATAR_FILES[fileName];
+      if (!filePath) {
+        await route.fulfill({ status: 404 });
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: 'image/jpeg',
+        body: readFixtureImage(filePath),
+      });
+    });
+
+    await page.route('**/api/issues/*/background*', async (route) => {
+      const url = new URL(route.request().url());
+      const parts = url.pathname.split('/');
+      const issueKey = parts[parts.indexOf('issues') + 1] || '';
+      const filePath = FAMILY_ISSUE_BACKGROUNDS[issueKey];
+      if (!filePath) {
+        await route.fulfill({ status: 204 });
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: 'image/jpeg',
+        body: readFixtureImage(filePath),
+      });
+    });
+
+    await page.goto('/');
+
+    await expect(page.locator('h1')).toHaveText('HOME Board');
+    await expect(page.getByText('HOME-412')).toBeVisible();
+    await expect(page.getByText('HOME-410')).toBeVisible();
+    await expect(page.getByText('Gemini images: 2 / 100')).toBeVisible();
+
+    // Wait for Live WebSocket badge so the screenshot captures the connected state
+    await expect(page.getByText('Live WebSocket')).toBeVisible();
+
+    // Deselect default "My" avatar filter if active so all 4 family avatars display uniformly
+    const jackFilterBtn = page.getByRole('button', { name: /Filter by Jack/i });
+    if ((await jackFilterBtn.getAttribute('aria-pressed')) === 'true') {
+      await jackFilterBtn.click();
+    }
+
+    // Ensure all fixture task backgrounds & avatars have finished loading into DOM/Image cache
+    await page.waitForFunction(() => {
+      const imgs = Array.from(document.querySelectorAll('img'));
+      return imgs.length > 0 && imgs.every((img) => img.complete && img.naturalWidth > 0);
+    });
+    await page.waitForTimeout(400);
+
+    await expect(page).toHaveScreenshot('dashboard-example.png', {
+      fullPage: true,
+    });
   });
 });
 

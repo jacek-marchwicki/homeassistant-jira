@@ -1156,3 +1156,20 @@ This document details the architectural phases, delivered features, and evolutio
     - Added [`run_playwright_visual_update.py`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/scripts/run_playwright_visual_update.py) behind `pnpm --dir frontend test:visual:update` to block accidental non-Linux host baseline updates unless `ALLOW_HOST_SNAPSHOT_UPDATE=1` is explicitly set, steering contributors to `test:visual:update:docker` or `.github/workflows/update-visual-snapshots.yml`.
 - **Testing & Verification**:
   - Added component layout assertions in [`EditIssueModal.test.tsx`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/components/EditIssueModal.test.tsx) and host-guard unit tests in [`test_playwright_docker.py`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/backend/tests/test_playwright_docker.py).
+
+---
+
+### Phase 43: Automated README Example Dashboard Screenshot & Family Fixtures
+
+- **Overview**:
+  Replaced the manually captured `docs/images/dashboard-example.png` with an automated, deterministic Playwright visual regression test generating `frontend/tests/screenshots/dashboard-example.png` directly from the live React SPA and FastAPI backend, ensuring the README hero screenshot stays up to date automatically on every UI change and release.
+- **Key Enhancements**:
+  - **Realistic English Family Board Fixture (`frontend/tests/fixtures/dashboard-example/`)**:
+    - Added [`familyBoardFixture.ts`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/tests/fixtures/dashboard-example/familyBoardFixture.ts) defining an English `HOME Board` (`Active Issues`) across 4 family members (**Jack**, **Anna**, **Luna**, **Zoe**) with realistic household, childcare, health, and school tasks spanning `Overdue`, `In Progress`, `To Do`, `Done (last 24h)`, and `Backlog` sections.
+    - Added 4 illustrated family avatars (`avatar_jack.jpg`, `avatar_anna.jpg`, `avatar_luna.jpg`, `avatar_zoe.jpg`) and 10 storybook-style task illustrations (`task_*.jpg`) served deterministically via Playwright route handlers without live Gemini API calls.
+  - **Visual Regression & Single Source of Truth (`screenshots.spec.ts`, `README.md`)**:
+    - Added `Capture English family dashboard example screenshot (dashboard-example.png)` in [`screenshots.spec.ts`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/tests/visual/screenshots.spec.ts) pinned to `UTC` / `en-US` and fixed clock `2026-10-15T18:30:00Z` for deterministic rendering.
+    - Removed legacy `docs/images/dashboard-example.png` and updated [`README.md`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/README.md) to link directly to `frontend/tests/screenshots/dashboard-example.png`, leveraging CI (`ci.yml`) and `update-visual-snapshots.yml` as a single automated workflow.
+- **Testing & Verification**:
+  - Verified screenshot generation and visual regression pass via Playwright (`screenshots.spec.ts`).
+  - Verified full local CI pipeline (`./scripts/run_ci_locally.py`).

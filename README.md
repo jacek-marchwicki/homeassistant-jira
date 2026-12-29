@@ -6,7 +6,7 @@
 
 A high-performance, real-time Jira dashboard built for **Home Assistant** and **standalone web environments**. Designed from the ground up for ambient wall displays, desk workflows, and mobile devices, providing instant UI feedback and live multi-client synchronization.
 
-![Home Assistant Jira Dashboard running in Home Assistant Ingress on a tablet wallboard](docs/images/dashboard-example.png)
+![Home Assistant Jira Dashboard showing a family People Board with illustrated task cards](frontend/tests/screenshots/dashboard-example.png)
 
 ---
 

@@ -391,8 +391,8 @@ test.describe('Visual Screenshot Tests across Viewports & Themes', () => {
     const writeBtn = page.getByRole('button', { name: 'Write tab' });
     await writeBtn.click();
     const longMarkdown = Array.from(
-      { length: 28 },
-      (_, idx) => `- Item ${idx + 1}: Detailed description line for scroll verification`
+      { length: 18 },
+      (_, idx) => `- Item ${idx + 1}: Expanded line`
     ).join('\n');
     await page.locator('#create-description').fill(longMarkdown);
 

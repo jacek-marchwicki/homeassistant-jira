@@ -109,3 +109,47 @@ class TestPlaywrightDockerRunner(unittest.TestCase):
         steps_text = "\n".join(step.get("run", "") for step in job["steps"] if "run" in step)
         self.assertIn("test:visual:update", steps_text)
         self.assertIn("test:visual", steps_text)
+
+    def test_host_snapshot_update_guard_blocks_non_linux_without_override(self) -> None:
+        import run_playwright_visual_update  # noqa: E402
+
+        with mock.patch.object(run_playwright_visual_update.sys, "platform", "darwin"):
+            with mock.patch.dict(run_playwright_visual_update.os.environ, {}, clear=True):
+                rc = run_playwright_visual_update.main([])
+        self.assertEqual(rc, 1)
+
+    def test_host_snapshot_update_guard_allows_linux_and_forwards_args(self) -> None:
+        import run_playwright_visual_update  # noqa: E402
+
+        with mock.patch.object(run_playwright_visual_update.sys, "platform", "linux"):
+            with mock.patch.object(
+                run_playwright_visual_update.subprocess,
+                "run",
+                return_value=mock.Mock(returncode=0),
+            ) as run_mock:
+                rc = run_playwright_visual_update.main(["--grep", "Create Issue"])
+        self.assertEqual(rc, 0)
+        run_mock.assert_called_once()
+        cmd = run_mock.call_args[0][0]
+        self.assertIn("--update-snapshots", cmd)
+        self.assertIn("all", cmd)
+        self.assertIn("--grep", cmd)
+        self.assertIn("Create Issue", cmd)
+
+    def test_host_snapshot_update_guard_allows_explicit_override_on_darwin(self) -> None:
+        import run_playwright_visual_update  # noqa: E402
+
+        with mock.patch.object(run_playwright_visual_update.sys, "platform", "darwin"):
+            with mock.patch.dict(
+                run_playwright_visual_update.os.environ,
+                {"ALLOW_HOST_SNAPSHOT_UPDATE": "1"},
+                clear=True,
+            ):
+                with mock.patch.object(
+                    run_playwright_visual_update.subprocess,
+                    "run",
+                    return_value=mock.Mock(returncode=0),
+                ) as run_mock:
+                    rc = run_playwright_visual_update.main([])
+        self.assertEqual(rc, 0)
+        run_mock.assert_called_once()

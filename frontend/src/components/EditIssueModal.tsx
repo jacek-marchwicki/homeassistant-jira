@@ -779,7 +779,7 @@ export function EditIssueModal({ issue, taskKey, isOpen, onClose }: EditIssueMod
               target="_blank"
               rel="noopener noreferrer"
               data-testid="open-in-jira-link"
-              className="inline-flex items-center gap-2 px-3 py-2 text-xs font-medium rounded-lg bg-[var(--jira-canvas)] hover:bg-[var(--jira-surface-hover)] text-[var(--jira-text-secondary)] hover:text-[var(--jira-primary)] border border-[var(--jira-border)] transition-colors cursor-pointer min-h-[44px]"
+              className="inline-flex items-center justify-center gap-2 min-w-[128px] min-h-[44px] px-3 py-2 text-xs font-medium rounded-lg bg-[var(--jira-canvas)] hover:bg-[var(--jira-surface-hover)] text-[var(--jira-text-secondary)] hover:text-[var(--jira-primary)] border border-[var(--jira-border)] transition-colors cursor-pointer"
               title={t('issue.openInJira', { key: issue.key })}
               aria-label={t('issue.openInJira', { key: issue.key })}
             >

@@ -1195,6 +1195,20 @@ function setInputValue(element: HTMLInputElement | HTMLSelectElement | HTMLTextA
     expect(deleteBtn.nextElementSibling).toBe(jiraLink);
     expect(jiraLink.getAttribute('href')).toBe('https://jira.example.com/browse/PROJ-101');
   });
+
+  it('applies deterministic min-w-[128px] and min-h-[44px] to the Open in Jira link to prevent cross-OS width drift', async () => {
+    await act(async () => {
+      root.render(<EditIssueModal issue={testIssue} isOpen={true} onClose={vi.fn()} />);
+    });
+
+    const jiraLink = container.querySelector('a[data-testid="open-in-jira-link"]') as HTMLAnchorElement;
+    expect(jiraLink).not.toBeNull();
+    expect(jiraLink.className).toContain('inline-flex');
+    expect(jiraLink.className).toContain('items-center');
+    expect(jiraLink.className).toContain('justify-center');
+    expect(jiraLink.className).toContain('min-w-[128px]');
+    expect(jiraLink.className).toContain('min-h-[44px]');
+  });
 });
 
 

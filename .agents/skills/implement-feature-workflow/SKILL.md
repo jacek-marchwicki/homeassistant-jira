@@ -127,15 +127,15 @@ All unit and integration tests must pass cleanly with 0 failures.
 ---
 
 ### Step 6: Verify Screenshot Tests
-Run Playwright screenshot tests against the fake Jira backend:
+Run Playwright screenshot tests against the fake Jira backend using the canonical Ubuntu Linux container (`run_playwright_docker.py`) so font rasterization and glyph widths match GitHub Actions `ubuntu-latest`:
 ```bash
-# Run screenshot tests
-npx pnpm --dir frontend test:visual
+# Run screenshot tests in Ubuntu Linux Docker (matches CI)
+npx pnpm --dir frontend test:visual:docker
 
-# Update snapshots if visual changes are intentional
-npx pnpm --dir frontend test:visual:update
+# Update snapshots in Ubuntu Linux Docker if visual changes are intentional
+npx pnpm --dir frontend test:visual:update:docker
 ```
-Verify that all snapshots accurately reflect the intended UI state without regressions.
+If Docker is unavailable locally, push the feature branch and trigger `.github/workflows/update-visual-snapshots.yml` (`workflow_dispatch`) instead of committing macOS-generated PNGs. Verify that all snapshots accurately reflect the intended UI state without regressions.
 
 ---
 
@@ -156,9 +156,9 @@ Execute the mandatory local CI runner from the worktree root before committing:
 ```bash
 ./scripts/run_ci_locally.py
 ```
-Or for full verification with visual and E2E suites:
+Or for full verification with Ubuntu Linux visual and E2E suites:
 ```bash
-./scripts/run_ci_locally.py --visual --e2e
+./scripts/run_ci_locally.py --visual-docker --e2e
 ```
 
 Once all checks pass with 100% success, commit on the feature branch using Conventional Commits:
@@ -200,7 +200,7 @@ Follow `superpowers:finishing-a-development-branch` to integrate the work:
 | **Visual Tests** | `frontend/tests/visual/screenshots.spec.ts` | Test coverage for all viewport & theme states |
 | **Implementation** | Minimal production code | Passes TDD assertions; adheres to Design System |
 | **Automated Tests** | Unit + E2E + pytest suites | 100% passing tests across frontend and backend |
-| **Visual Verify** | `npx pnpm --dir frontend test:visual` | Snapshot parity with zero unintended diffs |
+| **Visual Verify** | `npx pnpm --dir frontend test:visual:docker` | Snapshot parity with Ubuntu Linux CI |
 | **Docs Update** | Update `docs/roadmap_and_phases.md` | Phases, architecture, and offline behavior documented |
 | **Local CI Runner** | `./scripts/run_ci_locally.py` | 100% green CI pipeline |
 | **Finish Branch** | `superpowers:finishing-a-development-branch` | User chooses merge, PR, or keep; clean workspace |

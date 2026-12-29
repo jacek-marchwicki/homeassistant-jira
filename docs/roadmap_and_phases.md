@@ -1140,3 +1140,19 @@ This document details the architectural phases, delivered features, and evolutio
   - Frontend component tests (optimistic update, error rollback, Mark Done with recurring task creation, comments) in [`TaskCardApp.test.tsx`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/mcp/TaskCardApp.test.tsx).
   - Playwright visual regression snapshots (`mcp-task-card-dark.png`, `mcp-task-card-light.png`) in [`screenshots.spec.ts`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/tests/visual/screenshots.spec.ts) verified via `resources/read` and `tools/call`.
   - Verified with full local CI (`./scripts/run_ci_locally.py --visual --e2e`).
+
+---
+
+### Phase 42: Cross-OS Visual CI Hardening & Linux Baseline Guard
+
+- **Overview**:
+  Eliminated recurring Ubuntu Linux visual CI failures caused by macOS CoreText vs. Linux FreeType/Skia glyph rasterization and intrinsic width drift on newly introduced UI controls and dense-text snapshots.
+- **Key Enhancements**:
+  - **Deterministic Minimum Dimensions (`EditIssueModal.tsx`)**:
+    - Added `justify-center min-w-[128px] min-h-[44px]` to `open-in-jira-link` so its bounding box no longer drifts (`120x45` on macOS vs. `118x45` on Linux) across OS font engines.
+  - **Dense-Text Snapshot Resilience (`screenshots.spec.ts`)**:
+    - Concisely sized the 18-line expanded Markdown fixture in `Capture Create Issue Modal Snapshot` so it continues validating collapsed (`<= 230px`) vs. expanded (`> 250px`) inline scroll behavior while avoiding >5% subpixel glyph-edge noise.
+  - **Host Snapshot Update Guard & Workflow Alignment (`run_playwright_visual_update.py`, `package.json`, `implement-feature-workflow`)**:
+    - Added [`run_playwright_visual_update.py`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/scripts/run_playwright_visual_update.py) behind `pnpm --dir frontend test:visual:update` to block accidental non-Linux host baseline updates unless `ALLOW_HOST_SNAPSHOT_UPDATE=1` is explicitly set, steering contributors to `test:visual:update:docker` or `.github/workflows/update-visual-snapshots.yml`.
+- **Testing & Verification**:
+  - Added component layout assertions in [`EditIssueModal.test.tsx`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/frontend/src/components/EditIssueModal.test.tsx) and host-guard unit tests in [`test_playwright_docker.py`](file:///Users/jacek/Documents/apps/jacek-marchwicki/homeassistant-jira/backend/tests/test_playwright_docker.py).

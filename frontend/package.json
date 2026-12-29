@@ -12,7 +12,7 @@
     "test": "vitest run",
     "test:e2e": "playwright test tests/integration",
     "test:visual": "playwright test tests/visual",
-    "test:visual:update": "playwright test tests/visual --update-snapshots",
+    "test:visual:update": "python3 ../scripts/run_playwright_visual_update.py",
     "test:visual:docker": "python3 ../scripts/run_playwright_docker.py",
     "test:visual:update:docker": "python3 ../scripts/run_playwright_docker.py --update",
     "test:all": "vitest run && playwright test",
